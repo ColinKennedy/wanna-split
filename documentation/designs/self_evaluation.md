@@ -1,0 +1,270 @@
+# How RTB evaluates its recommendations
+
+A useful recommendation lets a reader follow the operation with the helpers
+closed and find a specific rule when they need to change it. Three tests
+separate the editor's response, RTB's recovery of known boundaries and the
+quality of a rewrite made from an inlined function.
+
+Run commands from the workspace root with Cargo and Python 3.13. The live
+tests also use a signed-in Claude Code CLI. Only the experiment runner calls
+Claude. The linter reads Python and prints recommendations.
+
+## 1. Does RTB help an editor improve a function?
+
+The [runner](../../experiments/src/main.rs) gives each condition a fresh,
+tool-free Claude session with the same Python source. The baseline starts
+with the exact request `revise this function for readability`. Both arms
+receive the same response format, public API and behavioral constraints.
+The guided request appends the linter's rendered text. Neither arm receives
+the rubric or an example answer. The runner randomizes order and saves the
+exact prompts, model responses and condition labels under `key/`. The
+anonymous Python files are under `review/`.
+
+For example, this creates four shipping rewrites, including the baseline.
+
+```powershell
+cargo run -p rtb-eval -- --case experiments/cases/shipping --model haiku --styles ranges,caller,deep --out runs/shipping-a
+```
+
+Inspect generated files before executing any behavior check. The checks run
+Python with local permissions. Use an isolated environment for untrusted
+code. Generation and judging alone never execute generated Python.
+
+```powershell
+python -I -B experiments/cases/shipping/check.py runs/shipping-a/review
+cargo run -p rtb-eval --bin judge -- runs/shipping-a --model sonnet --reverse
+```
+
+Run the judge only after the checks pass. For the other synthetic cases use
+`python -I -B experiments/check.py runs/alerts-a alerts` or
+`python -I -B experiments/check.py runs/booking-a booking` with the
+corresponding run directory. The fixtures cover rounding and minimums,
+filtering before deduplication, batch sizes, overlapping reservations,
+ordered validation errors and failing callbacks.
+
+### What the judge sees
+
+The [judge](../../experiments/src/bin/judge.rs) reads
+[the rubric from disk](../../experiments/judge-v2.md) on every run and
+saves a copy in `judgments/rubric.md`. Claude sees the starting source and
+both complete anonymous candidates in one prompt. The labels, guidance and
+readable reference stay hidden. The rubric asks for three verdicts.
+
+1. Can a reader follow the entry point with the helpers closed? A value
+   that only feeds the next step may be a detail the reader can skip.
+   A value that explains a decision or effect can earn its place even
+   when the caller uses it once.
+2. How easily can a reader find and change the same concrete rule in each
+   implementation? The judge considers helper contents and navigation.
+3. Which version is better overall? A meaningful caller advantage takes
+   priority. With comparable callers, ease of changing the rule decides.
+   A substantial cost inside a helper can outweigh a small caller gain.
+
+The judge can tie on each question and reports behavior risks separately.
+The first question asks the judge to reason from the visible calls alone.
+The full implementations remain available in the same session.
+
+Each guided version competes against the unaided version from the same
+trial. With `--reverse`, a second independent session sees the opposite
+order. Two matching preferences count as one win. Two ties count as a tie.
+Different verdicts count as a disagreement. The runner decodes the labels
+after voting and writes `judgments/results.json`. The fields
+`caller_outcome`, `implementation_outcome` and `outcome` each have their
+own votes. A missing baseline or malformed verdict is a failure.
+An abstention by RTB produces no guided
+candidate for that style.
+
+Use `--rubric experiments/judge.md` for the original overall-only rubric.
+To regrade a saved run with the default rubric while preserving its original
+judgments, choose a fresh output directory name.
+
+```powershell
+cargo run -p rtb-eval --bin judge -- runs/shipping-a --model sonnet --reverse --output-name judgments-v2
+```
+
+| Display | What the editor receives |
+| --- | --- |
+| `ranges` | Original ranges and call interfaces |
+| `caller` | Ranges, locals to hide and guidance about the caller |
+| `deep` | Separate lists of calls in the caller and inside each optional private helper |
+| `review` | Outer ranges with discretion to keep steps inline and simplify mechanics |
+| `outline` | An explicit request to try one private helper per range |
+
+### An independent sample of real functions
+
+The [fresh-function comparison](../../experiments/holdout/README.md) uses
+40 verbatim functions from Rez developer packages and CPython. Its
+[protocol](../../experiments/holdout/protocol.md) fixes the selection,
+one Review plan, the editor request and the judge before grading. It
+counts abstentions in coverage and omits both model calls when RTB offers
+no guidance. It keeps invalid edits in the report without asking for a
+winner. A repeat must reproduce the exact editor prompts, up to line
+endings and randomized presentation order.
+
+The [results](../../experiments/results/holdout.md) include 29 abstentions,
+one pair with two syntax errors and ten scored pairs. The guided edits win
+six, the unaided edits win three and one ties. Only three of the guided
+wins introduce an extra helper. The others involve a documentation
+correction or simpler computations. The [viewer](../../experiments/results/holdout.html)
+allows a reader to compare the two entry points before revealing the
+labels and the judge's reasoning.
+
+The [alert comparison](../../experiments/results/batching.md) measures
+whether the editor follows a particular suggestion. It compares previous
+guidance, current guidance and an unaided request within each repetition.
+The [parameter comparison](../../experiments/results/forwarding.md) tests
+path resolution with the previous advice, a new range and an explanation
+of the range. It also checks one case where extraction adds little.
+These targeted checks stay separate from the independent sample.
+
+## 2. Does RTB find the boundaries of readable functions?
+
+The recovery cases take a readable function, replace each call to a helper
+with the helper's body and ask RTB for the original boundaries. The tests are
+offline and need no neighboring checkout.
+
+```powershell
+cargo test -p read-that-back --test recovery
+python -B experiments/test_recovery.py
+python -B experiments/test_inline.py
+```
+
+RTB gets every boundary of a function right in 6 of 37 cases and finds 10 of
+75 boundaries. Four of those six cases informed its rules. Of the 33 others,
+which were chosen without running RTB, it solves two.
+
+The first line of each `reference.py` names its origin. Most cases come from
+`rez_developer_packages` at commit `33d13d42`, seven from Rez and one from
+`uri_alab`. They include the functions listed in
+`read-that-back/readable_examples.txt`, apart from two that repeat another
+case and one that calls no helper of its own. The rest have control flow that
+is hard to follow once it is flat. None of these repositories uses `match`, so
+only the [inliner's tests](../../experiments/test_inline.py) cover it.
+
+| Theme | Cases |
+| --- | --- |
+| Straight steps and guards | `archive`, `levels`, `symlinks`, `duplicate-requires`, `pip-options`, `version-bump`, `import-mover`, `pip-install`, `batch-report`, `package-help` |
+| `try` with `else`, `finally`, nesting or re-raising | `repository-url`, `bump-results`, `dependency-tree`, `intersphinx-mapping`, `github-pull-request`, `publish-message`, `cached-root` |
+| `for` with `else`, `break` and `continue`, or a search in nested loops | `links`, `plugins`, `ignored-packages`, `eggs`, `help`, `comments`, `dependencies`, `timestamps`, `absolute-imports`, `shared-namespaces`, `swap-packages`, `test-request` |
+| `while`, worklists and deep nesting | `cycles`, `remove-comma`, `command-branch`, `insert-attribute`, `domain-states`, `phase-finalise`, `dist-dependencies`, `cache-daemon` |
+
+### What a case holds
+
+| File in `experiments/cases/<name>/` | Contents |
+| --- | --- |
+| `reference.py` | The original entry point, then the helpers to inline |
+| `source.py`, `expected.json` | The inlined caller and the lines of each helper, both generated |
+| `behavior.py` | Scenarios and fakes that run both versions |
+| `gap.json` | What RTB suggests instead and why, if it misses |
+
+The [inliner](../../experiments/inline.py) never runs RTB, so its boundaries
+cannot drift toward what RTB finds. An early `return` becomes an assignment
+that skips the rest of the helper. In a branch the rest moves into `else`. In
+a loop it becomes a `break`, and the loop's `else` holds what came after it.
+The inliner refuses a helper when it knows no equivalent, when a name clashes
+with the caller or when a decorator would be lost. Comments in `reference.py`
+settle the names that a person has to choose.
+
+The [Python tests](../../experiments/test_recovery.py) regenerate every
+snapshot and compare behavior through results, exceptions, changed arguments
+and ordered external calls. The scenarios of a case must run every statement
+of its `source.py`. They use fake services and cannot prove equivalence on
+all inputs. The original four cases use eight
+[shared scenarios](../../experiments/check_rez.py) each instead, and also go
+through the command line.
+
+The [Rust test](../../rtb/tests/recovery.rs) compares the first plan with the
+expected lines. An extra suggestion counts as a miss. It also expects silence
+on the original caller, which RTB gives in 29 of 37 cases. A miss needs a
+`gap.json`. The test fails if RTB suggests anything other than what that file
+says, including the right answer. **A passing run means that nothing changed.
+It does not mean that every boundary is found.** The
+[plan](../plans/choosing_splits.md#boundaries-that-recovery-misses) groups the
+misses by cause.
+
+### Add a case
+
+1. Copy the entry point and its helpers verbatim into `reference.py`, with
+   the entry point first and the origin in a comment on the first line.
+2. Write `behavior.py`. The [checker](../../experiments/check_recovery.py)
+   describes its two parts.
+3. Run `python -B experiments/check_recovery.py <name>` to generate the
+   snapshots and check them.
+4. Run the Rust test. If it misses, record the suggestion and the reason in
+   `gap.json`. Keep the case either way.
+
+## 3. Does guidance recover a readable caller after inlining?
+
+The [end-to-end command](../../experiments/self_evaluation.py) runs every
+reference case by default. Use a fresh output directory. The following
+commands use one baseline and two guided conditions per case.
+
+```powershell
+python -B experiments/self_evaluation.py generate --model haiku --styles review,outline --out runs/rez-a
+```
+
+Inspect the generated modules in each case's `review/` directory before
+running the next command. It executes those modules, checks their behavior,
+then runs both orderings of the blind test and saves structural comparisons.
+
+```powershell
+python -B experiments/self_evaluation.py judge-reviewed --model sonnet --out runs/rez-a
+```
+
+Use `--case levels` on both commands to narrow the run. Generation supports
+`--dry-run`, `--repeat N`, `--maximum-plans N`, Claude aliases including
+`opus` and full model IDs. Dry runs only prepare prompts. With four cases
+and two styles, one complete repetition normally makes 12 editor requests
+and 16 judge requests. A failing case returns a nonzero status while other
+cases continue.
+
+[Structural comparison](../../experiments/structure.py) compares the caller
+separately and matches helpers one-to-one using the calls and loops they
+own. It ignores private helper names, method receivers, argument order
+and statement ordering. A renamed local callable can change the result.
+Identical groups are evidence of similar organization. They cannot establish
+readability or correctness. The judge never sees this score.
+
+## What the pilot establishes
+
+[The complete records](../../experiments/results/pilot.md) include both
+rewrites, the RTB guidance and each original judgment. The
+[side-by-side viewer](../../experiments/results/comparison.html) shows
+the same code under both rubrics. Haiku edits and Sonnet judges.
+The first three styles share a baseline within each synthetic case. The two
+Rez styles each have a fresh baseline. The first Rez trial prompted invented
+imports, so the scored Rez comparisons give both arms the same constraint
+about existing globals. The full prompts are in the records.
+
+| Sample under the original rubric | RTB preferred | Unaided preferred | Disagreement | Same groups as reference, guided vs unaided |
+| --- | ---: | ---: | ---: | --- |
+| Synthetic, three styles across three cases | 1 | 6 | 1 | No reference |
+| Rez, Review | 2 | 1 | 1 | 2/4 vs 0/4 |
+| Rez, Outline | 1 | 3 | 0 | 4/4 vs 0/4 |
+
+The [regrade](../../experiments/results/regrade.md) holds the rewrites,
+model IDs and paired prompts outside the rubric fixed. Each row counts
+the same 16 pairs once.
+
+| Task | RTB preferred | Unaided preferred | Tie | Disagreement |
+| --- | ---: | ---: | ---: | ---: |
+| Original overall | 4 | 10 | 0 | 2 |
+| Current overall | 10 | 3 | 1 | 2 |
+| Following the caller | 10 | 2 | 1 | 3 |
+| Changing a rule | 1 | 3 | 8 | 4 |
+
+The [documentation links example](../../experiments/results/nested-links.md)
+shows why the questions differ. A caller can collect links without carrying
+resolved dependencies. A maintainer changing lookup precedence can still
+benefit from a separate search function inside that operation. The example
+also compares what the editor actually extracts with the suggested nesting.
+
+RTB recovers all six boundaries of the four Rez cases in this pilot and stays
+silent on their original callers. It does much worse on
+[other functions](#2-does-rtb-find-the-boundaries-of-readable-functions).
+These examples inform the rules and the rubric. The 16
+comparisons span seven starting functions and include repeated baselines.
+The differences show sensitivity to grading and model variability. They
+give no estimate of how much a planner change helps on unseen functions.
+Review is the provisional default. No time gate applies during these
+experiments. The results do not establish a CI cutoff.
