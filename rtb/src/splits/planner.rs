@@ -1,0 +1,841 @@
+//! Rank contiguous producer groups independently of reading time.
+use super::*;
+use crate::{dataflow, functions::find_functions};
+use clap::ValueEnum;
+use ruff_python_ast::{
+    visitor::{self, Visitor},
+    BoolOp, Expr, ExprCall, Stmt,
+};
+use ruff_python_parser::parse_module;
+use ruff_text_size::Ranged;
+use serde::Serialize;
+use std::collections::{HashMap, HashSet};
+use std::fmt::Write;
+
+#[derive(Default)]
+struct Syntax<'a> {
+    sensitive: bool,
+    // Include references in enclosing conditions, even outside candidate blocks.
+    mentions: HashMap<&'a str, Vec<TextRange>>,
+    // Only plain assignments to one local can replace an incoming binding.
+    assignments: HashMap<TextRange, &'a str>,
+    guard_tests: HashMap<TextRange, TextRange>,
+    diagnostics: Vec<TextRange>,
+    receivers: HashSet<TextRange>,
+    method_receivers: HashSet<TextRange>,
+    // A store in a comprehension shadows a parameter without changing the
+    // function's binding. Don't credit repeated uses of that spelling.
+    bound: HashSet<&'a str>,
+    calls: HashSet<TextRange>,
+    loop_bodies: HashMap<TextRange, TextRange>,
+    discarded_calls: Vec<&'a ExprCall>,
+    argument_setup: HashSet<TextRange>,
+    forwarding: HashSet<TextRange>,
+}
+
+// Reading an argument or choosing an empty collection for it can surround
+// a useful call. On its own it rarely gives a second helper a separate job.
+fn prepares_argument(value: &Expr) -> bool {
+    match value {
+        Expr::Name(_) => true,
+        Expr::Attribute(attr) => matches!(attr.value.as_ref(), Expr::Name(_)),
+        Expr::BoolOp(op) if op.op == BoolOp::Or => {
+            let [input, default] = op.values.as_slice() else {
+                return false;
+            };
+            prepares_argument(input)
+                && match default {
+                    Expr::List(list) => list.elts.is_empty(),
+                    Expr::Tuple(tuple) => tuple.elts.is_empty(),
+                    Expr::Dict(dict) => dict.items.is_empty(),
+                    _ => false,
+                }
+        }
+        _ => false,
+    }
+}
+
+impl Syntax<'_> {
+    fn confined(&self, name: &str, range: TextRange) -> bool {
+        self.mentions
+            .get(name)
+            .is_some_and(|mentions| mentions.iter().all(|at| range.contains_range(*at)))
+    }
+
+    /// The caller keeps the argument but no longer needs to inspect it in
+    /// several statements. Two uses help rank an existing candidate. To
+    /// help justify a new one, a single parameter must reach three
+    /// statements, saving at least two uses after paying for the argument.
+    fn forwarded_parameters(
+        &self,
+        flow: &Dataflow,
+        split: &Split,
+        statements: &[&Statement],
+        uses: &[Uses],
+    ) -> (Vec<String>, usize) {
+        let mut forwarded = Vec::new();
+        let mut most_statements = 0;
+        for name in &split.inputs {
+            let Some(id) = flow.parameters.iter().find(|&id| flow.names[id] == *name) else {
+                continue;
+            };
+            if self.bound.contains(name.as_str())
+                || !self.confined(name, split.range)
+                || uses.iter().any(|u| {
+                    u.written.contains(id) || u.changed.contains(id) || u.deleted.contains(id)
+                })
+            {
+                continue;
+            }
+            // Error details still belong to the interface, but they cannot
+            // turn an otherwise single use into repeated work.
+            let reads = self.mentions[name.as_str()].iter().filter(|at| {
+                !self
+                    .diagnostics
+                    .iter()
+                    .any(|message| message.contains_range(**at))
+            });
+            let count = statements
+                .iter()
+                .filter(|st| reads.clone().any(|at| st.range.contains_range(*at)))
+                .count();
+            if count >= 2 {
+                forwarded.push(name.clone());
+                most_statements = most_statements.max(count);
+            }
+        }
+        (forwarded, most_statements)
+    }
+
+    /// Checks can belong to a computation without writing locals. Require
+    /// the same parameter in each test and in the calculation it protects.
+    /// Reading unrelated fields of one container or just mentioning a name
+    /// in an error message does not connect the statements.
+    fn guarded_prefix(
+        &self,
+        statements: &[&Statement],
+        forwarded: &[String],
+    ) -> Option<(usize, String)> {
+        let count = statements
+            .iter()
+            .take_while(|st| self.guard_tests.contains_key(&st.range))
+            .count();
+        let (guards, producers) = statements.split_at(count);
+        if count < 2
+            || producers.is_empty()
+            || !producers
+                .iter()
+                .all(|st| self.assignments.contains_key(&st.range))
+        {
+            return None;
+        }
+        let input = forwarded.iter().find(|name| {
+            let reads = |range: TextRange| {
+                self.mentions[name.as_str()]
+                    .iter()
+                    .any(|at| range.contains_range(*at) && !self.receivers.contains(at))
+            };
+            reads(producers[0].range) && guards.iter().all(|st| reads(self.guard_tests[&st.range]))
+        })?;
+        Some((count, input.clone()))
+    }
+
+    /// A local can be both an argument and the return value. Require one
+    /// unconditional store at the very end, so the caller sees the incoming
+    /// value until the computation succeeds, even if a call raises.
+    fn rebinds_result(&self, flow: &Dataflow, statements: &[&Statement], split: &Split) -> bool {
+        let [name] = split.outputs.as_slice() else {
+            return false;
+        };
+        let Some(last) = statements.last() else {
+            return false;
+        };
+        if split.updated != split.outputs
+            || self.assignments.get(&last.range).copied() != Some(name.as_str())
+        {
+            return false;
+        }
+        // A method can mutate its receiver even when its result is used,
+        // e.g. items = items.pop(). Don't classify that as a plain rebind.
+        if self.mentions[name.as_str()]
+            .iter()
+            .any(|at| split.range.contains_range(*at) && self.method_receivers.contains(at))
+        {
+            return false;
+        }
+        let mut assigned = false;
+        for st in statements {
+            for step in &flow.steps[st.steps[0].clone()] {
+                match step.event {
+                    Event::Write(id) if split.inputs.contains(&flow.names[id]) => {
+                        if assigned || st.range != last.range || flow.names[id] != *name {
+                            return false;
+                        }
+                        assigned = true;
+                    }
+                    Event::Change(_) | Event::Delete(_) | Event::Expire(_) => return false,
+                    _ => {}
+                }
+            }
+        }
+        assigned
+    }
+
+    /// A loop needs evidence of work beyond calculating unused locals.
+    /// With four inputs, require one to be a callback consuming the loop's
+    /// work. It still appears in the interface and incurs its full cost.
+    fn dispatches(&self, last: TextRange, split: &Split, hidden: &[String]) -> bool {
+        let Some(body) = self.loop_bodies.get(&last) else {
+            return false;
+        };
+        let mut calls = self
+            .discarded_calls
+            .iter()
+            .filter(|c| body.contains_range(c.range()));
+        let Some(call) = calls.next() else {
+            return false;
+        };
+        if split.inputs.len() <= 3 {
+            return true;
+        }
+        let Expr::Name(callee) = call.func.as_ref() else {
+            return false;
+        };
+        let name = callee.id.as_str();
+        calls.next().is_none()
+            && split.inputs.iter().any(|input| input == name)
+            && self.mentions[name]
+                .iter()
+                .all(|at| !split.range.contains_range(*at) || *at == callee.range())
+            && hidden.iter().any(|local| {
+                let uses = &self.mentions[local.as_str()];
+                uses.iter().all(|at| last.contains_range(*at))
+                    && uses
+                        .iter()
+                        .any(|at| call.arguments.range().contains_range(*at))
+            })
+    }
+
+    /// Moving a single range that covers this span leaves only argument
+    /// setup, aliases and a direct return. Two separate calls can still
+    /// leave a meaningful sequence, so check each extraction individually.
+    fn substantive_span(
+        &self,
+        statements: impl DoubleEndedIterator<Item = TextRange> + Clone,
+    ) -> Option<TextRange> {
+        let first = statements
+            .clone()
+            .find(|r| !self.argument_setup.contains(r))?;
+        let last = statements.rev().find(|r| !self.forwarding.contains(r))?;
+        (first.start() <= last.start()).then(|| first.cover(last))
+    }
+}
+
+impl<'a> Visitor<'a> for Syntax<'a> {
+    fn visit_stmt(&mut self, stmt: &'a Stmt) {
+        match stmt {
+            Stmt::Assign(a) => {
+                if matches!(a.value.as_ref(), Expr::Call(_)) {
+                    self.calls.insert(stmt.range());
+                }
+                if let [Expr::Name(target)] = a.targets.as_slice() {
+                    self.assignments.insert(stmt.range(), target.id.as_str());
+                    if prepares_argument(&a.value) {
+                        self.argument_setup.insert(stmt.range());
+                    }
+                    if matches!(a.value.as_ref(), Expr::Name(_)) {
+                        self.forwarding.insert(stmt.range());
+                    }
+                }
+            }
+            Stmt::Return(ret) if matches!(ret.value.as_deref(), Some(Expr::Name(_))) => {
+                self.forwarding.insert(stmt.range());
+            }
+            Stmt::If(node)
+                if node.elif_else_clauses.is_empty()
+                    && matches!(node.body.as_slice(), [Stmt::Raise(_)]) =>
+            {
+                self.guard_tests.insert(node.range(), node.test.range());
+            }
+            Stmt::Raise(_) => self.diagnostics.push(stmt.range()),
+            Stmt::For(node) => {
+                if let (Some(first), Some(last)) = (node.body.first(), node.body.last()) {
+                    self.loop_bodies
+                        .insert(stmt.range(), first.range().cover(last.range()));
+                }
+            }
+            Stmt::Expr(statement) => {
+                if let Expr::Call(call) = statement.value.as_ref() {
+                    self.discarded_calls.push(call);
+                }
+            }
+            Stmt::FunctionDef(_)
+            | Stmt::ClassDef(_)
+            | Stmt::Nonlocal(_)
+            | Stmt::Global(_)
+            | Stmt::With(_) => self.sensitive = true,
+            _ => {}
+        }
+        if !self.sensitive {
+            visitor::walk_stmt(self, stmt);
+        }
+    }
+    fn visit_expr(&mut self, expr: &'a Expr) {
+        match expr {
+            Expr::Call(call) => {
+                if let Expr::Attribute(method) = call.func.as_ref() {
+                    self.method_receivers.insert(method.value.range());
+                }
+            }
+            Expr::Attribute(attr) => {
+                self.receivers.insert(attr.value.range());
+            }
+            Expr::Subscript(index) => {
+                self.receivers.insert(index.value.range());
+            }
+            _ => {}
+        }
+        match expr {
+            Expr::Yield(_)
+            | Expr::YieldFrom(_)
+            | Expr::Generator(_)
+            | Expr::Lambda(_)
+            | Expr::Await(_) => self.sensitive = true,
+            Expr::Name(name)
+                if matches!(
+                    name.id.as_str(),
+                    "locals" | "vars" | "eval" | "exec" | "super"
+                ) =>
+            {
+                self.sensitive = true
+            }
+            Expr::Name(name) => {
+                if !name.ctx.is_load() {
+                    self.bound.insert(name.id.as_str());
+                }
+                self.mentions
+                    .entry(name.id.as_str())
+                    .or_default()
+                    .push(name.range());
+            }
+            _ => visitor::walk_expr(self, expr),
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, ValueEnum, PartialEq, Eq)]
+pub enum Style {
+    Ranges,
+    Caller,
+    Deep,
+    Review,
+    Outline,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct Operation {
+    pub start: usize,
+    pub end: usize,
+    pub inputs: Vec<String>,
+    pub outputs: Vec<String>,
+    pub hidden: Vec<String>,
+    /// Parameters whose repeated uses all belong to this operation.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub forwarded: Vec<String>,
+    /// The parameter tested by each leading guard and used by the computation.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub guarded_input: Option<String>,
+    pub checks: bool,
+    pub children: Vec<Operation>,
+}
+
+#[derive(Serialize, Debug)]
+pub struct Finding {
+    pub function: String,
+    pub plans: Vec<Vec<Operation>>,
+}
+
+struct Candidate {
+    range: TextRange,
+    substantive: Option<TextRange>,
+    op: Operation,
+    value: usize,
+    size: usize,
+}
+
+fn feeds_outputs(
+    flow: &Dataflow,
+    statements: &[Uses],
+    outputs: &[String],
+    hidden_count: usize,
+) -> bool {
+    // A producer must feed an output through local values. Merely reading
+    // the same parameter as another producer cannot join the two.
+    let mut dependencies = vec![NameSet::default(); flow.names.len()];
+    let mut required = NameSet::default();
+    let mut written = NameSet::default();
+    for uses in statements {
+        if uses.written.is_empty() && uses.changed.is_empty() {
+            return false;
+        }
+        if !uses.changed.without(&written).is_empty() {
+            return false;
+        }
+        let mut ancestors = uses.touched.and(&written);
+        for i in ancestors.clone().iter() {
+            ancestors.extend(&dependencies[i]);
+        }
+        ancestors.extend(&uses.written);
+        for id in uses.written.iter().chain(uses.changed.iter()) {
+            dependencies[id] = ancestors.clone();
+            required.insert(id);
+        }
+        written.extend(&uses.written);
+    }
+    let ids: Vec<_> = outputs
+        .iter()
+        .map(|n| flow.names.iter().position(|s| s == n).unwrap())
+        .collect();
+    let mut covered = NameSet::default();
+    for &id in &ids {
+        covered.insert(id);
+        covered.extend(&dependencies[id]);
+    }
+    if !required.without(&covered).is_empty() {
+        return false;
+    }
+    if let [a, b] = ids[..] {
+        let mut shared = dependencies[a].and(&dependencies[b]);
+        shared.remove(a);
+        shared.remove(b);
+        let common = shared.iter().count();
+        if common < 2 || common * 2 < hidden_count {
+            return false;
+        }
+    }
+    true
+}
+
+fn candidate(
+    syntax: &Syntax,
+    subject: &Subject,
+    block: &Block,
+    split: Split,
+    newlines: &[usize],
+) -> Option<Candidate> {
+    let flow = subject.flow;
+    let range = split.range;
+    if !split.unset.is_empty()
+        || split.awaits
+        || split.returns != Returns::Never
+        || split.inputs.len() > 4
+        || split.outputs.len() > 2
+    {
+        return None;
+    }
+    let checks = split.code == Code::OnlyChecks;
+    let statements: Vec<_> = block
+        .statements
+        .iter()
+        .filter(|s| range.contains_range(s.range))
+        .collect();
+    let size = statements.len();
+    let source = subject.source;
+    let last = statements.last()?;
+    if !split.updated.is_empty() && !syntax.rebinds_result(flow, &statements, &split) {
+        return None;
+    }
+    let uses: Vec<_> = statements.iter().map(|st| Uses::new(flow, st)).collect();
+    let last_uses = uses.last()?;
+
+    let effect = split.outputs.is_empty()
+        && syntax.loop_bodies.contains_key(&last.range)
+        && size <= 2
+        && (size == 1
+            || (!uses[0].written.and(&last_uses.touched).is_empty() && !statements[0].is_compound));
+    let validated = size == 2
+        && !split.inputs.is_empty()
+        && last_uses.touched.without(&uses[0].touched).is_empty()
+        && last_uses.raises
+        && !last_uses.returns
+        && last_uses.changed.is_empty()
+        && last_uses.written.is_empty()
+        && split.outputs.len() == 1
+        && !uses[0].written.and(&last_uses.touched).is_empty();
+    if (!effect && (size < 2 || split.inputs.len() > 3))
+        || (checks && size < 3)
+        || (!effect && !checks && split.outputs.is_empty())
+    {
+        return None;
+    }
+    let hidden: Vec<_> = split
+        .moved
+        .iter()
+        .filter(|name| {
+            syntax.confined(name, range)
+                && !flow.parameters.iter().any(|id| flow.names[id] == **name)
+        })
+        .cloned()
+        .collect();
+    if effect {
+        if hidden.len() < 2 || !syntax.dispatches(last.range, &split, &hidden) {
+            return None;
+        }
+        for usage in &uses {
+            if !usage.changed.is_empty()
+                || !usage.deleted.is_empty()
+                || usage
+                    .written
+                    .iter()
+                    .any(|id| split.inputs.contains(&flow.names[id]))
+            {
+                return None;
+            }
+        }
+    }
+    let updates = uses.iter().filter(|u| !u.changed.is_empty()).count();
+    let (forwarded, most_statements) =
+        syntax.forwarded_parameters(flow, &split, &statements, &uses);
+    let (guards, guarded_input) = syntax
+        .guarded_prefix(&statements, &forwarded)
+        .map_or((0, None), |(count, input)| (count, Some(input)));
+    if !checks && !effect && !validated {
+        // A few named calls that feed another call already read as a workflow.
+        if statements.iter().all(|st| syntax.calls.contains(&st.range)) {
+            return None;
+        }
+        if guards > 0
+            && (split.outputs.len() != 1
+                || uses[..guards].iter().any(|guard| {
+                    !guard.written.is_empty()
+                        || !guard.changed.is_empty()
+                        || !guard.deleted.is_empty()
+                }))
+        {
+            return None;
+        }
+        // A forwarded parameter can support one private local. Two setup
+        // statements or a partial update are weak evidence on their own.
+        let handles_parameter = most_statements >= 3 && last_uses.changed.is_empty();
+        let enough_locals =
+            hidden.len() >= 2 || (hidden.len() == 1 && (updates >= 2 || handles_parameter));
+        if guards == 0 && !enough_locals {
+            return None;
+        }
+        if !feeds_outputs(flow, &uses[guards..], &split.outputs, hidden.len()) {
+            return None;
+        }
+    }
+
+    let line = |offset: TextSize| newlines.partition_point(|&pos| pos < offset.to_usize()) + 1;
+    // Text reports refer to whole lines. A semicolon or one-line suite
+    // could cause the editor to move more than the analyzed statements.
+    let before = source[..range.start().to_usize()].rsplit('\n').next()?;
+    let after = source[range.end().to_usize()..]
+        .split('\n')
+        .next()?
+        .trim_start();
+    if !before.trim().is_empty() || !(after.is_empty() || after.starts_with('#')) {
+        return None;
+    }
+    let start = line(range.start());
+    let end = line(range.end());
+    let paragraph = usize::from(starts_paragraph(source, range.start()))
+        + usize::from(ends_paragraph(source, range.end()));
+    let value = if validated {
+        5
+    } else if checks {
+        6
+    } else {
+        4 * hidden.len().min(10)
+            + 5 * usize::from(guards > 0)
+            + paragraph * 3
+            + usize::from(
+                updates >= 2
+                    && last_uses.changed.is_empty()
+                    && !last.is_compound
+                    && !uses[size - 2].changed.is_empty(),
+            ) * 5
+    } + 2 * forwarded.len().min(2);
+    let price = split.inputs.len()
+        + 4 * split.outputs.len().saturating_sub(1)
+        + usize::from(!last_uses.changed.is_empty() && !effect && !last.is_compound) * 6;
+    if value <= price {
+        return None;
+    }
+    let op = Operation {
+        start,
+        end,
+        inputs: split.inputs,
+        outputs: split.outputs,
+        hidden,
+        forwarded,
+        guarded_input,
+        checks,
+        children: vec![],
+    };
+    Some(Candidate {
+        range,
+        substantive: syntax.substantive_span(statements.iter().map(|st| st.range)),
+        op,
+        size,
+        value: value - price,
+    })
+}
+
+#[derive(Clone, Default)]
+struct Plan {
+    score: usize,
+    items: Vec<usize>,
+}
+
+fn similar(a: &Plan, b: &Plan, pool: &[Candidate]) -> bool {
+    a.items.len() == b.items.len()
+        && a.items.iter().zip(&b.items).all(|(&x, &y)| {
+            let left = &pool[x].op;
+            let right = &pool[y].op;
+            left.start.abs_diff(right.start) + left.end.abs_diff(right.end) <= 1
+        })
+}
+
+// Weighted interval scheduling. Keep a short list of distinct alternatives
+// at each prefix so the editor never has to reconcile overlapping findings.
+fn choose(pool: &[Candidate], indices: &[usize], limit: usize) -> Vec<Plan> {
+    let mut table = vec![vec![Plan::default()]];
+    for (pos, &i) in indices.iter().enumerate() {
+        let before =
+            indices[..pos].partition_point(|&j| pool[j].range.end() <= pool[i].range.start());
+        let mut choices = table[pos].clone();
+        for base in &table[before] {
+            let mut next = base.clone();
+            next.items.push(i);
+            next.score += pool[i].value;
+            choices.push(next);
+        }
+        choices.sort_by_key(|p| std::cmp::Reverse(p.score));
+        let mut best = Vec::new();
+        for p in choices {
+            if !best.iter().any(|other| similar(&p, other, pool)) {
+                best.push(p);
+            }
+            if best.len() == limit {
+                break;
+            }
+        }
+        table.push(best);
+    }
+    table.pop().unwrap()
+}
+
+fn nested(i: usize, pool: &[Candidate]) -> Operation {
+    let parent = &pool[i];
+    let mut op = parent.op.clone();
+    let inside: Vec<_> = (0..i)
+        .filter(|&j| {
+            let child = &pool[j];
+            parent.range.contains_range(child.range)
+                && parent
+                    .substantive
+                    .is_some_and(|span| !child.range.contains_range(span))
+                && child.size + 2 <= parent.size
+                && child.op.hidden.iter().all(|n| op.hidden.contains(n))
+                && child.op.outputs.iter().all(|n| op.hidden.contains(n))
+                && child.op.hidden.len() + 2 <= op.hidden.len()
+        })
+        .collect();
+    for &j in &choose(pool, &inside, 1)[0].items {
+        op.children.push(nested(j, pool));
+    }
+    op
+}
+
+pub fn analyze(
+    source: &str,
+    maximum: usize,
+) -> Result<Vec<Finding>, ruff_python_parser::ParseError> {
+    let parsed = parse_module(source)?;
+    let newlines: Vec<_> = source.match_indices('\n').map(|(i, _)| i).collect();
+    if maximum == 0 {
+        return Ok(vec![]);
+    }
+    let mut findings = vec![];
+    for function in find_functions(&parsed.syntax().body) {
+        let mut syntax = Syntax::default();
+        syntax.visit_body(&function.node.body);
+        if syntax.sensitive {
+            continue;
+        }
+        let flow = dataflow::trace(function.node);
+        let Some(body) = flow.blocks.first() else {
+            continue;
+        };
+        let Some(substantive) = syntax.substantive_span(body.statements.iter().map(|st| st.range))
+        else {
+            continue;
+        };
+        let mut subject = Subject::new(source, &flow, &[]);
+        subject.planning = true;
+        let mut pool = Vec::new();
+        for block in &flow.blocks {
+            if block.statements.len() > 120 {
+                continue;
+            }
+            for split in subject.find_candidates(block) {
+                if split.range.contains_range(substantive) {
+                    continue;
+                }
+                if let Some(c) = candidate(&syntax, &subject, block, split, &newlines) {
+                    pool.push(c);
+                }
+            }
+        }
+        pool.sort_by_key(|c| c.range.end());
+        let plans = choose(&pool, &(0..pool.len()).collect::<Vec<_>>(), maximum)
+            .into_iter()
+            .filter(|p| p.score > 0)
+            .map(|p| p.items.iter().map(|&i| nested(i, &pool)).collect())
+            .collect::<Vec<_>>();
+        if !plans.is_empty() {
+            findings.push(Finding {
+                function: function.name,
+                plans,
+            });
+        }
+    }
+    Ok(findings)
+}
+
+fn describe(text: &mut String, op: &Operation, style: Style, depth: usize) {
+    let indent = "  ".repeat(depth);
+    let result = if op.checks {
+        "validate in order, preserving exceptions".to_owned()
+    } else if op.outputs.is_empty() {
+        "call for side effects in place".to_owned()
+    } else {
+        op.outputs.join(", ")
+    };
+    writeln!(
+        text,
+        "{indent}Lines {}-{}: ({}) -> {result}",
+        op.start,
+        op.end,
+        op.inputs.join(", ")
+    )
+    .unwrap();
+    if style != Style::Ranges {
+        if let Some(input) = &op.guarded_input {
+            writeln!(text, "{indent}  Keep the checks on {input} and the calculation they protect together in one helper. The caller only passes {input} through.").unwrap();
+        } else if !op.forwarded.is_empty() {
+            writeln!(
+                text,
+                "{indent}  The caller only needs to pass {} to this helper.",
+                op.forwarded.join(", ")
+            )
+            .unwrap();
+        }
+        if let [name] = op.outputs.as_slice() {
+            if op.inputs.contains(name) {
+                writeln!(
+                    text,
+                    "{indent}  In the same block, pass in {name} and assign the result back to {name}. Preserve the order and number of calls."
+                )
+                .unwrap();
+            }
+        }
+    }
+    if matches!(style, Style::Caller | Style::Deep) && !op.hidden.is_empty() {
+        writeln!(text, "{indent}  Keep internal: {}", op.hidden.join(", ")).unwrap();
+    }
+}
+
+/// Give optional inner operations their own scope. Merely indenting three
+/// ranges in the same list made editors promote the inner calls to the caller.
+fn describe_children(text: &mut String, op: &Operation, depth: usize) {
+    if op.children.is_empty() {
+        return;
+    }
+    let indent = "  ".repeat(depth);
+    writeln!(
+        text,
+        "{indent}Inside the private helper for lines {}-{} only",
+        op.start, op.end
+    )
+    .unwrap();
+    let intermediates: Vec<_> = op
+        .children
+        .iter()
+        .enumerate()
+        .flat_map(|(i, child)| {
+            child.outputs.iter().filter(move |name| {
+                op.hidden.contains(name)
+                    && op.children[i + 1..]
+                        .iter()
+                        .any(|next| next.inputs.contains(name))
+            })
+        })
+        .map(String::as_str)
+        .collect();
+    if !intermediates.is_empty() {
+        writeln!(
+            text,
+            "{indent}  Keep {} in this helper. Pass these values between its steps here.",
+            intermediates.join(", ")
+        )
+        .unwrap();
+    }
+    for child in &op.children {
+        describe(text, child, Style::Deep, depth + 1);
+    }
+    for child in &op.children {
+        describe_children(text, child, depth + 1);
+    }
+}
+
+pub fn render(findings: &[Finding], style: Style) -> String {
+    let mut text = String::new();
+    if findings.is_empty() {
+        return text;
+    }
+    text.push_str("RTB: Consider these private helpers (original line numbers). Preserve behavior and evaluation order.\n");
+    if style == Style::Outline {
+        text.push_str("Try outlining each range below as one private function. Keep the remaining workflow together in the caller. Give each call a specific verb and object so the reader knows its result, rule or side effect without opening it. Choose descriptive names for intermediate results. Keep the order of arguments consistent with the caller. Avoid further splitting and preserve useful explanations. Leave a range inline if extraction obscures the decision.\n");
+    } else if style == Style::Review {
+        text.push_str("These ranges are evidence of related work, not required edits. Read the result from the entry point: keep policies, units, defaults and the order of effects easy to find. Give each substantial step a precise name. Simplify the implementation inside each step too. Prefer a short linear sequence over tiny helpers. Choose natural argument order and names rather than copying the interface list literally.\n");
+    } else if style != Style::Ranges {
+        text.push_str("Let the caller describe the steps and final decision. Name each helper for the result or rule it owns. Skip any split that adds indirection without clarifying the caller.\n");
+    }
+    if style == Style::Deep
+        && findings
+            .iter()
+            .flat_map(|f| &f.plans)
+            .flatten()
+            .any(|op| !op.children.is_empty())
+    {
+        text.push_str(
+            "Consider the outer operation first. Its caller sees one call for the entire range. \
+             Further splits are optional and belong inside that operation. If you skip a parent, skip its children.\n",
+        );
+    }
+    for finding in findings {
+        writeln!(text, "{}", finding.function).unwrap();
+        if finding.plans.len() > 1 {
+            text.push_str("Choose at most one plan. Never combine alternatives.\n");
+        }
+        for (i, plan) in finding.plans.iter().enumerate() {
+            writeln!(text, "Plan {}", i + 1).unwrap();
+            let nested = style == Style::Deep && plan.iter().any(|op| !op.children.is_empty());
+            if nested {
+                writeln!(text, "Calls in {}", finding.function).unwrap();
+            }
+            for op in plan {
+                describe(&mut text, op, style, 0);
+            }
+            if nested {
+                for op in plan {
+                    describe_children(&mut text, op, 0);
+                }
+            }
+        }
+    }
+    text
+}

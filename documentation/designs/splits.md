@@ -1,0 +1,275 @@
+# Recommending splits
+
+Run `cargo run -p read-that-back -- path/to/module.py` to get private
+helper suggestions. RTB reads the files without editing them. Each
+function gets at most one complete plan by default. Use
+`--maximum-plans 3` for up to three mutually exclusive alternatives.
+`--json` includes the full hierarchy, private locals and interfaces.
+The five text styles are described in [self-evaluation](self_evaluation.md).
+
+## How the planner chooses operations
+
+The planner considers adjacent statements in each block of up to 120
+statements. This cap bounds the number of ranges per block. It uses the
+control-flow checks below without a word threshold. It rejects ranges
+with uncertain inputs or outputs, updates to shared state that cross
+the boundary, returns or more than two outputs. Most operations allow
+at most three inputs. A loop
+that invokes a callback can accept a fourth. It skips functions with
+nested definitions, generators, lambdas, awaits, context managers,
+global or nonlocal declarations and direct references to dynamic
+scope operations such as `locals` and `super`.
+
+An ordinary extraction needs a result and usually at least two local names
+that the caller can forget. A repeatedly updated accumulator or a parameter
+whose uses move together can justify a single hidden name. Each producer
+must contribute to the result through
+internal dependencies. A pair of outputs needs at least two common
+internal producers accounting for at least half the hidden names.
+A sequence of assignments of calls alone receives no suggestion.
+Special cases include a value followed by its failure guard, checks that
+protect a computation, groups of at least three raising checks, and loops
+that perform work in place.
+
+Candidate value rewards hidden names up to ten and boundaries at existing
+paragraphs. It charges for inputs, a second output and ending mid-update.
+Weighted interval scheduling compares disjoint plans and drops alternatives
+whose corresponding boundaries differ by only one line. Within each
+selected operation the same search considers smaller ranges whose hidden
+names and outputs stay internal to the parent. Nested interfaces come
+from the original source. This is a heuristic. It does not simulate
+the edited program or resolve arbitrary aliasing.
+
+### Parameters the caller only passes through
+
+In [`expand_paths`](../../experiments/holdout/rez/expand-paths/source.py#L20-L36),
+lines 21–33 check `fallback` twice and use it to resolve a relative path.
+An editor can leave the following decision in the caller.
+
+```python
+if not os.path.isabs(path):
+    path = _resolve_relative_path(path, fallback)
+```
+
+The caller still mentions both parameters. It can forget the requirements
+on `fallback` and the details of joining and normalizing. The existence
+check applies to absolute and relative paths and stays outside the helper.
+
+- A parameter earns credit if all its body mentions fit inside the range
+  and at least two separate statements use it. A reference solely in a
+  `raise` still counts toward the interface but earns no credit. A store,
+  deletion, tracked mutation or shadowing by a comprehension disqualifies
+  that parameter. Each qualifying parameter earns two points, up to four
+  total, and still incurs the ordinary input cost. A hidden local earns
+  four points.
+- To support a single hidden local, one such parameter must occur in at
+  least three statements and the range must end without a tracked mutation.
+  All producers must still contribute to the output.
+- With no hidden locals, at least two adjacent checks can precede a
+  calculation. Each check consists of an `if` with a single `raise` and no
+  other branch. Every predicate and the first calculation use the same
+  qualifying parameter directly. Merely reading fields or keys of the
+  same container does not establish that connection. The calculation uses
+  plain single-name assignments leading to one result. The guards earn
+  five points, like a calculation followed by a failure check.
+
+The JSON fields `forwarded` and `guarded_input` identify these parameters
+when present. The `hidden` list contains only names the caller can drop.
+The [comparison](../../experiments/results/forwarding.md) tests where a
+parameter helps and where the operation is too small.
+
+### Replacing a local value
+
+The same name can appear in `inputs` and `outputs` when a single final
+assignment replaces the incoming value. The helper takes the old value
+and returns the replacement on success. The call stays in the same block.
+An exception while computing the new value leaves the caller's original
+binding intact. Earlier assignments to inputs, augmented assignment,
+tracked mutation, deletion and direct method calls on the replaced
+variable rule out this case. An unbound local read needs its binding
+inside the helper or the name could resolve to a global.
+
+RTB reasons about whole statements. It keeps nested calls such as
+`normpath(join(...))` intact. It cannot establish the purity of arbitrary
+calls. The [path checks](../../experiments/test_path_resolution.py) verify
+the order and number of calls, including failures during joining and
+normalization, in reviewed rewrites.
+
+### Loops that perform work in place
+
+A `for` loop with no output needs a call whose return value is unused
+in its body. The operation can include one preceding statement that
+prepares a value for the loop. At least two local names must disappear.
+Tracked mutations, deletions and reassignments to inputs rule it out.
+
+For four inputs, the loop body must contain exactly one standalone call.
+One input must be the function called directly, used only as the callee
+in this range. The call must receive a local from inside the loop, either
+directly or as part of an argument expression. All four inputs still
+appear in the interface and contribute to its cost.
+
+In [the alert example](../../experiments/cases/alerts/source.py), lines
+23–26 read `config["limit"]`, slice the lines and call `send`. The
+operation needs `config`, `endpoint`, `lines` and `send`. Only the
+helper needs `limit`, `start` and `chunk`. The empty-result guard stays
+before the call, so a batch with no alerts never reads the limit. The
+caller still reports the number of lines after the last successful send.
+
+### Where the calls belong
+
+The `deep` display lists the original caller's calls first. Each optional
+group of inner calls appears under the private helper that owns them.
+When a local passes between those calls and stays private to the group,
+the display identifies it there. An editor who skips an outer extraction
+also skips its inner suggestions.
+
+For [the documentation lookup](../../experiments/cases/links/source.py)
+lines 5–21 take a package and produce links. The caller can check the
+configuration, collect links and merge them. Inside collection, lines
+5–12 resolve packages and lines 13–20 look up documentation. The set of
+packages connects these two steps. The merge only needs the links.
+This distinction lets an editor consider more detail inside collection
+without requiring the original caller to manage dependency resolution.
+
+## Reading-time comparison model
+
+The `score_source` library function retains a separate scoring model for
+comparing recommendations on long functions. The confidence, codes and
+word-based ranking below describe that model. Its control-flow checks
+also supply candidate interfaces to the planner.
+
+### Confidence
+
+Confidence says how cleanly the variables separate. It does not say how useful
+the split is and it is not a probability.
+
+- Clean (0.75 and up): few values go in, at most a few come out, and several
+  variables move away. This is a good opportunity for a new function.
+- Shares variables (0.5 and up): possible, but check each value.
+- Tangled: many values cross, or a shared value changes along the way. Moving
+  the code could change behavior.
+
+A run of statements loses confidence for every input past three, every output
+past one, every group of statements that shares no variables with the rest, and
+every input that it changes for later code to use. It gains confidence for each
+variable that moves away with it, because the original function no longer
+mentions that name. The first three add to the confidence. Any others only make
+up for values that cross, and never for unrelated groups of statements.
+Otherwise the longest mixture would win. An input never counts as moved away. Statements that only check something and
+then return or raise count as one group, because they do one thing together.
+
+A variable that has no value on some paths is never part of a clean split. The
+report lists it, because passing or returning it can fail where the original did
+not.
+
+## Following every path
+
+The program follows each path through the function, one small step at a time. A
+value comes out of a run only if a path that wrote it reaches code that reads
+it. An old value goes in only if a path can carry on without replacing it. This
+is where `raise` and `return` help. After the example below, `count` has always
+been written, because the other path never gets there.
+
+```python
+try:
+    count = read(path)
+except KeyError:
+    raise LookupError(path)
+```
+
+- An error can happen at almost any step of a `try`, so its handler may see any
+  value that the body wrote so far. A new function gives nothing back when it
+  raises. If a handler or a `finally` outside of the run reads a value from the
+  run, the run cannot move.
+- A `finally` is followed once for each way to get there, because it then goes
+  on in that direction.
+- `with` is assumed to let errors through. The exceptions are a name with
+  `suppress` or `raises` in it, and a body that never gets to its end while more
+  code follows it.
+- `while True` only ends with `break`. A `match` can match nothing unless its
+  last case takes everything.
+
+## Early returns
+
+| Paths through the run | What the caller does | Code |
+|---|---|---|
+| All return, raise or reach the end of the function | Returns the result | RTB205 |
+| Some return, and never `None` | Returns the result if it is not `None` | RTB206 |
+| Some return, possibly `None` | Needs to be told whether to stop | RTB207 |
+
+A result is never `None` if the code just checked it, such as
+`if url: return url`, or if it is written that way, such as `return False`. The
+check has to be on a local variable. `if self.url: return self.url` does not
+count, because an attribute can give a different value each time.
+
+RTB207 loses a lot of confidence, because the signal is an extra result that is
+easy to get wrong. A run that returns early never moves if later code also needs
+a variable from it.
+
+`raise` needs nothing from the caller, not even a bare one in a handler.
+
+## What can move
+
+Neighboring statements in the same block can move together. A `break` or
+`continue` can only move with its loop. A run with `yield`, `global` or
+`nonlocal` never moves, and neither does one that writes a variable declared
+that way.
+
+A nested function sees every later change to the variables that it uses. A run
+cannot move if it would leave the nested function and a new value on different
+sides. A lambda given to `sorted`, `min`, `max` or `.sort` is done when the call
+is, and so is a generator given straight to a call. Neither has this limit.
+
+When it is unclear if a variable is still needed, it is reported as needed.
+
+A method call whose result is ignored, such as `names.add(name)`, is assumed to
+change its variable. These are not noticed:
+
+- Two variables that refer to the same object.
+- A generator which outlives the call that it was given to.
+- Any other `with` that hides errors.
+- A call that never returns, such as `sys.exit()`. The code after it is assumed
+  to run, which can only lower the confidence.
+
+## Codes
+
+Every kind of finding has a code. RTB1xx is about reading time and RTB2xx is
+about splits. The code always comes right after `file:line:`, and JSON has it in
+`code`.
+
+| Code | Finding | What the reader does |
+|---|---|---|
+| RTB101 | Over the soft limit | Considers splitting |
+| RTB102 | Over the hard limit | Splits |
+| RTB201 | Clean | Moves the lines |
+| RTB202 | Shares variables | Checks each value first |
+| RTB203 | Tangled | Leaves it or untangles it first |
+| RTB204 | Checks that only raise | Moves them, and calls them as a statement |
+| RTB205 | Finishes the function | Moves the lines and returns the result |
+| RTB206 | Returns early, never `None` | Tests the result for `None` |
+| RTB207 | Returns early, possibly `None` | Leaves it or adds a signal |
+
+RTB204 to RTB207 come before RTB201 to RTB203, because skipping what they ask
+for breaks the code. The confidence is still next to them.
+
+A code never changes its meaning once it is assigned. A finding that goes away
+retires its code. A new kind of finding gets the next free number.
+
+The report library explains only the codes and labels that were reported. It describes
+the findings of this program and never the code that was checked.
+
+## Choosing between splits in the reading-time model
+
+A run never holds more than three quarters of the words of its function. Moving
+the whole body always looks clean, because there is nothing left to share
+variables with, but it only leaves a wrapper behind. Above 65% a split counts
+for half.
+
+The recommendations are the set of runs that is worth the most in total without
+any overlaps. Worth grows more slowly than length, so two clean ideas beat one
+long mixture. Every split has a fixed cost, because each new function is another
+name to learn. Without that cost, every two-line guard becomes a recommendation.
+An early return also costs the words that the caller needs to check for it.
+
+The program never suggests a name. It only knows how values move, not what they
+mean.

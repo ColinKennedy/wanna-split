@@ -1,0 +1,4 @@
+Lines 2-9 need order and carrier and produce rate.
+Lines 11-18 need order and carrier and produce kilograms.
+Within lines 2-9, lines 2-5 need order and produce prefix.
+Within lines 11-18, lines 11-15 need order and produce grams.

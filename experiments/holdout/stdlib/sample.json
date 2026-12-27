@@ -1,0 +1,102 @@
+[
+  {
+    "slug": "regression",
+    "function": "linear_regression",
+    "origin": "CPython 3.13.17 Lib/statistics.py:1362-1417"
+  },
+  {
+    "slug": "quantiles",
+    "function": "quantiles",
+    "origin": "CPython 3.13.17 Lib/statistics.py:1057-1102"
+  },
+  {
+    "slug": "matches",
+    "function": "get_close_matches",
+    "origin": "CPython 3.13.17 Lib/difflib.py:666-712"
+  },
+  {
+    "slug": "wildcards",
+    "function": "_join_translated_parts",
+    "origin": "CPython 3.13.17 Lib/fnmatch.py:157-192"
+  },
+  {
+    "slug": "patterns",
+    "function": "translate",
+    "origin": "CPython 3.13.17 Lib/glob.py:294-346"
+  },
+  {
+    "slug": "colors",
+    "function": "rgb_to_hls",
+    "origin": "CPython 3.13.17 Lib/colorsys.py:75-97"
+  },
+  {
+    "slug": "hexadecimal",
+    "function": "unhex",
+    "origin": "CPython 3.13.17 Lib/quopri.py:172-186"
+  },
+  {
+    "slug": "decompress",
+    "function": "decompress",
+    "origin": "CPython 3.13.17 Lib/gzip.py:619-641"
+  },
+  {
+    "slug": "smallest",
+    "function": "nsmallest",
+    "origin": "CPython 3.13.17 Lib/heapq.py:463-521"
+  },
+  {
+    "slug": "insertion",
+    "function": "bisect_left",
+    "origin": "CPython 3.13.17 Lib/bisect.py:74-107"
+  },
+  {
+    "slug": "windows-path",
+    "function": "join",
+    "origin": "CPython 3.13.17 Lib/ntpath.py:99-140"
+  },
+  {
+    "slug": "common-path",
+    "function": "commonpath",
+    "origin": "CPython 3.13.17 Lib/posixpath.py:542-578"
+  },
+  {
+    "slug": "url-join",
+    "function": "urljoin",
+    "origin": "CPython 3.13.17 Lib/urllib/parse.py:561-627"
+  },
+  {
+    "slug": "mail-parameters",
+    "function": "decode_params",
+    "origin": "CPython 3.13.17 Lib/email/utils.py:398-450"
+  },
+  {
+    "slug": "character-reference",
+    "function": "_replace_charref",
+    "origin": "CPython 3.13.17 Lib/html/__init__.py:91-115"
+  },
+  {
+    "slug": "locale",
+    "function": "normalize",
+    "origin": "CPython 3.13.17 Lib/locale.py:381-462"
+  },
+  {
+    "slug": "iso-time",
+    "function": "_parse_isoformat_time",
+    "origin": "CPython 3.13.17 Lib/_pydatetime.py:430-476"
+  },
+  {
+    "slug": "source-encoding",
+    "function": "detect_encoding",
+    "origin": "CPython 3.13.17 Lib/tokenize.py:358-448"
+  },
+  {
+    "slug": "docstring",
+    "function": "cleandoc",
+    "origin": "CPython 3.13.17 Lib/inspect.py:902-927"
+  },
+  {
+    "slug": "tuple-copy",
+    "function": "_deepcopy_tuple",
+    "origin": "CPython 3.13.17 Lib/copy.py:201-215"
+  }
+]
