@@ -107,6 +107,72 @@ fn one_common_input_does_not_join_two_results() {
 }
 
 #[test]
+fn two_results_do_not_share_reassigned_scratch_variables() {
+    let source = "def run(args):
+    data = args.add
+    names = []
+    for entry in data:
+        part = parse(entry)
+        names.append(part.name)
+    add = tuple(names)
+    data = args.drop
+    names = []
+    for entry in data:
+        part = parse(entry)
+        names.append(part.name)
+    drop = tuple(names)
+    return apply(add, drop)
+";
+    for plan in analyze(source, 10).unwrap().iter().flat_map(|f| &f.plans) {
+        assert!(plan.iter().all(|op| op.outputs.len() < 2), "{plan:?}");
+    }
+}
+
+#[test]
+fn a_default_stays_with_its_result_even_if_the_branches_always_replace_it() {
+    let code = "def matches(source):
+    supplied = ''
+    primary = source.headers.get('token', '')
+    if primary:
+        supplied = primary.strip()
+    else:
+        query = parse(source.query)
+        supplied = query.get('token', '')
+    return verify(supplied)
+";
+    let findings = analyze(code, 1).unwrap();
+    assert_eq!(ranges(&findings[0].plans[0]), [(2, 8)]);
+    let other = code.replace("supplied = ''", "supplied = unrelated()");
+    let findings = analyze(&other, 3).unwrap();
+    assert!(findings[0].plans.iter().flatten().all(|op| op.start > 2));
+}
+
+#[test]
+fn recursion_stays_visible_beside_its_termination_condition() {
+    let source = "def describe(node):
+    raw = node.label
+    name = raw.strip()
+    line = name.title()
+    if not node.children:
+        return [line]
+    lines = [line]
+    for child, prefix in node.children:
+        lines.extend(describe(child))
+    return lines
+";
+    for src in [
+        source.to_owned(),
+        source
+            .replace("describe(node)", "describe(self, node)")
+            .replace("describe(child)", "self.describe(child)"),
+    ] {
+        let findings = analyze(&src, 10).unwrap();
+        assert_eq!(ranges(&findings[0].plans[0]), [(2, 4)]);
+        assert!(findings[0].plans.iter().flatten().all(|op| op.end < 9));
+    }
+}
+
+#[test]
 fn interleaved_operations_cannot_be_reordered() {
     let src = "def show(package):
     path = package.path

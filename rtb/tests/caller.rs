@@ -1,0 +1,224 @@
+//! A useful helper leaves another meaningful step in its caller.
+use read_that_back::splits::planner::analyze;
+
+fn stays_inline(source: &str) {
+    let findings = analyze(source, 10).unwrap();
+    assert!(findings.is_empty(), "{source}\n{findings:?}");
+}
+
+const VALIDATED: &str = "def normalize(values, allowed):
+    if not isinstance(values, dict) or set(values) - allowed:
+        raise ValueError(allowed)
+    result: dict = {}
+    for key, number in values.items():
+        whole = key in INTEGERS
+        if whole and number != int(number):
+            raise ValueError(key)
+        result[key] = int(number) if whole else float(number)
+    return result
+";
+
+#[test]
+fn a_raising_guard_and_repackaging_do_not_justify_delegating_the_whole_job() {
+    for ending in [
+        "result",
+        "dict(result)",
+        "list(result)",
+        "tuple(result)",
+        "set(result)",
+    ] {
+        stays_inline(&VALIDATED.replace("return result", &format!("return {ending}")));
+    }
+}
+
+#[test]
+fn a_decision_record_or_calculation_in_the_return_can_justify_a_helper() {
+    for ending in [
+        "result or default()",
+        "{'values': result, 'allowed': sorted(allowed)}",
+        "result['price'] * result['quantity']",
+        "separator.join(result)",
+        "(result, allowed)",
+    ] {
+        let source = VALIDATED.replace("return result", &format!("return {ending}"));
+        let findings = analyze(&source, 1).unwrap();
+        let op = &findings[0].plans[0][0];
+        assert_eq!((op.start, op.end), (4, 9), "{source}");
+    }
+}
+
+#[test]
+fn a_plain_tuple_of_both_outputs_only_forwards_them() {
+    let source = "def details(package):
+    path = package.path
+    content = path.read_text()
+    document = parse(content)
+    name = document['name']
+    version = document['version']
+    return name, version
+";
+    let findings = analyze(source, 10).unwrap();
+    let operations: Vec<_> = findings
+        .iter()
+        .flat_map(|f| f.plans.iter().flatten())
+        .collect();
+    assert!(operations
+        .iter()
+        .all(|op| op.outputs != ["name", "version"]));
+    assert!(operations.iter().any(|op| op.outputs == ["document"]));
+
+    for packing in [
+        "Record(name=name, version=version)",
+        "Record(version=version, name=name)",
+    ] {
+        let code = source.replace("return name, version", &format!("return {packing}"));
+        let found = analyze(&code, 10).unwrap();
+        assert!(found[0].plans.iter().flatten().all(|o| o.outputs.len() < 2));
+    }
+    for decision in [
+        "Record(name=name, version=normalize(version))",
+        "Record(name=name, version=version, path=package.path)",
+    ] {
+        let code = source.replace("return name, version", &format!("return {decision}"));
+        let found = analyze(&code, 10).unwrap();
+        assert!(found[0]
+            .plans
+            .iter()
+            .flatten()
+            .any(|o| o.outputs.len() == 2));
+    }
+}
+
+#[test]
+fn leaving_one_receiver_lookup_does_not_justify_unpacking_and_repacking_a_pair() {
+    let source = "def labels(obj, include):
+    meta = obj.metadata()
+    tag = Kind.TAG
+    link = Kind.LINK
+    titles = []
+    urls = []
+    for entry in meta.entries():
+        if entry.kind == tag and not include:
+            continue
+        titles.append(entry.title)
+        urls.append(entry.url if entry.kind == link else None)
+    return titles, urls
+";
+    stays_inline(source);
+    for setup in [
+        "obj.metadata() if include else fallback()",
+        "obj.metadata()\n    if not meta:\n        raise ValueError()",
+    ] {
+        let source = source.replace("obj.metadata()", setup);
+        let findings = analyze(&source, 10).unwrap();
+        assert!(findings[0]
+            .plans
+            .iter()
+            .flatten()
+            .any(|op| op.outputs == ["titles", "urls"]));
+    }
+}
+
+#[test]
+fn neither_the_whole_summary_nor_a_prefix_of_the_same_appends_is_a_step() {
+    let source = "def summarize(label, result):
+    'One line per result.'
+    parts = [label]
+    target = result.get('target')
+    if target:
+        name = target.get('name') or target.get('class')
+        parts.append(name)
+    for key in ('method', 'sizes', 'value'):
+        if key in result:
+            parts.append(f'{key}={result[key]}')
+    if result.get('items'):
+        parts.append(str(result['items']))
+    if result.get('pending'):
+        parts.append('pending')
+    return ' '.join(parts)
+";
+    stays_inline(source);
+}
+
+#[test]
+fn a_second_loop_should_not_need_a_detail_of_the_first_to_finish_the_object() {
+    let source = "def colors(dark):
+    palette = Palette()
+    if dark:
+        base, text, muted = 'black', 'white', 'gray'
+    else:
+        base, text, muted = 'white', 'black', 'silver'
+    for role, color in (('base', base), ('text', text)):
+        palette.set(role, Color(color))
+    for role in ('text', 'button'):
+        palette.set('disabled', role, Color(muted))
+    return palette
+";
+    stays_inline(source);
+}
+
+#[test]
+fn wrapping_an_input_in_a_singleton_and_freezing_the_output_is_only_setup() {
+    let source = "def slots(items):
+    items = (items,) if isinstance(items, Row) else items
+    found = set()
+    for item in items:
+        for field in item.fields:
+            found.update(parse(field))
+    return frozenset(found)
+";
+    stays_inline(source);
+    stays_inline(&source.replace("(items,)", "[items]"));
+    let policy = source.replace(
+        "(items,) if isinstance(items, Row)",
+        "visible(items) if limited()",
+    );
+    assert!(!analyze(&policy, 1).unwrap().is_empty());
+}
+
+#[test]
+fn an_assertion_does_not_justify_a_lookup_helper_inside_a_simple_loop() {
+    let source = "def pins(data):
+    out = []
+    for entry in data:
+        target = lookup(entry['target'])
+        assert target is not None
+        out.append(Pin(target, entry['scope']))
+    return tuple(out)
+";
+    stays_inline(source);
+    let checked = source.replace(
+        "assert target is not None",
+        "if target is None:\n            raise ValueError('missing target')",
+    );
+    let findings = analyze(&checked, 1).unwrap();
+    assert_eq!(findings[0].plans[0][0].outputs, ["target"]);
+}
+
+#[test]
+fn a_pair_repacked_after_one_direct_conversion_still_needs_a_real_caller() {
+    let source = "def table(entries):
+    missing = []
+    loaded = []
+    seen = set()
+    for entry in entries:
+        if not valid(entry):
+            missing.append(entry)
+            continue
+        detail = fetch(entry)
+        if detail.id in seen:
+            continue
+        seen.add(detail.id)
+        loaded.append(detail)
+    rows = format_rows(loaded)
+    return Table(rows=rows, missing=missing)
+";
+    stays_inline(source);
+    for change in [
+        source.replace("format_rows(loaded)", "format_rows(loaded, order=order())"),
+        source.replace("format_rows(loaded)", "format_rows(loaded) if show else []"),
+        source.replace("missing=missing)", "missing=missing, total=len(entries))"),
+    ] {
+        assert!(!analyze(&change, 1).unwrap().is_empty(), "{change}");
+    }
+}

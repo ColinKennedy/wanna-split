@@ -11,25 +11,27 @@ The five text styles are described in [self-evaluation](self_evaluation.md).
 
 The planner considers adjacent statements in each block of up to 120
 statements. This cap bounds the number of ranges per block. It uses the
-control-flow checks below without a word threshold. It rejects ranges
-with uncertain inputs or outputs, updates to shared state that cross
-the boundary, returns or more than two outputs. Most operations allow
-at most three inputs. A loop
-that invokes a callback can accept a fourth. It skips functions with
-nested definitions, generators, lambdas, awaits, context managers,
-global or nonlocal declarations and direct references to dynamic
-scope operations such as `locals` and `super`.
+control-flow checks below without a word threshold. It rejects uncertain
+interfaces, returns and more than two outputs. Most operations allow
+at most three inputs. A loop that invokes a callback and a section that
+appends to a local list can accept a fourth. A tracked update crossing
+the boundary needs one of the specific interfaces below.
 
 An ordinary extraction needs a result and usually at least two local names
 that the caller can forget. A repeatedly updated accumulator or a parameter
 whose uses move together can justify a single hidden name. Each producer
-must contribute to the result through
-internal dependencies. A pair of outputs needs at least two common
-internal producers accounting for at least half the hidden names.
+must contribute to the result through internal dependencies. The planner
+distinguishes assignments to the same name. Rebuilding two unrelated
+collections with the same scratch names gives them no common producers.
+A literal default can move with its result even if the following branches
+always replace it. An independent function call gets no such exemption.
+A pair of outputs needs at least two common internal producers accounting
+for at least half the hidden names.
 A sequence of assignments of calls alone receives no suggestion.
-Special cases include a value followed by its failure guard, checks that
-protect a computation, groups of at least three raising checks, and loops
-that perform work in place.
+Special cases include a value followed by a conditional failure guard,
+checks that protect a computation, groups of at least three raising checks
+and loops that perform work in place. An `assert` alone after a lookup
+does not justify a helper.
 
 Candidate value rewards hidden names up to ten and boundaries at existing
 paragraphs. It charges for inputs, a second output and ending mid-update.
@@ -39,6 +41,49 @@ selected operation the same search considers smaller ranges whose hidden
 names and outputs stay internal to the parent. Nested interfaces come
 from the original source. This is a heuristic. It does not simulate
 the edited program or resolve arbitrary aliasing.
+
+### Does the caller still explain something?
+
+A guard followed by an entire implementation and a return rarely needs
+a separate helper for the implementation. RTB looks past aliases, simple
+argument setup, wrapping a single input in a tuple or list after an
+`isinstance` check, and raising guards. A return that forwards the result,
+converts it to a container, joins it with a literal separator or repacks
+two outputs gives the caller little work of its own. A calculation, a
+decision, another field or a meaningful record can justify the extraction.
+For a pair of results, fetching a single receiver and immediately packing
+the pair also counts as setup. The same rule applies when one result goes
+through a single direct call and both go into identically named fields.
+
+In [`_numbers`](../../experiments/results/colin-kennedy/index.html#110771)
+the loop stays with its entry check. In
+[`_build_palette`](../../experiments/results/colin-kennedy/index.html#028444)
+the caller would need to finish the palette using a color supplied by the
+helper. RTB rejects that cut when only the same method updates and a
+forwarding return remain. Direct recursive calls, including calls through
+`self` or `cls`, stay visible with the traversal.
+
+### Which scopes can move?
+
+An inner function protects its definition and the names it mentions,
+including decorators, defaults and annotations. An unrelated operation
+elsewhere can still qualify. In
+[`_canonicalize`](../../experiments/results/colin-kennedy/index.html#8df51c/caller)
+lines 586–601 accept `alias` and `written` and return `problem`. The loop
+still reports and removes invalid entries before the nested `resolve`.
+RTB conservatively reserves even names that the nested body reuses for
+its own locals. A candidate in a nested function cannot silently depend
+on a binding supplied by an enclosing function.
+
+The planner skips functions with classes, lambdas, yields, awaits, context
+managers, global or nonlocal declarations and direct references to dynamic
+scope operations such as `locals` and `super`. A generator expression
+requires a single synchronous loop over a name, with a simple name or
+tuple target. Its filters and element may read only the loop bindings.
+It must be the sole argument of an unshadowed `min` or `max`, or of
+`join` on a literal string. Stored generators, other consumers and
+uncertain delayed reads prevent planning. Static checks cannot account
+for runtime replacement of builtins.
 
 ### Parameters the caller only passes through
 
@@ -95,6 +140,25 @@ calls. The [path checks](../../experiments/test_path_resolution.py) verify
 the order and number of calls, including failures during joining and
 normalization, in reviewed rewrites.
 
+### Repeated length checks
+
+In [`GoogleStyle.draw`](../../experiments/results/colin-kennedy/index.html#8728ed/caller)
+the spacing calculation on lines 156–169 starts with an empty list,
+stores an unused length, then checks the length again during iteration.
+RTB keeps both calls in place. A length check can have effects or raise,
+and the two calls can produce different values.
+
+This exception requires an empty list or dictionary, an unused assignment
+of `len(collection)` and a loop over the same collection, directly or
+through `enumerate`. The repeated length must affect loop control or the
+result. The collection has no other uses in the range and all standalone
+calls in the loop act on the fresh result. The unused name appears in
+`hidden` but earns no score or credit for repeated use of a parameter.
+JSON names the expression in `repeated_call`. Each text style specifies
+that the unused assignment runs exactly once before the loop, even on
+empty input. The second evaluation keeps its position inside the loop.
+The original iteration and append operations stay intact.
+
 ### Loops that perform work in place
 
 A `for` loop with no output needs a call whose return value is unused
@@ -114,6 +178,32 @@ operation needs `config`, `endpoint`, `lines` and `send`. Only the
 helper needs `limit`, `start` and `chunk`. The empty-result guard stays
 before the call, so a batch with no alerts never reads the limit. The
 caller still reports the number of lines after the last successful send.
+
+### Sections that append to a local list
+
+In [`describe_layout`](../../experiments/results/colin-kennedy/index.html#a81240/caller)
+the caller chooses the window, creates the report and returns both text
+and structured data. Rows, columns, tab order and label pairs each
+produce a section. Lines 822–841 append the tab order to `lines` **and**
+return `tab_refs`. The list remains the same object throughout. The call
+stays in place so registration and formatting keep their original order.
+
+RTB permits one list built from local list literals. A heading and a loop
+append to it, another append exists outside the range without an intervening
+reassignment, and at least two
+local names disappear. A section can include connected setup before an
+`if` that writes the heading and loops over details. The planner prefers
+that unit to extracting only the loop inside the condition. It avoids
+returning a partially built list when later sections still write to it.
+
+Every mention of the list in the section must be the receiver of a
+standalone one-argument `append`. Another tracked input update, deletion,
+or independent standalone call rules it out. The section may build local
+collections and return at most one related value. It can return the
+collection that the detail loop iterates or a value derived from the
+same local collection in the conditional section. JSON identifies the
+existing list in both `inputs` and `appends_to`. Only a separate returned
+value appears in `outputs`. Every text style spells out the in-place effect.
 
 ### Where the calls belong
 

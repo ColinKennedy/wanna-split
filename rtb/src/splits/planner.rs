@@ -1,4 +1,9 @@
 //! Rank contiguous producer groups independently of reading time.
+mod caller;
+mod repeated;
+mod scope;
+mod sections;
+
 use super::*;
 use crate::{dataflow, functions::find_functions};
 use clap::ValueEnum;
@@ -15,10 +20,16 @@ use std::fmt::Write;
 #[derive(Default)]
 struct Syntax<'a> {
     sensitive: bool,
+    function_name: Option<&'a str>,
+    recursive: Vec<TextRange>,
+    shadows_measurement: bool,
+    repeated: repeated::Calls<'a>,
+    lists: sections::Lists<'a>,
     // Include references in enclosing conditions, even outside candidate blocks.
     mentions: HashMap<&'a str, Vec<TextRange>>,
     // Only plain assignments to one local can replace an incoming binding.
     assignments: HashMap<TextRange, &'a str>,
+    literal_defaults: HashMap<TextRange, &'a str>,
     guard_tests: HashMap<TextRange, TextRange>,
     diagnostics: Vec<TextRange>,
     receivers: HashSet<TextRange>,
@@ -56,6 +67,24 @@ fn prepares_argument(value: &Expr) -> bool {
 }
 
 impl Syntax<'_> {
+    /// A leading literal default for the result can travel with the
+    /// branches that replace it. Leaving it behind creates an unused
+    /// assignment immediately before the new call.
+    fn replaced_default(
+        &self,
+        subject: &Subject,
+        split: &Split,
+        statements: &[&Statement],
+    ) -> bool {
+        let ([result], [first, second, ..]) = (split.outputs.as_slice(), statements) else {
+            return false;
+        };
+        self.literal_defaults.get(&first.range).copied() == Some(result.as_str())
+            && !subject.needed[second.steps[0].start]
+                .iter()
+                .any(|id| subject.flow.names[id] == *result)
+    }
+
     fn confined(&self, name: &str, range: TextRange) -> bool {
         self.mentions
             .get(name)
@@ -72,6 +101,7 @@ impl Syntax<'_> {
         split: &Split,
         statements: &[&Statement],
         uses: &[Uses],
+        uncredited: Option<usize>,
     ) -> (Vec<String>, usize) {
         let mut forwarded = Vec::new();
         let mut most_statements = 0;
@@ -97,7 +127,10 @@ impl Syntax<'_> {
             });
             let count = statements
                 .iter()
-                .filter(|st| reads.clone().any(|at| st.range.contains_range(*at)))
+                .enumerate()
+                .filter(|(i, st)| {
+                    Some(*i) != uncredited && reads.clone().any(|at| st.range.contains_range(*at))
+                })
                 .count();
             if count >= 2 {
                 forwarded.push(name.clone());
@@ -233,6 +266,10 @@ impl Syntax<'_> {
 
 impl<'a> Visitor<'a> for Syntax<'a> {
     fn visit_stmt(&mut self, stmt: &'a Stmt) {
+        if !self.shadows_measurement {
+            self.repeated.record(stmt);
+        }
+        self.lists.record(stmt);
         match stmt {
             Stmt::Assign(a) => {
                 if matches!(a.value.as_ref(), Expr::Call(_)) {
@@ -240,6 +277,10 @@ impl<'a> Visitor<'a> for Syntax<'a> {
                 }
                 if let [Expr::Name(target)] = a.targets.as_slice() {
                     self.assignments.insert(stmt.range(), target.id.as_str());
+                    if a.value.is_literal_expr() {
+                        self.literal_defaults
+                            .insert(stmt.range(), target.id.as_str());
+                    }
                     if prepares_argument(&a.value) {
                         self.argument_setup.insert(stmt.range());
                     }
@@ -269,11 +310,12 @@ impl<'a> Visitor<'a> for Syntax<'a> {
                     self.discarded_calls.push(call);
                 }
             }
-            Stmt::FunctionDef(_)
-            | Stmt::ClassDef(_)
-            | Stmt::Nonlocal(_)
-            | Stmt::Global(_)
-            | Stmt::With(_) => self.sensitive = true,
+            // The outer planner does not own the nested function's locals.
+            // ScopeBarriers handles the definition and its references.
+            Stmt::FunctionDef(_) => return,
+            Stmt::ClassDef(_) | Stmt::Nonlocal(_) | Stmt::Global(_) | Stmt::With(_) => {
+                self.sensitive = true
+            }
             _ => {}
         }
         if !self.sensitive {
@@ -283,8 +325,17 @@ impl<'a> Visitor<'a> for Syntax<'a> {
     fn visit_expr(&mut self, expr: &'a Expr) {
         match expr {
             Expr::Call(call) => {
-                if let Expr::Attribute(method) = call.func.as_ref() {
-                    self.method_receivers.insert(method.value.range());
+                let callee = match call.func.as_ref() {
+                    Expr::Name(name) => Some(name.id.as_str()),
+                    Expr::Attribute(method) => {
+                        self.method_receivers.insert(method.value.range());
+                        matches!(method.value.as_ref(), Expr::Name(n) if matches!(n.id.as_str(), "self" | "cls"))
+                            .then(|| method.attr.as_str())
+                    }
+                    _ => None,
+                };
+                if callee.is_some() && callee == self.function_name {
+                    self.recursive.push(call.range());
                 }
             }
             Expr::Attribute(attr) => {
@@ -296,11 +347,9 @@ impl<'a> Visitor<'a> for Syntax<'a> {
             _ => {}
         }
         match expr {
-            Expr::Yield(_)
-            | Expr::YieldFrom(_)
-            | Expr::Generator(_)
-            | Expr::Lambda(_)
-            | Expr::Await(_) => self.sensitive = true,
+            Expr::Yield(_) | Expr::YieldFrom(_) | Expr::Lambda(_) | Expr::Await(_) => {
+                self.sensitive = true
+            }
             Expr::Name(name)
                 if matches!(
                     name.id.as_str(),
@@ -345,6 +394,12 @@ pub struct Operation {
     /// The parameter tested by each leading guard and used by the computation.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub guarded_input: Option<String>,
+    /// A caller-owned list that this operation extends in place, in order.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub appends_to: Option<String>,
+    /// Keep both the unused assignment and each subsequent evaluation.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub repeated_call: Option<String>,
     pub checks: bool,
     pub children: Vec<Operation>,
 }
@@ -364,31 +419,42 @@ struct Candidate {
 }
 
 fn feeds_outputs(
-    flow: &Dataflow,
-    statements: &[Uses],
+    subject: &Subject,
+    statements: &[&Statement],
+    usages: &[Uses],
     outputs: &[String],
     hidden_count: usize,
+    uncredited: Option<usize>,
 ) -> bool {
     // A producer must feed an output through local values. Merely reading
     // the same parameter as another producer cannot join the two.
+    let flow = subject.flow;
+    // Track which assignment produced the value, not just the spelling of
+    // its target. Two independent loops can reuse every scratch name.
+    let mut producers = Vec::new();
     let mut dependencies = vec![NameSet::default(); flow.names.len()];
-    let mut required = NameSet::default();
     let mut written = NameSet::default();
-    for uses in statements {
+    for (i, (stmt, uses)) in statements.iter().zip(usages).enumerate() {
+        if Some(i) == uncredited {
+            continue;
+        }
         if uses.written.is_empty() && uses.changed.is_empty() {
             return false;
         }
         if !uses.changed.without(&written).is_empty() {
             return false;
         }
-        let mut ancestors = uses.touched.and(&written);
-        for i in ancestors.clone().iter() {
-            ancestors.extend(&dependencies[i]);
+        let mut ancestors = NameSet::default();
+        let incoming = &subject.needed[stmt.steps[0].start];
+        for id in uses.touched.and(incoming).iter() {
+            ancestors.extend(&dependencies[id]);
         }
-        ancestors.extend(&uses.written);
+        for id in uses.written.iter() {
+            ancestors.insert(producers.len());
+            producers.push(id);
+        }
         for id in uses.written.iter().chain(uses.changed.iter()) {
             dependencies[id] = ancestors.clone();
-            required.insert(id);
         }
         written.extend(&uses.written);
     }
@@ -398,14 +464,17 @@ fn feeds_outputs(
         .collect();
     let mut covered = NameSet::default();
     for &id in &ids {
-        covered.insert(id);
         covered.extend(&dependencies[id]);
     }
-    if !required.without(&covered).is_empty() {
+    if covered.iter().count() != producers.len() {
         return false;
     }
     if let [a, b] = ids[..] {
-        let mut shared = dependencies[a].and(&dependencies[b]);
+        let mut shared: NameSet = dependencies[a]
+            .and(&dependencies[b])
+            .iter()
+            .map(|index| producers[index])
+            .collect();
         shared.remove(a);
         shared.remove(b);
         let common = shared.iter().count();
@@ -430,6 +499,8 @@ fn candidate(
         || split.returns != Returns::Never
         || split.inputs.len() > 4
         || split.outputs.len() > 2
+        // Keep the recursive step visible with its stopping conditions.
+        || syntax.recursive.iter().any(|call| range.contains_range(*call))
     {
         return None;
     }
@@ -442,19 +513,31 @@ fn candidate(
     let size = statements.len();
     let source = subject.source;
     let last = statements.last()?;
-    if !split.updated.is_empty() && !syntax.rebinds_result(flow, &statements, &split) {
-        return None;
-    }
     let uses: Vec<_> = statements.iter().map(|st| Uses::new(flow, st)).collect();
     let last_uses = uses.last()?;
-
-    let effect = split.outputs.is_empty()
+    let appends_to =
+        if !split.updated.is_empty() && !syntax.rebinds_result(flow, &statements, &split) {
+            Some(sections::appends_to(
+                syntax,
+                flow,
+                &split,
+                &statements,
+                &uses,
+            )?)
+        } else {
+            None
+        };
+    let section = appends_to.is_some();
+    let effect = !section
+        && split.outputs.is_empty()
         && syntax.loop_bodies.contains_key(&last.range)
         && size <= 2
         && (size == 1
             || (!uses[0].written.and(&last_uses.touched).is_empty() && !statements[0].is_compound));
     let validated = size == 2
         && !split.inputs.is_empty()
+        // A debug assertion alone does not make a lookup a separate job.
+        && last.is_compound
         && last_uses.touched.without(&uses[0].touched).is_empty()
         && last_uses.raises
         && !last_uses.returns
@@ -462,9 +545,10 @@ fn candidate(
         && last_uses.written.is_empty()
         && split.outputs.len() == 1
         && !uses[0].written.and(&last_uses.touched).is_empty();
-    if (!effect && (size < 2 || split.inputs.len() > 3))
+    if (!effect
+        && !section
+        && (size < 2 || split.inputs.len() > 3 || (!checks && split.outputs.is_empty())))
         || (checks && size < 3)
-        || (!effect && !checks && split.outputs.is_empty())
     {
         return None;
     }
@@ -477,6 +561,9 @@ fn candidate(
         })
         .cloned()
         .collect();
+    if section && hidden.len() < 2 {
+        return None;
+    }
     if effect {
         if hidden.len() < 2 || !syntax.dispatches(last.range, &split, &hidden) {
             return None;
@@ -494,12 +581,19 @@ fn candidate(
         }
     }
     let updates = uses.iter().filter(|u| !u.changed.is_empty()).count();
+    // The assignment travels with the range, but contributes no evidence.
+    let measurement =
+        syntax
+            .repeated
+            .measurement(syntax, flow, &split, &statements, &uses, &hidden);
+    let uncredited = measurement.map(|(index, _)| index);
+    let credited = hidden.len() - usize::from(uncredited.is_some());
     let (forwarded, most_statements) =
-        syntax.forwarded_parameters(flow, &split, &statements, &uses);
+        syntax.forwarded_parameters(flow, &split, &statements, &uses, uncredited);
     let (guards, guarded_input) = syntax
         .guarded_prefix(&statements, &forwarded)
         .map_or((0, None), |(count, input)| (count, Some(input)));
-    if !checks && !effect && !validated {
+    if !checks && !effect && !validated && !section {
         // A few named calls that feed another call already read as a workflow.
         if statements.iter().all(|st| syntax.calls.contains(&st.range)) {
             return None;
@@ -517,12 +611,23 @@ fn candidate(
         // A forwarded parameter can support one private local. Two setup
         // statements or a partial update are weak evidence on their own.
         let handles_parameter = most_statements >= 3 && last_uses.changed.is_empty();
-        let enough_locals =
-            hidden.len() >= 2 || (hidden.len() == 1 && (updates >= 2 || handles_parameter));
+        let enough_locals = credited >= 2 || (credited == 1 && (updates >= 2 || handles_parameter));
         if guards == 0 && !enough_locals {
             return None;
         }
-        if !feeds_outputs(flow, &uses[guards..], &split.outputs, hidden.len()) {
+        let skip = uncredited.and_then(|i| i.checked_sub(guards)).or_else(|| {
+            syntax
+                .replaced_default(subject, &split, &statements[guards..])
+                .then_some(0)
+        });
+        if !feeds_outputs(
+            subject,
+            &statements[guards..],
+            &uses[guards..],
+            &split.outputs,
+            credited,
+            skip,
+        ) {
             return None;
         }
     }
@@ -547,7 +652,7 @@ fn candidate(
     } else if checks {
         6
     } else {
-        4 * hidden.len().min(10)
+        4 * credited.min(10)
             + 5 * usize::from(guards > 0)
             + paragraph * 3
             + usize::from(
@@ -571,6 +676,8 @@ fn candidate(
         hidden,
         forwarded,
         guarded_input,
+        appends_to,
+        repeated_call: measurement.map(|(_, name)| format!("len({name})")),
         checks,
         children: vec![],
     };
@@ -659,13 +766,20 @@ pub fn analyze(
         return Ok(vec![]);
     }
     let mut findings = vec![];
+    let scopes = scope::Scopes::new(&parsed.syntax().body);
     for function in find_functions(&parsed.syntax().body) {
-        let mut syntax = Syntax::default();
+        let mut syntax = Syntax {
+            function_name: Some(function.node.name.as_str()),
+            shadows_measurement: scopes.shadows_measurement(),
+            ..Syntax::default()
+        };
         syntax.visit_body(&function.node.body);
         if syntax.sensitive {
             continue;
         }
         let flow = dataflow::trace(function.node);
+        syntax.lists.retain_local_lists(&flow);
+        let barriers = scopes.barriers(function.node, &flow, &syntax);
         let Some(body) = flow.blocks.first() else {
             continue;
         };
@@ -681,14 +795,17 @@ pub fn analyze(
                 continue;
             }
             for split in subject.find_candidates(block) {
-                if split.range.contains_range(substantive) {
+                if split.range.contains_range(substantive) || barriers.excludes(&split) {
                     continue;
                 }
                 if let Some(c) = candidate(&syntax, &subject, block, split, &newlines) {
-                    pool.push(c);
+                    if !caller::would_empty_or_fragment_caller(function.node, &c.op, c.range) {
+                        pool.push(c);
+                    }
                 }
             }
         }
+        sections::keep_complete_sections(&mut pool);
         pool.sort_by_key(|c| c.range.end());
         let plans = choose(&pool, &(0..pool.len()).collect::<Vec<_>>(), maximum)
             .into_iter()
@@ -707,7 +824,13 @@ pub fn analyze(
 
 fn describe(text: &mut String, op: &Operation, style: Style, depth: usize) {
     let indent = "  ".repeat(depth);
-    let result = if op.checks {
+    let result = if let Some(list) = &op.appends_to {
+        let mut action = format!("append to {list} in place");
+        if let [output] = op.outputs.as_slice() {
+            write!(action, " and return {output}").unwrap();
+        }
+        action
+    } else if op.checks {
         "validate in order, preserving exceptions".to_owned()
     } else if op.outputs.is_empty() {
         "call for side effects in place".to_owned()
@@ -722,6 +845,13 @@ fn describe(text: &mut String, op: &Operation, style: Style, depth: usize) {
         op.inputs.join(", ")
     )
     .unwrap();
+    if let Some(call) = &op.repeated_call {
+        writeln!(
+            text,
+            "{indent}  Copy the setup and loop verbatim into this helper. Execute the unused {call} assignment exactly once BEFORE the loop, even when the collection is empty. Keep the second {call} call at its original position inside the loop. Preserve the original iteration and append operations."
+        )
+        .unwrap();
+    }
     if style != Style::Ranges {
         if let Some(input) = &op.guarded_input {
             writeln!(text, "{indent}  Keep the checks on {input} and the calculation they protect together in one helper. The caller only passes {input} through.").unwrap();

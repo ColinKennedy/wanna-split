@@ -1,0 +1,188 @@
+//! Check what the caller still does after moving a top-level producer.
+use super::{prepares_argument, Operation};
+use crate::functions::skip_docstring;
+use ruff_python_ast::{Expr, Stmt, StmtFunctionDef};
+use ruff_text_size::{Ranged, TextRange};
+
+/// Converting one item to an iterable of one still only prepares input.
+fn wraps_singleton(value: &Expr) -> bool {
+    let Expr::If(choice) = value else {
+        return false;
+    };
+    let (Expr::Call(test), Expr::Name(other)) = (choice.test.as_ref(), choice.orelse.as_ref())
+    else {
+        return false;
+    };
+    if !matches!(test.func.as_ref(), Expr::Name(n) if n.id == "isinstance")
+        || !matches!(test.arguments.args.as_ref(), [Expr::Name(n), _] if n.id == other.id)
+    {
+        return false;
+    }
+    let elements = match choice.body.as_ref() {
+        Expr::Tuple(t) => &t.elts,
+        Expr::List(l) => &l.elts,
+        _ => return false,
+    };
+    matches!(elements.as_slice(), [Expr::Name(n)] if n.id == other.id)
+}
+
+fn argument_setup(statement: &Stmt) -> bool {
+    let Stmt::Assign(a) = statement else {
+        return false;
+    };
+    matches!(a.targets.as_slice(), [Expr::Name(_)])
+        && (prepares_argument(&a.value) || wraps_singleton(&a.value))
+}
+
+fn only_setup(before: &[Stmt], pair: bool) -> bool {
+    if before.iter().all(|s| {
+        argument_setup(s)
+            || matches!(s, Stmt::If(branch) if branch.elif_else_clauses.is_empty()
+            && matches!(branch.body.as_slice(), [Stmt::Raise(_)]))
+    }) {
+        return true;
+    }
+    // Unpacking and repacking two outputs costs more than it saves when
+    // the caller just gets a receiver and passes it to the helper.
+    let [Stmt::Assign(a), rest @ ..] = before else {
+        return false;
+    };
+    pair && matches!(a.targets.as_slice(), [Expr::Name(_)])
+        && a.value.as_call_expr().is_some_and(|call| {
+            call.arguments.is_empty()
+                && matches!(call.func.as_ref(), Expr::Attribute(attr) if attr.value.is_name_expr())
+        })
+        && rest.iter().all(argument_setup)
+}
+
+fn packs_fields(value: &Expr, fields: [&str; 2]) -> bool {
+    let Expr::Call(call) = value else {
+        return false;
+    };
+    call.arguments.args.is_empty()
+        && call.arguments.keywords.len() == 2
+        && fields.iter().all(|field| {
+            call.arguments.keywords.iter().any(|kw| {
+                kw.arg.as_ref().is_some_and(|key| key.as_str() == *field)
+                    && matches!(&kw.value, Expr::Name(n) if n.id == *field)
+            })
+        })
+}
+
+/// A pair should earn its unpacking cost. If one value goes straight
+/// into a field and the other through a single unary call, shortening
+/// the range by that call leaves the same unpack-and-repack handoff.
+fn repacks_pair(value: &Expr, outputs: &[String], after: &[Stmt]) -> bool {
+    let [a, b] = outputs else { return false };
+    if after.is_empty() {
+        return packs_fields(value, [a, b]);
+    }
+    let [Stmt::Assign(assign)] = after else {
+        return false;
+    };
+    let ([Expr::Name(target)], Expr::Call(call)) =
+        (assign.targets.as_slice(), assign.value.as_ref())
+    else {
+        return false;
+    };
+    let [Expr::Name(input)] = call.arguments.args.as_ref() else {
+        return false;
+    };
+    if !call.arguments.keywords.is_empty() || !call.func.is_name_expr() {
+        return false;
+    }
+    let other = if input.id.as_str() == a {
+        b
+    } else if input.id.as_str() == b {
+        a
+    } else {
+        return false;
+    };
+    packs_fields(value, [other, target.id.as_str()])
+}
+
+/// Only count packaging of the helper's own outputs. A dynamic separator,
+/// another field, or a calculation gives the caller a separate decision.
+fn packages_outputs(value: &Expr, outputs: &[String]) -> bool {
+    let is_output =
+        |expr: &Expr| matches!(expr, Expr::Name(n) if outputs.iter().any(|s| s == n.id.as_str()));
+    match value {
+        Expr::Name(_) => is_output(value),
+        Expr::Tuple(t) => t.elts.len() == outputs.len() && t.elts.iter().all(is_output),
+        Expr::Call(call) if call.arguments.keywords.is_empty() => {
+            let [arg] = call.arguments.args.as_ref() else {
+                return false;
+            };
+            is_output(arg)
+                && match call.func.as_ref() {
+                    Expr::Name(n) => matches!(
+                        n.id.as_str(),
+                        "list" | "tuple" | "dict" | "set" | "frozenset"
+                    ),
+                    Expr::Attribute(a) => {
+                        a.attr.as_str() == "join"
+                            && matches!(a.value.as_ref(), Expr::StringLiteral(_))
+                    }
+                    _ => false,
+                }
+        }
+        _ => false,
+    }
+}
+
+/// Match the final update even when a conditional or loop controls it.
+fn last_update(statement: &Stmt) -> Option<(&str, &str)> {
+    match statement {
+        Stmt::For(f) if f.orelse.is_empty() => last_update(f.body.last()?),
+        Stmt::If(branch) if branch.elif_else_clauses.is_empty() => last_update(branch.body.last()?),
+        Stmt::Expr(s) => {
+            let call = s.value.as_call_expr()?;
+            let method = call.func.as_attribute_expr()?;
+            let receiver = method.value.as_name_expr()?;
+            Some((receiver.id.as_str(), method.attr.as_str()))
+        }
+        _ => None,
+    }
+}
+
+pub(super) fn would_empty_or_fragment_caller(
+    function: &StmtFunctionDef,
+    op: &Operation,
+    range: TextRange,
+) -> bool {
+    let [body @ .., Stmt::Return(ret)] = skip_docstring(&function.body) else {
+        return false;
+    };
+    let Some(value) = ret.value.as_deref() else {
+        return false;
+    };
+    if op.outputs.is_empty() {
+        return false;
+    }
+    let (before, rest) = body.split_at(body.partition_point(|s| s.end() <= range.start()));
+    if rest.first().is_none_or(|s| s.start() != range.start()) {
+        return false;
+    }
+    if !only_setup(before, op.outputs.len() == 2) {
+        return false;
+    }
+    let (inside, after) = rest.split_at(rest.partition_point(|s| s.end() <= range.end()));
+    if repacks_pair(value, &op.outputs, after) {
+        return true;
+    }
+    if !packages_outputs(value, &op.outputs) {
+        return false;
+    }
+    if after.is_empty() {
+        return true;
+    }
+    // Cutting an accumulator earlier is no improvement if the caller must
+    // continue the same updates, possibly with a second output as input.
+    let Some((object, method)) = inside.last().and_then(last_update) else {
+        return false;
+    };
+    op.outputs.iter().any(|s| s == object)
+        && after
+            .iter()
+            .all(|s| last_update(s) == Some((object, method)))
+}
