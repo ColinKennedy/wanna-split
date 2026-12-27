@@ -1,0 +1,3550 @@
+{
+  "selection": {
+    "seed": 138437,
+    "order": "increasing SHA-256 of project/path:line:name",
+    "population": 1068,
+    "models": [
+      "claude-haiku-5-5",
+      "claude-sonnet-5-6"
+    ]
+  },
+  "randomSample": [
+    {
+      "id": "f03400",
+      "project": "vim-python-style-swapper",
+      "function": "toggle",
+      "url": "https://github.com/ColinKennedy/vim-python-style-swapper/blob/0d5b40b0c490ceb46dcb75758843dd622218e221/pythonx/python_style_swapper/swapper.py#L179-L208",
+      "lines": 12,
+      "plan": [
+        {
+          "checks": false,
+          "children": [],
+          "end": 205,
+          "hidden": [
+            "is_single_line",
+            "output"
+          ],
+          "inputs": [
+            "call",
+            "code",
+            "row"
+          ],
+          "outputs": [
+            "lines"
+          ],
+          "start": 197
+        }
+      ],
+      "review": {
+        "id": "f03400",
+        "verdict": "revise",
+        "reason": "End the helper at line 204 and return `output`, because the proposed boundary splits the `split`/`join` round trip between helper and caller and exposes an intermediate `lines` value."
+      },
+      "haiku": {
+        "id": "f03400",
+        "verdict": "clear",
+        "start": 0,
+        "end": 0,
+        "reason": "The function is short, linear, and does one thing, so its boundaries read well as they are."
+      },
+      "sonnet": {
+        "id": "f03400",
+        "verdict": "other",
+        "start": 0,
+        "end": 0,
+        "reason": "Lines 205-206 split and rejoin `output` without changing it, so `output` could be returned directly and the unexplained round trip removed."
+      },
+      "group": "mixed"
+    },
+    {
+      "id": "c52131",
+      "project": "ways",
+      "function": "ContextParser.resolve_with_tokens",
+      "url": "https://github.com/ColinKennedy/ways/blob/1eb44e4aa5e35fb839212cd8cb1c59c714ba10d3/src/ways/parsing/parse.py#L87-L170",
+      "lines": 28,
+      "plan": [],
+      "review": null,
+      "haiku": {
+        "id": "c52131",
+        "verdict": "other",
+        "start": 0,
+        "end": 0,
+        "reason": "The nested loop with three fallback lookups is hard to follow, and the TypeError branch's contract and the reuse of the token variable across branches would benefit from clearer naming and a documented fallback order."
+      },
+      "sonnet": {
+        "id": "c52131",
+        "verdict": "other",
+        "start": 0,
+        "end": 0,
+        "reason": "Having each branch only choose a value, followed by one shared placeholder replacement without reassigning `token`, would simplify the flow more than a helper that must also signal when to skip."
+      },
+      "group": "other"
+    },
+    {
+      "id": "d68e67",
+      "project": "ways",
+      "function": "Asset.get_value",
+      "url": "https://github.com/ColinKennedy/ways/blob/1eb44e4aa5e35fb839212cd8cb1c59c714ba10d3/src/ways/parsing/resource.py#L183-L260",
+      "lines": 26,
+      "plan": [],
+      "review": null,
+      "haiku": {
+        "id": "d68e67",
+        "verdict": "split",
+        "start": 234,
+        "end": 258,
+        "reason": "Computing and applying the before_return transforms, including the import and eval fallbacks, is a distinct operation that a reader can skip when following value retrieval."
+      },
+      "sonnet": {
+        "id": "d68e67",
+        "verdict": "split",
+        "start": 233,
+        "end": 258,
+        "reason": "A helper that applies the `before_return` functions to `value` would own the whole import, literal_eval and eval fallback chain, so `get_value` reads as parse, look up, optionally post-process."
+      },
+      "group": "split"
+    },
+    {
+      "id": "9711d4",
+      "project": "qtpy-mcp",
+      "function": "WidgetActions._combo_index",
+      "url": "https://github.com/ColinKennedy/qtpy-mcp/blob/5a302590c0fb7ce2182253d2c7331b61e75df169/src/qtpy_mcp/probe/widget_actions.py#L202-L220",
+      "lines": 18,
+      "plan": [],
+      "review": null,
+      "haiku": {
+        "id": "9711d4",
+        "verdict": "clear",
+        "start": 0,
+        "end": 0,
+        "reason": "The fallback chain of integer, exact text, case-insensitive text, and data lookups is an explicit priority order that reads clearly as written."
+      },
+      "sonnet": {
+        "id": "9711d4",
+        "verdict": "clear",
+        "start": 0,
+        "end": 0,
+        "reason": "The lookup precedence (integer index, exact text, case-insensitive text, then item data) reads directly from top to bottom, ending in one error path."
+      },
+      "group": "clear"
+    },
+    {
+      "id": "c497f9",
+      "project": "clew",
+      "function": "SessionLayouts.prefer",
+      "url": "https://github.com/ColinKennedy/clew/blob/37a001614b2b3af8c8d4e55215d77469851ff402/src/clew/session_layouts.py#L140-L174",
+      "lines": 27,
+      "plan": [],
+      "review": null,
+      "haiku": {
+        "id": "c497f9",
+        "verdict": "split",
+        "start": 157,
+        "end": 166,
+        "reason": "Building the merged per-step layouts, including the fingerprint and keep-old-changes rule, is a distinct sub-operation that could return the saved mapping, leaving prefer() to show validation, persistence, and state updates."
+      },
+      "sonnet": {
+        "id": "c497f9",
+        "verdict": "split",
+        "start": 157,
+        "end": 167,
+        "reason": "A helper that merges the reviewed choices into the store and saves them would hide replacement, fingerprint and history details, leaving validation, persistence and live-session updates easy to follow."
+      },
+      "group": "split"
+    },
+    {
+      "id": "76fc9d",
+      "project": "clew",
+      "function": "DraftStep.to_step",
+      "url": "https://github.com/ColinKennedy/clew/blob/37a001614b2b3af8c8d4e55215d77469851ff402/src/clew/recording.py#L234-L246",
+      "lines": 12,
+      "plan": [],
+      "review": null,
+      "haiku": {
+        "id": "76fc9d",
+        "verdict": "clear",
+        "start": 0,
+        "end": 0,
+        "reason": "It is a direct field-to-constructor mapping with no branching or hidden logic."
+      },
+      "sonnet": {
+        "id": "76fc9d",
+        "verdict": "clear",
+        "start": 0,
+        "end": 0,
+        "reason": "It is a direct field-by-field construction of a Step, so there is no separate operation or decision to extract."
+      },
+      "group": "clear"
+    },
+    {
+      "id": "5fe53f",
+      "project": "qtpy-mcp",
+      "function": "qt_item_view",
+      "url": "https://github.com/ColinKennedy/qtpy-mcp/blob/5a302590c0fb7ce2182253d2c7331b61e75df169/src/qtpy_mcp/server/mcp_server.py#L2756-L2809",
+      "lines": 16,
+      "plan": [],
+      "review": null,
+      "haiku": {
+        "id": "5fe53f",
+        "verdict": "clear",
+        "start": 0,
+        "end": 0,
+        "reason": "It is one coherent build-params-then-call sequence whose docstring documents each argument, so the boundaries can stay."
+      },
+      "sonnet": {
+        "id": "5fe53f",
+        "verdict": "clear",
+        "start": 0,
+        "end": 0,
+        "reason": "Apart from its long docstring, the function only connects, assembles the parameters and makes one call."
+      },
+      "group": "clear"
+    },
+    {
+      "id": "531c27",
+      "project": "clew",
+      "function": "PlanTools.call",
+      "url": "https://github.com/ColinKennedy/clew/blob/37a001614b2b3af8c8d4e55215d77469851ff402/src/clew/plan_tools.py#L1230-L1243",
+      "lines": 12,
+      "plan": [],
+      "review": null,
+      "haiku": {
+        "id": "531c27",
+        "verdict": "clear",
+        "start": 0,
+        "end": 0,
+        "reason": "A short linear lookup, validation, and dispatch that a reader can follow without jumping between helpers."
+      },
+      "sonnet": {
+        "id": "531c27",
+        "verdict": "split",
+        "start": 1234,
+        "end": 1241,
+        "reason": "A helper that validates `arguments` for `name` and raises the version-specific refusal would leave `call` showing only tool lookup, dispatch and the unknown-tool error."
+      },
+      "group": "mixed"
+    },
+    {
+      "id": "101897",
+      "project": "qtpy-mcp",
+      "function": "_check_quick",
+      "url": "https://github.com/ColinKennedy/qtpy-mcp/blob/5a302590c0fb7ce2182253d2c7331b61e75df169/src/qtpy_mcp/probe/expectations.py#L366-L388",
+      "lines": 20,
+      "plan": [],
+      "review": null,
+      "haiku": {
+        "id": "101897",
+        "verdict": "other",
+        "start": 0,
+        "end": 0,
+        "reason": "The function returns the input actual unchanged alongside the boolean, and mode, want_bool and tolerance each apply to only some kinds, so the contract should be made explicit or narrowed."
+      },
+      "sonnet": {
+        "id": "101897",
+        "verdict": "clear",
+        "start": 0,
+        "end": 0,
+        "reason": "Each check kind is a compact, self-contained branch with its own validation, so the dispatch is easy to scan for a particular rule."
+      },
+      "group": "mixed"
+    },
+    {
+      "id": "9cc4e5",
+      "project": "rezzurect",
+      "function": "recalculate",
+      "url": "https://github.com/ColinKennedy/rezzurect/blob/e7efafcd1d7a44ed732e217182388dfa9190f2d0/utils/config.py#L27-L47",
+      "lines": 13,
+      "plan": [],
+      "review": null,
+      "haiku": {
+        "id": "9cc4e5",
+        "verdict": "clear",
+        "start": 0,
+        "end": 0,
+        "reason": "It is a flat, ordered sequence of setting loads into globals that is easy to scan as-is."
+      },
+      "sonnet": {
+        "id": "9cc4e5",
+        "verdict": "clear",
+        "start": 0,
+        "end": 0,
+        "reason": "It is a flat list of settings assigned to globals, so any one rule is easy to find."
+      },
+      "group": "clear"
+    },
+    {
+      "id": "1697b1",
+      "project": "qtpy-mcp",
+      "function": "_fit_embedded_image",
+      "url": "https://github.com/ColinKennedy/qtpy-mcp/blob/5a302590c0fb7ce2182253d2c7331b61e75df169/src/qtpy_mcp/probe/_quick.py#L1192-L1213",
+      "lines": 16,
+      "plan": [],
+      "review": null,
+      "haiku": {
+        "id": "1697b1",
+        "verdict": "clear",
+        "start": 0,
+        "end": 0,
+        "reason": "The two resizing stages are short, commented and in order, so the device-pixel-ratio logic can be followed directly without extraction."
+      },
+      "sonnet": {
+        "id": "1697b1",
+        "verdict": "clear",
+        "start": 0,
+        "end": 0,
+        "reason": "The guard, crop, scale and DPR assignment form one coherent image-fitting pipeline, with the non-obvious crop explained where it happens."
+      },
+      "group": "clear"
+    },
+    {
+      "id": "80ec7b",
+      "project": "clew",
+      "function": "_proposal_json",
+      "url": "https://github.com/ColinKennedy/clew/blob/37a001614b2b3af8c8d4e55215d77469851ff402/src/clew/plan_tools.py#L304-L319",
+      "lines": 15,
+      "plan": [],
+      "review": null,
+      "haiku": {
+        "id": "80ec7b",
+        "verdict": "clear",
+        "start": 0,
+        "end": 0,
+        "reason": "The function is a declarative payload builder where each key maps to one visible source, so splitting would only add jumps."
+      },
+      "sonnet": {
+        "id": "80ec7b",
+        "verdict": "clear",
+        "start": 0,
+        "end": 0,
+        "reason": "It is a flat serialization table with one small filtered input that is used directly in the result."
+      },
+      "group": "clear"
+    },
+    {
+      "id": "f1a7bf",
+      "project": "qtpy-mcp",
+      "function": "resolve_target",
+      "url": "https://github.com/ColinKennedy/qtpy-mcp/blob/5a302590c0fb7ce2182253d2c7331b61e75df169/src/qtpy_mcp/probe/_targets.py#L127-L172",
+      "lines": 30,
+      "plan": [
+        {
+          "checks": false,
+          "children": [],
+          "end": 148,
+          "hidden": [],
+          "inputs": [
+            "bar",
+            "tab"
+          ],
+          "outputs": [
+            "matches"
+          ],
+          "start": 146
+        },
+        {
+          "checks": false,
+          "children": [],
+          "end": 157,
+          "hidden": [],
+          "inputs": [
+            "widget"
+          ],
+          "outputs": [
+            "view"
+          ],
+          "start": 155
+        }
+      ],
+      "review": {
+        "id": "f1a7bf",
+        "verdict": "revise",
+        "reason": "Extend the first range through line 149 so the helper returns the matched tab index rather than a `matches` list, and drop the view extraction because its lookup and unsupported-widget error are clear inline."
+      },
+      "haiku": {
+        "id": "f1a7bf",
+        "verdict": "clear",
+        "start": 0,
+        "end": 0,
+        "reason": "The docstring states the priority order and each branch returns its own target, so the explicit ordering already reads well."
+      },
+      "sonnet": {
+        "id": "f1a7bf",
+        "verdict": "split",
+        "start": 155,
+        "end": 167,
+        "reason": "An item-target helper taking widget, row, text, column and edge would own view lookup, scrolling and edge adjustment, leaving the caller to show the targeting precedence without those Qt details."
+      },
+      "group": "mixed"
+    },
+    {
+      "id": "908f84",
+      "project": "clew",
+      "function": "BridgeServer._handler.Handler.do_GET",
+      "url": "https://github.com/ColinKennedy/clew/blob/37a001614b2b3af8c8d4e55215d77469851ff402/src/clew/bridge/server.py#L275-L288",
+      "lines": 13,
+      "plan": [],
+      "review": null,
+      "haiku": {
+        "id": "908f84",
+        "verdict": "other",
+        "start": 0,
+        "end": 0,
+        "reason": "The two identical 401 auth gates for /state and /events could be one guard keyed on the path, while /static stays unauthenticated."
+      },
+      "sonnet": {
+        "id": "908f84",
+        "verdict": "clear",
+        "start": 0,
+        "end": 0,
+        "reason": "This is a short route table where each path's authorization check and action are visible in place."
+      },
+      "group": "mixed"
+    },
+    {
+      "id": "3ef603",
+      "project": "clew",
+      "function": "PythonScheme._collect",
+      "url": "https://github.com/ColinKennedy/clew/blob/37a001614b2b3af8c8d4e55215d77469851ff402/src/clew/pyscheme.py#L127-L148",
+      "lines": 14,
+      "plan": [],
+      "review": null,
+      "haiku": {
+        "id": "3ef603",
+        "verdict": "clear",
+        "start": 0,
+        "end": 0,
+        "reason": "The recursive collection with its seen-set guard and base-resolution branches is coherent, and extracting the base loop would add a jump without clarifying much."
+      },
+      "sonnet": {
+        "id": "3ef603",
+        "verdict": "clear",
+        "start": 0,
+        "end": 0,
+        "reason": "It is a compact recursive traversal with an obvious cycle guard and unresolved-base handling."
+      },
+      "group": "clear"
+    },
+    {
+      "id": "5a9cec",
+      "project": "clew",
+      "function": "SQLitePlanStore.recover",
+      "url": "https://github.com/ColinKennedy/clew/blob/37a001614b2b3af8c8d4e55215d77469851ff402/src/clew/persistence.py#L761-L790",
+      "lines": 28,
+      "plan": [],
+      "review": null,
+      "haiku": {
+        "id": "5a9cec",
+        "verdict": "split",
+        "start": 768,
+        "end": 771,
+        "reason": "Moving the backup identity and schema check into a helper lets recover read as load, validate, copy and verify."
+      },
+      "sonnet": {
+        "id": "5a9cec",
+        "verdict": "clear",
+        "start": 0,
+        "end": 0,
+        "reason": "It reads in order as backup validation, copy, repair, verification and cleanup, and extracting validation would mean passing several results back to the caller."
+      },
+      "group": "mixed"
+    },
+    {
+      "id": "d06a8b",
+      "project": "qtpy-mcp",
+      "function": "_serve",
+      "url": "https://github.com/ColinKennedy/qtpy-mcp/blob/5a302590c0fb7ce2182253d2c7331b61e75df169/src/qtpy_mcp/server/__main__.py#L83-L100",
+      "lines": 15,
+      "plan": [],
+      "review": null,
+      "haiku": {
+        "id": "d06a8b",
+        "verdict": "clear",
+        "start": 0,
+        "end": 0,
+        "reason": "Starting the optional reaper, choosing the transport, and cancelling in finally is a short, readable lifecycle."
+      },
+      "sonnet": {
+        "id": "d06a8b",
+        "verdict": "clear",
+        "start": 0,
+        "end": 0,
+        "reason": "Task-group setup, optional reaper, transport choice and cancellation form one short lifecycle that reads best together."
+      },
+      "group": "clear"
+    },
+    {
+      "id": "9f8a8d",
+      "project": "pickrunner",
+      "function": "DirectionPad.__init__",
+      "url": "https://github.com/ColinKennedy/pickrunner/blob/60ce7f4733014d61431ef865d1cfef1a730c3b81/scripts/pickrunner/gui.py#L34-L74",
+      "lines": 26,
+      "plan": [],
+      "review": null,
+      "haiku": {
+        "id": "9f8a8d",
+        "verdict": "clear",
+        "start": 0,
+        "end": 0,
+        "reason": "The constructor builds widgets, records them, lays them out and sets names in a straightforward linear sequence that is easy to follow."
+      },
+      "sonnet": {
+        "id": "9f8a8d",
+        "verdict": "other",
+        "start": 0,
+        "end": 0,
+        "reason": "The centre button is named `center` in the loop and then silently renamed to `load_selection_widget` at line 74, so its intended object name should be set once or the override explained."
+      },
+      "group": "mixed"
+    },
+    {
+      "id": "03c559",
+      "project": "qtpy-mcp",
+      "function": "_WindowsBackend.__init__",
+      "url": "https://github.com/ColinKennedy/qtpy-mcp/blob/5a302590c0fb7ce2182253d2c7331b61e75df169/src/qtpy_mcp/probe/os_input.py#L92-L128",
+      "lines": 30,
+      "plan": [],
+      "review": null,
+      "haiku": {
+        "id": "03c559",
+        "verdict": "split",
+        "start": 103,
+        "end": 126,
+        "reason": "Moving the ctypes Structure and Union declarations into a private builder helper would let the reader skip struct layouts and see the initialization steps in __init__."
+      },
+      "sonnet": {
+        "id": "03c559",
+        "verdict": "split",
+        "start": 101,
+        "end": 126,
+        "reason": "A helper that builds and returns the INPUT type would own the Win32 structure layouts, leaving the constructor to check availability and store its handles."
+      },
+      "group": "split"
+    },
+    {
+      "id": "ab854a",
+      "project": "qtpy-mcp",
+      "function": "GraphicsQmlActions.qml_items",
+      "url": "https://github.com/ColinKennedy/qtpy-mcp/blob/5a302590c0fb7ce2182253d2c7331b61e75df169/src/qtpy_mcp/probe/graphics_qml.py#L157-L177",
+      "lines": 14,
+      "plan": [
+        {
+          "checks": false,
+          "children": [],
+          "end": 174,
+          "hidden": [
+            "obj",
+            "root"
+          ],
+          "inputs": [
+            "ref",
+            "self"
+          ],
+          "outputs": [
+            "roots"
+          ],
+          "start": 166
+        }
+      ],
+      "review": {
+        "id": "ab854a",
+        "verdict": "use",
+        "reason": "The range is a complete root-selection step (the given ref or all content roots, including its errors) that returns just `roots`, leaving availability, traversal and truncation easy to follow."
+      },
+      "haiku": {
+        "id": "ab854a",
+        "verdict": "clear",
+        "start": 0,
+        "end": 0,
+        "reason": "The function checks availability, resolves roots, walks the trees and returns the result in a short, coherent sequence with no hidden control flow."
+      },
+      "sonnet": {
+        "id": "ab854a",
+        "verdict": "clear",
+        "start": 0,
+        "end": 0,
+        "reason": "Availability check, root selection and tree building form a short, visible sequence with its error case beside the lookup it concerns."
+      },
+      "group": "clear"
+    },
+    {
+      "id": "5fb368",
+      "project": "clew",
+      "function": "Refinement._diagnostics",
+      "url": "https://github.com/ColinKennedy/clew/blob/37a001614b2b3af8c8d4e55215d77469851ff402/src/clew/refinement.py#L332-L353",
+      "lines": 21,
+      "plan": [],
+      "review": null,
+      "haiku": {
+        "id": "5fb368",
+        "verdict": "other",
+        "start": 0,
+        "end": 0,
+        "reason": "The silent drop of non-warning severities and the (root, reference) dedupe key need a clarified contract or comment more than a new helper."
+      },
+      "sonnet": {
+        "id": "5fb368",
+        "verdict": "clear",
+        "start": 0,
+        "end": 0,
+        "reason": "Per-pair parsing, catalog checks and deduplicated target checks form one visible diagnostic pass, and a helper would need to share the `checked` set and resolved root."
+      },
+      "group": "mixed"
+    },
+    {
+      "id": "9eb70d",
+      "project": "clew",
+      "function": "SQLitePlanStore.cleanup",
+      "url": "https://github.com/ColinKennedy/clew/blob/37a001614b2b3af8c8d4e55215d77469851ff402/src/clew/persistence.py#L732-L758",
+      "lines": 25,
+      "plan": [],
+      "review": null,
+      "haiku": {
+        "id": "9eb70d",
+        "verdict": "split",
+        "start": 739,
+        "end": 749,
+        "reason": "Extracting the per-revision preview pruning loop into a helper lets the caller read as prune, measure, then save, without tracking handle removal."
+      },
+      "sonnet": {
+        "id": "9eb70d",
+        "verdict": "split",
+        "start": 738,
+        "end": 749,
+        "reason": "A helper that removes previews and their unshared host handles from `data` and returns the count would let `cleanup` read as validate, strip, measure, save and report, without the handle bookkeeping."
+      },
+      "group": "split"
+    },
+    {
+      "id": "6d8d2e",
+      "project": "neovim-ai-plugins",
+      "function": "_NodeWrapper.get",
+      "url": "https://github.com/ColinKennedy/neovim-ai-plugins/blob/9dad0ca7326303c6040154c2aee8c32e633cc12d/generate_readme.py#L207-L238",
+      "lines": 12,
+      "plan": [
+        {
+          "checks": false,
+          "children": [],
+          "end": 236,
+          "hidden": [
+            "child",
+            "name"
+          ],
+          "inputs": [
+            "path",
+            "self"
+          ],
+          "outputs": [
+            "current"
+          ],
+          "start": 225
+        }
+      ],
+      "review": {
+        "id": "6d8d2e",
+        "verdict": "skip",
+        "reason": "The traversal is the method's main job, so extracting it moves almost all the lookup and failure behavior away and leaves only input normalization and wrapping."
+      },
+      "haiku": {
+        "id": "6d8d2e",
+        "verdict": "other",
+        "start": 0,
+        "end": 0,
+        "reason": "The error message interpolates `child`, which is always None at that point, instead of the node being searched or the requested name."
+      },
+      "sonnet": {
+        "id": "6d8d2e",
+        "verdict": "other",
+        "start": 0,
+        "end": 0,
+        "reason": "The boundaries are fine, but the failure message interpolates the missing `child` as the parent node, so it should report `current` instead."
+      },
+      "group": "other"
+    },
+    {
+      "id": "5b7955",
+      "project": "clew",
+      "function": "_example_vectors",
+      "url": "https://github.com/ColinKennedy/clew/blob/37a001614b2b3af8c8d4e55215d77469851ff402/src/clew/thresholds.py#L646-L665",
+      "lines": 15,
+      "plan": [],
+      "review": null,
+      "haiku": {
+        "id": "5b7955",
+        "verdict": "clear",
+        "start": 0,
+        "end": 0,
+        "reason": "The function is a short linear sequence (resolve the model name, validate it, build vectors, prepare each list) whose steps follow directly from one another."
+      },
+      "sonnet": {
+        "id": "5b7955",
+        "verdict": "clear",
+        "start": 0,
+        "end": 0,
+        "reason": "It is one short operation that selects the single model, builds the vectors and prepares each refused-request list, with its failures raised where they occur."
+      },
+      "group": "clear"
+    },
+    {
+      "id": "78092e",
+      "project": "clew",
+      "function": "_without_declined",
+      "url": "https://github.com/ColinKennedy/clew/blob/37a001614b2b3af8c8d4e55215d77469851ff402/src/clew/tracking.py#L2169-L2183",
+      "lines": 13,
+      "plan": [],
+      "review": null,
+      "haiku": {
+        "id": "78092e",
+        "verdict": "clear",
+        "start": 0,
+        "end": 0,
+        "reason": "One guard, one filtering comprehension and a final unchanged-or-replaced return make the rule easy to follow."
+      },
+      "sonnet": {
+        "id": "78092e",
+        "verdict": "clear",
+        "start": 0,
+        "end": 0,
+        "reason": "It is a single filtering rule with a guard, the protected targets and one compound condition that matches the docstring."
+      },
+      "group": "clear"
+    },
+    {
+      "id": "632dd3",
+      "project": "clew",
+      "function": "curated_fill",
+      "url": "https://github.com/ColinKennedy/clew/blob/37a001614b2b3af8c8d4e55215d77469851ff402/src/clew/ranking.py#L279-L342",
+      "lines": 44,
+      "plan": [],
+      "review": null,
+      "haiku": {
+        "id": "632dd3",
+        "verdict": "clear",
+        "start": 0,
+        "end": 0,
+        "reason": "The recursive candidate search reads in order, and its docstring states the selection rule."
+      },
+      "sonnet": {
+        "id": "632dd3",
+        "verdict": "split",
+        "start": 308,
+        "end": 336,
+        "reason": "A helper returning the cheapest viable producer for one fact would hide filtering, recursion, pin checks and tie-breaking, leaving the caller to fill each fact, fail or extend the chain."
+      },
+      "group": "mixed"
+    },
+    {
+      "id": "b8972c",
+      "project": "ways",
+      "function": "AssetFinder.__getattr__",
+      "url": "https://github.com/ColinKennedy/ways/blob/1eb44e4aa5e35fb839212cd8cb1c59c714ba10d3/src/ways/parsing/resource.py#L371-L402",
+      "lines": 15,
+      "plan": [],
+      "review": null,
+      "haiku": {
+        "id": "b8972c",
+        "verdict": "clear",
+        "start": 0,
+        "end": 0,
+        "reason": "The small closure and attribute unwrapping are short and explained by comments, so the boundary is acceptable."
+      },
+      "sonnet": {
+        "id": "b8972c",
+        "verdict": "other",
+        "start": 0,
+        "end": 0,
+        "reason": "The two levels of nested wrappers could be replaced by one closure or a functools.partial that binds self._asset, keeping the original docstring."
+      },
+      "group": "mixed"
+    },
+    {
+      "id": "269ce9",
+      "project": "clew",
+      "function": "PlanTools.revise_plan",
+      "url": "https://github.com/ColinKennedy/clew/blob/37a001614b2b3af8c8d4e55215d77469851ff402/src/clew/plan_tools.py#L810-L859",
+      "lines": 37,
+      "plan": [],
+      "review": null,
+      "haiku": {
+        "id": "269ce9",
+        "verdict": "other",
+        "start": 0,
+        "end": 0,
+        "reason": "The repeated `denied_plan is None` checks across the count, snapshot, and feedback branches obscure the archived-correction rule; resolving the target plan once would clarify the contract."
+      },
+      "sonnet": {
+        "id": "269ce9",
+        "verdict": "split",
+        "start": 823,
+        "end": 836,
+        "reason": "A helper taking `rejected_steps` and `denied_plan` and returning zero-based `indexes`, still called under the lock, would hide step-count selection and input validation from the revision and recovery flow."
+      },
+      "group": "mixed"
+    },
+    {
+      "id": "03b47e",
+      "project": "vim-python-function-expander",
+      "function": "expand_signature_at_cursor",
+      "url": "https://github.com/ColinKennedy/vim-python-function-expander/blob/7fbaac0bdb6316177c85284052694175a2819638/pythonx/python_function_expander/jedi_expander.py#L374-L401",
+      "lines": 19,
+      "plan": [
+        {
+          "checks": false,
+          "children": [],
+          "end": 383,
+          "hidden": [
+            "current_line",
+            "previous_character"
+          ],
+          "inputs": [
+            "column",
+            "row"
+          ],
+          "outputs": [
+            "needs_expansion"
+          ],
+          "start": 377
+        },
+        {
+          "checks": false,
+          "children": [],
+          "end": 398,
+          "hidden": [
+            "_locals",
+            "current"
+          ],
+          "inputs": [],
+          "outputs": [
+            "snip"
+          ],
+          "start": 388
+        }
+      ],
+      "review": {
+        "id": "03b47e",
+        "verdict": "use",
+        "reason": "Each helper owns a complete step, the preceding-parenthesis test with its IndexError fallback and the construction of `snip` after the buffer edit, so the caller reads as check, append, build context and expand."
+      },
+      "haiku": {
+        "id": "03b47e",
+        "verdict": "split",
+        "start": 388,
+        "end": 401,
+        "reason": "Moving the eval-locals construction and expand_signatures call into a private helper would let the caller read as insert-parentheses-then-expand, with namespace setup out of the way."
+      },
+      "sonnet": {
+        "id": "03b47e",
+        "verdict": "split",
+        "start": 388,
+        "end": 398,
+        "reason": "A helper that builds and returns the `snip` object would hide the UltiSnips internals (locals dictionary and cursor wrapper), leaving the caller to check for `(`, append the parentheses and expand."
+      },
+      "group": "split"
+    },
+    {
+      "id": "ff1e09",
+      "project": "sphinx-code-include",
+      "function": "_get_source_code_from_object._resolve_object",
+      "url": "https://github.com/ColinKennedy/sphinx-code-include/blob/40c3a2eda778660a66f9aed7caf942256a961602/src/code_include/source_code.py#L427-L461",
+      "lines": 14,
+      "plan": [
+        {
+          "checks": false,
+          "children": [],
+          "end": 452,
+          "hidden": [
+            "root_namespace",
+            "tail"
+          ],
+          "inputs": [
+            "namespace",
+            "object_"
+          ],
+          "outputs": [
+            "objects"
+          ],
+          "start": 449
+        }
+      ],
+      "review": {
+        "id": "ff1e09",
+        "verdict": "skip",
+        "reason": "The helper would only wrap three plain lines of prefix slicing and splitting, whose inline examples already explain them next to the attribute walk that uses the result."
+      },
+      "haiku": {
+        "id": "ff1e09",
+        "verdict": "clear",
+        "start": 0,
+        "end": 0,
+        "reason": "A short linear walk down the dotted path with one early return and one guarded lookup, so a reader can follow it in one pass."
+      },
+      "sonnet": {
+        "id": "ff1e09",
+        "verdict": "other",
+        "start": 0,
+        "end": 0,
+        "reason": "The docstring's example passes \"path.join\" relative to `os`, but the slicing assumes a fully qualified \"os.path.join\", so the contract should be corrected or the prefix checked."
+      },
+      "group": "mixed"
+    },
+    {
+      "id": "f218bd",
+      "project": "clew",
+      "function": "_compare",
+      "url": "https://github.com/ColinKennedy/clew/blob/37a001614b2b3af8c8d4e55215d77469851ff402/src/clew/cli.py#L676-L691",
+      "lines": 14,
+      "plan": [],
+      "review": null,
+      "haiku": {
+        "id": "f218bd",
+        "verdict": "clear",
+        "start": 0,
+        "end": 0,
+        "reason": "A short linear flow of validation, loading, comparison, and output that reads easily without further division."
+      },
+      "sonnet": {
+        "id": "f218bd",
+        "verdict": "clear",
+        "start": 0,
+        "end": 0,
+        "reason": "The command reads linearly as load inputs, compare, print and return an exit status."
+      },
+      "group": "clear"
+    },
+    {
+      "id": "9b9705",
+      "project": "qtpy-mcp",
+      "function": "QuickInput._choose_menu",
+      "url": "https://github.com/ColinKennedy/qtpy-mcp/blob/5a302590c0fb7ce2182253d2c7331b61e75df169/src/qtpy_mcp/probe/_quick_input.py#L620-L639",
+      "lines": 15,
+      "plan": [],
+      "review": null,
+      "haiku": {
+        "id": "9b9705",
+        "verdict": "clear",
+        "start": 0,
+        "end": 0,
+        "reason": "The loop locates and clicks each menu entry in sequence, and the small nested lookup closure is local to that step, so the flow is already easy to follow."
+      },
+      "sonnet": {
+        "id": "9b9705",
+        "verdict": "split",
+        "start": 626,
+        "end": 633,
+        "reason": "A helper that waits for and returns the named menu item would hide the mutable list, default-bound closure and polling, leaving the caller to click and record each entry."
+      },
+      "group": "mixed"
+    },
+    {
+      "id": "2a7cad",
+      "project": "clew",
+      "function": "_owner_pattern",
+      "url": "https://github.com/ColinKennedy/clew/blob/37a001614b2b3af8c8d4e55215d77469851ff402/src/clew/phrases.py#L498-L516",
+      "lines": 17,
+      "plan": [],
+      "review": null,
+      "haiku": {
+        "id": "2a7cad",
+        "verdict": "other",
+        "start": 0,
+        "end": 0,
+        "reason": "The two matching branches rely on dense index arithmetic, a walrus assignment and an unexplained slice range, so clarifying names or comments would help more than extraction."
+      },
+      "sonnet": {
+        "id": "2a7cad",
+        "verdict": "clear",
+        "start": 0,
+        "end": 0,
+        "reason": "The possessive form and the trailing-preposition form read as two ordered attempts with visible guards, and a helper would add a jump for little gain."
+      },
+      "group": "mixed"
+    },
+    {
+      "id": "5cad37",
+      "project": "clew",
+      "function": "_parse_layout",
+      "url": "https://github.com/ColinKennedy/clew/blob/37a001614b2b3af8c8d4e55215d77469851ff402/src/clew/loader.py#L534-L576",
+      "lines": 42,
+      "plan": [],
+      "review": null,
+      "haiku": {
+        "id": "5cad37",
+        "verdict": "clear",
+        "start": 0,
+        "end": 0,
+        "reason": "The sequence of load, per-key dispatch, and canonicalization reads in order, and extracting the load step would need a sentinel to separate read errors from an empty layout."
+      },
+      "sonnet": {
+        "id": "5cad37",
+        "verdict": "clear",
+        "start": 0,
+        "end": 0,
+        "reason": "Loading errors, the empty case and the per-key dispatch read in order, and each key's rule can be located without following an extra jump."
+      },
+      "group": "clear"
+    },
+    {
+      "id": "914630",
+      "project": "clew",
+      "function": "RankingConfig.load",
+      "url": "https://github.com/ColinKennedy/clew/blob/37a001614b2b3af8c8d4e55215d77469851ff402/src/clew/config.py#L370-L383",
+      "lines": 12,
+      "plan": [],
+      "review": null,
+      "haiku": {
+        "id": "914630",
+        "verdict": "clear",
+        "start": 0,
+        "end": 0,
+        "reason": "The format dispatch, parse, and mapping check run in order, and the span wraps only the I/O and parsing, which reads naturally."
+      },
+      "sonnet": {
+        "id": "914630",
+        "verdict": "clear",
+        "start": 0,
+        "end": 0,
+        "reason": "Reading, format dispatch, validation and construction form a short linear sequence that needs no extra jumps."
+      },
+      "group": "clear"
+    },
+    {
+      "id": "4392a1",
+      "project": "qtpy-mcp",
+      "function": "Introspector.snapshot",
+      "url": "https://github.com/ColinKennedy/qtpy-mcp/blob/5a302590c0fb7ce2182253d2c7331b61e75df169/src/qtpy_mcp/probe/introspector.py#L201-L253",
+      "lines": 35,
+      "plan": [],
+      "review": null,
+      "haiku": {
+        "id": "4392a1",
+        "verdict": "split",
+        "start": 212,
+        "end": 224,
+        "reason": "The subtree-snapshot mode is a self-contained branch with its own resolution and error path, so moving it out would leave the full-snapshot path as the clear main flow."
+      },
+      "sonnet": {
+        "id": "4392a1",
+        "verdict": "split",
+        "start": 230,
+        "end": 251,
+        "reason": "A helper that walks all top-level roots and returns the count would own window retry, Quick windows and popup inclusion, leaving the caller to show registry reset, budget setup and the reply."
+      },
+      "group": "split"
+    },
+    {
+      "id": "4b658c",
+      "project": "clew",
+      "function": "PlanTools.definitions",
+      "url": "https://github.com/ColinKennedy/clew/blob/37a001614b2b3af8c8d4e55215d77469851ff402/src/clew/plan_tools.py#L1245-L1277",
+      "lines": 28,
+      "plan": [],
+      "review": null,
+      "haiku": {
+        "id": "4b658c",
+        "verdict": "split",
+        "start": 1255,
+        "end": 1267,
+        "reason": "The traced wrapper's span, validation, and error-translation logic is the densest part of definitions(), and moving it into a private helper would let readers of the schema and doc assembly skip it."
+      },
+      "sonnet": {
+        "id": "4b658c",
+        "verdict": "split",
+        "start": 1255,
+        "end": 1269,
+        "reason": "A helper that builds the traced handler from name, handler, props and required would own validation, tracing and error translation, leaving `tool` to assemble the definition."
+      },
+      "group": "split"
+    },
+    {
+      "id": "da8e91",
+      "project": "rezzurect",
+      "function": "init",
+      "url": "https://github.com/ColinKennedy/rezzurect/blob/e7efafcd1d7a44ed732e217182388dfa9190f2d0/utils/logger.py#L39-L57",
+      "lines": 12,
+      "plan": [],
+      "review": null,
+      "haiku": {
+        "id": "da8e91",
+        "verdict": "clear",
+        "start": 0,
+        "end": 0,
+        "reason": "The setup is a coherent sequence of directory, logger and handler steps that reads top to bottom without needing a helper."
+      },
+      "sonnet": {
+        "id": "da8e91",
+        "verdict": "clear",
+        "start": 0,
+        "end": 0,
+        "reason": "This is a short, linear logging initialization covering the trace level, log directory, logger and file handler."
+      },
+      "group": "clear"
+    },
+    {
+      "id": "b83bb2",
+      "project": "qtpy-mcp",
+      "function": "_ignore_timeout_in_slots",
+      "url": "https://github.com/ColinKennedy/qtpy-mcp/blob/5a302590c0fb7ce2182253d2c7331b61e75df169/src/qtpy_mcp/probe/evaluator.py#L125-L149",
+      "lines": 15,
+      "plan": [],
+      "review": null,
+      "haiku": {
+        "id": "b83bb2",
+        "verdict": "clear",
+        "start": 0,
+        "end": 0,
+        "reason": "A short context manager with one clear purpose: install a hook, filter one exception type, and restore the previous hook in finally."
+      },
+      "sonnet": {
+        "id": "b83bb2",
+        "verdict": "clear",
+        "start": 0,
+        "end": 0,
+        "reason": "The hook and its install-and-restore lifecycle form one short, well-documented context manager."
+      },
+      "group": "clear"
+    },
+    {
+      "id": "b3e0a4",
+      "project": "qtpy-mcp",
+      "function": "get_backend",
+      "url": "https://github.com/ColinKennedy/qtpy-mcp/blob/5a302590c0fb7ce2182253d2c7331b61e75df169/src/qtpy_mcp/probe/os_input.py#L370-L394",
+      "lines": 22,
+      "plan": [],
+      "review": null,
+      "haiku": {
+        "id": "b3e0a4",
+        "verdict": "clear",
+        "start": 0,
+        "end": 0,
+        "reason": "The lazy singleton, platform probe, and per-OS dispatch read top to bottom in about 25 lines, and the error paths are local."
+      },
+      "sonnet": {
+        "id": "b3e0a4",
+        "verdict": "clear",
+        "start": 0,
+        "end": 0,
+        "reason": "The cache check, Qt platform rejection and OS backend selection read as one short sequence with visible exits."
+      },
+      "group": "clear"
+    },
+    {
+      "id": "3d5342",
+      "project": "neovim-ai-plugins",
+      "function": "_download_github_files",
+      "url": "https://github.com/ColinKennedy/neovim-ai-plugins/blob/9dad0ca7326303c6040154c2aee8c32e633cc12d/generate_readme.py#L1006-L1042",
+      "lines": 19,
+      "plan": [],
+      "review": null,
+      "haiku": {
+        "id": "3d5342",
+        "verdict": "clear",
+        "start": 0,
+        "end": 0,
+        "reason": "A linear download-then-summarize flow with one clear branch; the helper boundaries already match the steps."
+      },
+      "sonnet": {
+        "id": "3d5342",
+        "verdict": "other",
+        "start": 0,
+        "end": 0,
+        "reason": "The boundaries are fine, but the docstring promises to clone a git `url` although the code downloads documentation files from a `details` record and skips any directory that already exists."
+      },
+      "group": "mixed"
+    },
+    {
+      "id": "bcc6e8",
+      "project": "pickrunner",
+      "function": "AssignmentManagerWidget.init_interactive_settings",
+      "url": "https://github.com/ColinKennedy/pickrunner/blob/60ce7f4733014d61431ef865d1cfef1a730c3b81/scripts/pickrunner/gui.py#L269-L287",
+      "lines": 13,
+      "plan": [],
+      "review": null,
+      "haiku": {
+        "id": "bcc6e8",
+        "verdict": "clear",
+        "start": 0,
+        "end": 0,
+        "reason": "The nested selection loader and the sequence of signal connections are short, named and easy to follow in place."
+      },
+      "sonnet": {
+        "id": "bcc6e8",
+        "verdict": "clear",
+        "start": 0,
+        "end": 0,
+        "reason": "The small nested callback sits beside the signal connections that set up the GUI, and the one skip rule is easy to find."
+      },
+      "group": "clear"
+    },
+    {
+      "id": "0d58b6",
+      "project": "clew",
+      "function": "Nearest._decide",
+      "url": "https://github.com/ColinKennedy/clew/blob/37a001614b2b3af8c8d4e55215d77469851ff402/src/clew/_nearest.py#L261-L277",
+      "lines": 12,
+      "plan": [],
+      "review": null,
+      "haiku": {
+        "id": "0d58b6",
+        "verdict": "clear",
+        "start": 0,
+        "end": 0,
+        "reason": "It reads the nearest lines, computes the score and lead, annotates them, applies the cutoffs, and returns a decision in a clear order."
+      },
+      "sonnet": {
+        "id": "0d58b6",
+        "verdict": "clear",
+        "start": 0,
+        "end": 0,
+        "reason": "Reading, scoring, annotating, rejecting and building the decision form a short sequence with the cutoff rules visible in place."
+      },
+      "group": "clear"
+    },
+    {
+      "id": "1a1076",
+      "project": "qtpy-mcp",
+      "function": "_named_delegate",
+      "url": "https://github.com/ColinKennedy/qtpy-mcp/blob/5a302590c0fb7ce2182253d2c7331b61e75df169/src/qtpy_mcp/probe/_quick_widgets.py#L402-L417",
+      "lines": 12,
+      "plan": [],
+      "review": null,
+      "haiku": {
+        "id": "1a1076",
+        "verdict": "clear",
+        "start": 0,
+        "end": 0,
+        "reason": "The bounded retry loop and its comment explain why the row is rechecked, and the function reads top to bottom."
+      },
+      "sonnet": {
+        "id": "1a1076",
+        "verdict": "clear",
+        "start": 0,
+        "end": 0,
+        "reason": "The fallback, bounded retry and two failure cases form one coherent operation, and the comment explains why the retry exists."
+      },
+      "group": "clear"
+    },
+    {
+      "id": "a2cc91",
+      "project": "ways",
+      "function": "FileDescriptor._make_relative_context_absolute",
+      "url": "https://github.com/ColinKennedy/ways/blob/1eb44e4aa5e35fb839212cd8cb1c59c714ba10d3/src/ways/base/descriptor.py#L247-L290",
+      "lines": 17,
+      "plan": [
+        {
+          "checks": false,
+          "children": [],
+          "end": 286,
+          "hidden": [
+            "hierarchy",
+            "new_piece_hierarchy",
+            "parent_hierarchy",
+            "piece",
+            "root_was_found"
+          ],
+          "inputs": [
+            "info",
+            "parent"
+          ],
+          "outputs": [
+            "hierarchy_"
+          ],
+          "start": 265
+        }
+      ],
+      "review": {
+        "id": "a2cc91",
+        "verdict": "revise",
+        "reason": "Resolving `{root}` or appending to the parent is a coherent operation, but the helper should take `info['hierarchy']` and `parent.get_hierarchy()` and return the resolved hierarchy, leaving the caller to show the copy, both sources and the tuple assignment."
+      },
+      "haiku": {
+        "id": "a2cc91",
+        "verdict": "clear",
+        "start": 0,
+        "end": 0,
+        "reason": "The loop and root-fallback rule form one short, documented transformation, and splitting it would add a jump without clarifying anything."
+      },
+      "sonnet": {
+        "id": "a2cc91",
+        "verdict": "clear",
+        "start": 0,
+        "end": 0,
+        "reason": "The function already owns a single operation, resolving the hierarchy against the parent, and extracting the loop or fallback would mostly relocate its whole body."
+      },
+      "group": "clear"
+    },
+    {
+      "id": "2ed800",
+      "project": "clew",
+      "function": "BridgeServer.__init__",
+      "url": "https://github.com/ColinKennedy/clew/blob/37a001614b2b3af8c8d4e55215d77469851ff402/src/clew/bridge/server.py#L99-L126",
+      "lines": 18,
+      "plan": [],
+      "review": null,
+      "haiku": {
+        "id": "2ed800",
+        "verdict": "clear",
+        "start": 0,
+        "end": 0,
+        "reason": "Validation runs first, then a flat sequence of attribute assignments and resource setup, which is easy to scan in order."
+      },
+      "sonnet": {
+        "id": "2ed800",
+        "verdict": "clear",
+        "start": 0,
+        "end": 0,
+        "reason": "A short argument check followed by flat attribute and server setup reads in order, and a helper would only add a jump."
+      },
+      "group": "clear"
+    },
+    {
+      "id": "f81d73",
+      "project": "rezzurect",
+      "function": "build",
+      "url": "https://github.com/ColinKennedy/rezzurect/blob/e7efafcd1d7a44ed732e217182388dfa9190f2d0/utils/multipurpose_helper.py#L111-L190",
+      "lines": 32,
+      "plan": [],
+      "review": null,
+      "haiku": {
+        "id": "f81d73",
+        "verdict": "other",
+        "start": 0,
+        "end": 0,
+        "reason": "About two dozen lines of commented-out subprocess code obscure the live logic, so removing that dead code would help the reader more than any restructuring."
+      },
+      "sonnet": {
+        "id": "f81d73",
+        "verdict": "other",
+        "start": 0,
+        "end": 0,
+        "reason": "Removing the large commented-out subprocess implementation would help most, since the live package setup, build and failure reporting already read in order."
+      },
+      "group": "other"
+    },
+    {
+      "id": "b3a1ee",
+      "project": "qtpy-mcp",
+      "function": "_neighbour_candidate",
+      "url": "https://github.com/ColinKennedy/qtpy-mcp/blob/5a302590c0fb7ce2182253d2c7331b61e75df169/src/qtpy_mcp/probe/locators.py#L236-L258",
+      "lines": 21,
+      "plan": [],
+      "review": null,
+      "haiku": {
+        "id": "b3a1ee",
+        "verdict": "clear",
+        "start": 0,
+        "end": 0,
+        "reason": "The short bounded search, its early return and the explicit failure reason form one coherent rule that a helper would not simplify."
+      },
+      "sonnet": {
+        "id": "b3a1ee",
+        "verdict": "clear",
+        "start": 0,
+        "end": 0,
+        "reason": "The nearest-first sibling search and the locator built on its first success are compact, and a helper would add return values or control signals."
+      },
+      "group": "clear"
+    },
+    {
+      "id": "aa51d8",
+      "project": "clew",
+      "function": "_question_from",
+      "url": "https://github.com/ColinKennedy/clew/blob/37a001614b2b3af8c8d4e55215d77469851ff402/src/clew/tracking.py#L2551-L2565",
+      "lines": 14,
+      "plan": [],
+      "review": null,
+      "haiku": {
+        "id": "aa51d8",
+        "verdict": "clear",
+        "start": 0,
+        "end": 0,
+        "reason": "A flat constructor call that maps each field of the input data to its argument, which is easy to scan."
+      },
+      "sonnet": {
+        "id": "aa51d8",
+        "verdict": "clear",
+        "start": 0,
+        "end": 0,
+        "reason": "It is a single None guard followed by a direct field-by-field construction of Question."
+      },
+      "group": "clear"
+    },
+    {
+      "id": "53788a",
+      "project": "qtpy-mcp",
+      "function": "MouseInput._wheel",
+      "url": "https://github.com/ColinKennedy/qtpy-mcp/blob/5a302590c0fb7ce2182253d2c7331b61e75df169/src/qtpy_mcp/probe/mouse.py#L585-L616",
+      "lines": 23,
+      "plan": [],
+      "review": null,
+      "haiku": {
+        "id": "53788a",
+        "verdict": "split",
+        "start": 607,
+        "end": 616,
+        "reason": "Moving the synthetic-event step construction and execution into a helper lets the caller show only the OS-pointer path and the dispatch between the two modes."
+      },
+      "sonnet": {
+        "id": "53788a",
+        "verdict": "clear",
+        "start": 0,
+        "end": 0,
+        "reason": "The OS path returns early and the synthetic path follows, both short enough to read side by side under the shared zero-delta check."
+      },
+      "group": "mixed"
+    },
+    {
+      "id": "8afc19",
+      "project": "clew",
+      "function": "Planner._check_selection",
+      "url": "https://github.com/ColinKennedy/clew/blob/37a001614b2b3af8c8d4e55215d77469851ff402/src/clew/planning.py#L1307-L1339",
+      "lines": 31,
+      "plan": [],
+      "review": null,
+      "haiku": {
+        "id": "8afc19",
+        "verdict": "other",
+        "start": 0,
+        "end": 0,
+        "reason": "The guard at lines 1313-1318 mixes a walrus assignment with several repeated early returns, so naming the selection precondition or simplifying that condition would clarify the contract more than a split."
+      },
+      "sonnet": {
+        "id": "8afc19",
+        "verdict": "clear",
+        "start": 0,
+        "end": 0,
+        "reason": "The guards lead straight to one recovery attempt and an unsafe-sample fallback, and extracting the attempt would add a fall-through signal and several arguments."
+      },
+      "group": "mixed"
+    },
+    {
+      "id": "e1e0f4",
+      "project": "ways",
+      "function": "Asset.get_str",
+      "url": "https://github.com/ColinKennedy/ways/blob/1eb44e4aa5e35fb839212cd8cb1c59c714ba10d3/src/ways/parsing/resource.py#L106-L143",
+      "lines": 15,
+      "plan": [
+        {
+          "checks": false,
+          "children": [],
+          "end": 136,
+          "hidden": [
+            "required_tokens",
+            "token",
+            "unfilled_tokens"
+          ],
+          "inputs": [
+            "parser",
+            "self"
+          ],
+          "outputs": [
+            "missing_required_tokens"
+          ],
+          "start": 129
+        }
+      ],
+      "review": {
+        "id": "e1e0f4",
+        "verdict": "use",
+        "reason": "Lines 129–136 form one complete query for missing required tokens with a single result, letting the caller read as parser setup, validation and rendering while the `required` policy and error stay visible."
+      },
+      "haiku": {
+        "id": "e1e0f4",
+        "verdict": "clear",
+        "start": 0,
+        "end": 0,
+        "reason": "The steps run in a straight line from parser setup to the required-token check and return, so the single validation rule is easy to find without extracting it."
+      },
+      "sonnet": {
+        "id": "e1e0f4",
+        "verdict": "clear",
+        "start": 0,
+        "end": 0,
+        "reason": "Filling the parser, finding missing required tokens and resolving the string form a short linear sequence, so a validation helper would add a jump for little gain."
+      },
+      "group": "clear"
+    },
+    {
+      "id": "7719c8",
+      "project": "auto_docstring",
+      "function": "RecursiveNumberifyParser.add_conversion._add_conversion",
+      "url": "https://github.com/ColinKennedy/auto_docstring/blob/dbca838630faf410a277069aedbecb82cfeedae9/parsing/numberify.py#L171-L195",
+      "lines": 14,
+      "plan": [],
+      "review": null,
+      "haiku": {
+        "id": "7719c8",
+        "verdict": "other",
+        "start": 0,
+        "end": 0,
+        "reason": "The inner recursive helper mutates its input list in place and relies on catching AttributeError to detect nested lists, so clarifying the contract (return a new value, check for nesting explicitly) would help more than splitting."
+      },
+      "sonnet": {
+        "id": "7719c8",
+        "verdict": "clear",
+        "start": 0,
+        "end": 0,
+        "reason": "The convertibility check, recursion, marker insertion and rewrapping are one coherent recursive transformation whose in-place order matters."
+      },
+      "group": "mixed"
+    },
+    {
+      "id": "86cb19",
+      "project": "clew",
+      "function": "QmlScheme.check",
+      "url": "https://github.com/ColinKennedy/clew/blob/37a001614b2b3af8c8d4e55215d77469851ff402/src/clew/qml.py#L284-L301",
+      "lines": 16,
+      "plan": [],
+      "review": null,
+      "haiku": {
+        "id": "86cb19",
+        "verdict": "other",
+        "start": 0,
+        "end": 0,
+        "reason": "The fragment is re-derived with rest.partition('#')[2] at line 298 even though line 287 already split it, and the unused first element of that partition should be simplified."
+      },
+      "sonnet": {
+        "id": "86cb19",
+        "verdict": "clear",
+        "start": 0,
+        "end": 0,
+        "reason": "The guard clauses show each failure in priority order before delegating the widget check, and extracting any stage would add a jump and an error-or-value signal."
+      },
+      "group": "mixed"
+    },
+    {
+      "id": "64f773",
+      "project": "qtpy-mcp",
+      "function": "qtpy_mcp_launch",
+      "url": "https://github.com/ColinKennedy/qtpy-mcp/blob/5a302590c0fb7ce2182253d2c7331b61e75df169/src/qtpy_mcp/pytest_plugin.py#L88-L141",
+      "lines": 34,
+      "plan": [],
+      "review": null,
+      "haiku": {
+        "id": "64f773",
+        "verdict": "split",
+        "start": 136,
+        "end": 141,
+        "reason": "The reverse-order teardown with error suppression and registry removal is one operation that a reader can skip when following the launch logic."
+      },
+      "sonnet": {
+        "id": "64f773",
+        "verdict": "clear",
+        "start": 0,
+        "end": 0,
+        "reason": "The fixture owns one lifecycle, with launch registration and reverse-order teardown sharing state that is best read together."
+      },
+      "group": "mixed"
+    },
+    {
+      "id": "0a2b0a",
+      "project": "neovim-ai-plugins",
+      "function": "_get_table_data",
+      "url": "https://github.com/ColinKennedy/neovim-ai-plugins/blob/9dad0ca7326303c6040154c2aee8c32e633cc12d/generate_readme.py#L886-L928",
+      "lines": 21,
+      "plan": [
+        {
+          "checks": false,
+          "children": [],
+          "end": 926,
+          "hidden": [
+            "details",
+            "github_headers",
+            "repositories",
+            "repository",
+            "request",
+            "seen",
+            "url"
+          ],
+          "inputs": [
+            "plugins",
+            "root"
+          ],
+          "outputs": [
+            "github",
+            "unknown"
+          ],
+          "start": 897
+        }
+      ],
+      "review": {
+        "id": "0a2b0a",
+        "verdict": "skip",
+        "reason": "The range moves essentially the whole clone-and-summarize workflow, including setup, filtering, deduplication, downloads and row building, leaving a caller that only wraps two returned values in `_Tables`."
+      },
+      "haiku": {
+        "id": "0a2b0a",
+        "verdict": "clear",
+        "start": 0,
+        "end": 0,
+        "reason": "The function is a straight pipeline of classify, dedupe, fetch, download and collect, and each step is visible in order."
+      },
+      "sonnet": {
+        "id": "0a2b0a",
+        "verdict": "clear",
+        "start": 0,
+        "end": 0,
+        "reason": "One loop classifies, deduplicates and downloads before rows are built, and extracting it would move nearly the whole function while adding a two-result handoff."
+      },
+      "group": "clear"
+    },
+    {
+      "id": "da9d49",
+      "project": "neovim-ai-plugins",
+      "function": "_get_github_table_rows",
+      "url": "https://github.com/ColinKennedy/neovim-ai-plugins/blob/9dad0ca7326303c6040154c2aee8c32e633cc12d/generate_readme.py#L512-L548",
+      "lines": 20,
+      "plan": [],
+      "review": null,
+      "haiku": {
+        "id": "da9d49",
+        "verdict": "clear",
+        "start": 0,
+        "end": 0,
+        "reason": "A single loop that maps each repository to a row and groups rows by category, which reads as one coherent transformation."
+      },
+      "sonnet": {
+        "id": "da9d49",
+        "verdict": "clear",
+        "start": 0,
+        "end": 0,
+        "reason": "One short loop derives each row's fields and groups the row by category, with details already delegated to named helpers."
+      },
+      "group": "clear"
+    },
+    {
+      "id": "97662a",
+      "project": "clew",
+      "function": "PlanTools.definitions.tool",
+      "url": "https://github.com/ColinKennedy/clew/blob/37a001614b2b3af8c8d4e55215d77469851ff402/src/clew/plan_tools.py#L1247-L1275",
+      "lines": 24,
+      "plan": [],
+      "review": null,
+      "haiku": {
+        "id": "97662a",
+        "verdict": "other",
+        "start": 0,
+        "end": 0,
+        "reason": "If a handler's docstring is whitespace-only, `.strip().splitlines()[0]` raises IndexError, so the first-line extraction needs a guard or fallback to `name`."
+      },
+      "sonnet": {
+        "id": "97662a",
+        "verdict": "clear",
+        "start": 0,
+        "end": 0,
+        "reason": "The nested `traced_handler` already isolates tracing, validation and error translation, and moving it out would mean passing the captured name, handler, properties and required list across a new boundary."
+      },
+      "group": "mixed"
+    },
+    {
+      "id": "945329",
+      "project": "qtpy-mcp",
+      "function": "install",
+      "url": "https://github.com/ColinKennedy/qtpy-mcp/blob/5a302590c0fb7ce2182253d2c7331b61e75df169/src/qtpy_mcp/probe/__init__.py#L596-L630",
+      "lines": 20,
+      "plan": [],
+      "review": null,
+      "haiku": {
+        "id": "945329",
+        "verdict": "split",
+        "start": 625,
+        "end": 630,
+        "reason": "Creating, starting, and discarding a failed probe is a self-contained operation, so a helper would let the caller skip the start-failure cleanup."
+      },
+      "sonnet": {
+        "id": "945329",
+        "verdict": "clear",
+        "start": 0,
+        "end": 0,
+        "reason": "The sequence of finding the app and port, reusing or discarding an existing probe, then starting a new one reads in order, and the comments explain the unusual cases where they occur."
+      },
+      "group": "mixed"
+    },
+    {
+      "id": "41e31b",
+      "project": "qtpy-mcp",
+      "function": "KeyboardInput._deliver_chord",
+      "url": "https://github.com/ColinKennedy/qtpy-mcp/blob/5a302590c0fb7ce2182253d2c7331b61e75df169/src/qtpy_mcp/probe/keyboard.py#L271-L293",
+      "lines": 14,
+      "plan": [
+        {
+          "checks": false,
+          "children": [],
+          "end": 293,
+          "hidden": [
+            "i",
+            "remaining"
+          ],
+          "inputs": [
+            "mods",
+            "release",
+            "widget"
+          ],
+          "outputs": [],
+          "start": 291
+        }
+      ],
+      "review": {
+        "id": "41e31b",
+        "verdict": "skip",
+        "reason": "Extracting only the three-line modifier release splits it from the mirrored press loop and main-key release, so the chord's ordering and held-flag symmetry become harder to check."
+      },
+      "haiku": {
+        "id": "41e31b",
+        "verdict": "clear",
+        "start": 0,
+        "end": 0,
+        "reason": "The press, modifier-down, key, release, and modifier-up sequence is explicit and ordered, so a reader can follow it without extra jumps."
+      },
+      "sonnet": {
+        "id": "41e31b",
+        "verdict": "clear",
+        "start": 0,
+        "end": 0,
+        "reason": "The mirrored press and release blocks show the whole chord ordering in one short place."
+      },
+      "group": "clear"
+    },
+    {
+      "id": "52b9db",
+      "project": "qtpy-mcp",
+      "function": "WindowControl._describe",
+      "url": "https://github.com/ColinKennedy/qtpy-mcp/blob/5a302590c0fb7ce2182253d2c7331b61e75df169/src/qtpy_mcp/probe/window_control.py#L260-L273",
+      "lines": 13,
+      "plan": [],
+      "review": null,
+      "haiku": {
+        "id": "52b9db",
+        "verdict": "clear",
+        "start": 0,
+        "end": 0,
+        "reason": "A single return of a flat dictionary built from geometry and state calls is already direct and needs no restructuring."
+      },
+      "sonnet": {
+        "id": "52b9db",
+        "verdict": "clear",
+        "start": 0,
+        "end": 0,
+        "reason": "It gathers two window values and maps them straight into one result dictionary."
+      },
+      "group": "clear"
+    },
+    {
+      "id": "76328a",
+      "project": "clew",
+      "function": "TargetCheck.evidence",
+      "url": "https://github.com/ColinKennedy/clew/blob/37a001614b2b3af8c8d4e55215d77469851ff402/src/clew/_request_issues.py#L28-L41",
+      "lines": 12,
+      "plan": [],
+      "review": null,
+      "haiku": {
+        "id": "76328a",
+        "verdict": "clear",
+        "start": 0,
+        "end": 0,
+        "reason": "Each conditional adds one optional field to a flat dictionary, so the method is short and easy to follow as written."
+      },
+      "sonnet": {
+        "id": "76328a",
+        "verdict": "clear",
+        "start": 0,
+        "end": 0,
+        "reason": "It is a short, uniform series of optional fields added to one result dictionary."
+      },
+      "group": "clear"
+    },
+    {
+      "id": "662147",
+      "project": "qtpy-mcp",
+      "function": "AccessibilityAuditor._check_one",
+      "url": "https://github.com/ColinKennedy/qtpy-mcp/blob/5a302590c0fb7ce2182253d2c7331b61e75df169/src/qtpy_mcp/probe/accessibility.py#L289-L342",
+      "lines": 46,
+      "plan": [],
+      "review": null,
+      "haiku": {
+        "id": "662147",
+        "verdict": "split",
+        "start": 325,
+        "end": 340,
+        "reason": "The contrast check is a self-contained rule that appends an issue, so moving it out lets the reader skip WCAG contrast logic when following the main visibility and accessibility flow."
+      },
+      "sonnet": {
+        "id": "662147",
+        "verdict": "clear",
+        "start": 0,
+        "end": 0,
+        "reason": "The visibility guard, the two self-contained issue checks and the child return are easy to scan, and most of the length is the issue dictionaries."
+      },
+      "group": "mixed"
+    },
+    {
+      "id": "f53260",
+      "project": "clew",
+      "function": "_verb",
+      "url": "https://github.com/ColinKennedy/clew/blob/37a001614b2b3af8c8d4e55215d77469851ff402/src/clew/_korean.py#L106-L139",
+      "lines": 29,
+      "plan": [],
+      "review": null,
+      "haiku": {
+        "id": "f53260",
+        "verdict": "other",
+        "start": 0,
+        "end": 0,
+        "reason": "The empty pass branch for the unnamed case is confusing, so restructure the condition to make that case explicit."
+      },
+      "sonnet": {
+        "id": "f53260",
+        "verdict": "split",
+        "start": 113,
+        "end": 124,
+        "reason": "A helper returning the verb family from stem, read_only, selects, named and verbs would take the whole selection priority out of the regex construction."
+      },
+      "group": "mixed"
+    },
+    {
+      "id": "b1e9aa",
+      "project": "clew",
+      "function": "PlanTracker._arrived",
+      "url": "https://github.com/ColinKennedy/clew/blob/37a001614b2b3af8c8d4e55215d77469851ff402/src/clew/tracking.py#L982-L1007",
+      "lines": 19,
+      "plan": [],
+      "review": null,
+      "haiku": {
+        "id": "b1e9aa",
+        "verdict": "clear",
+        "start": 0,
+        "end": 0,
+        "reason": "Each early return and the single question-building path are easy to follow in order."
+      },
+      "sonnet": {
+        "id": "b1e9aa",
+        "verdict": "clear",
+        "start": 0,
+        "end": 0,
+        "reason": "The finished and still-blocked cases are visible early exits, leading directly to one resume offer and its event."
+      },
+      "group": "clear"
+    },
+    {
+      "id": "1530ac",
+      "project": "clew",
+      "function": "snapshot",
+      "url": "https://github.com/ColinKennedy/clew/blob/37a001614b2b3af8c8d4e55215d77469851ff402/src/clew/_plan_response.py#L68-L121",
+      "lines": 49,
+      "plan": [],
+      "review": null,
+      "haiku": {
+        "id": "1530ac",
+        "verdict": "clear",
+        "start": 0,
+        "end": 0,
+        "reason": "The function is a flat field mapping with one progress-only early branch, and the nested dict literals are easy to scan as a table."
+      },
+      "sonnet": {
+        "id": "1530ac",
+        "verdict": "clear",
+        "start": 0,
+        "end": 0,
+        "reason": "It is mostly a grouped field table with one early progress-only return, so individual output rules are easy to locate where they are."
+      },
+      "group": "clear"
+    },
+    {
+      "id": "fcce1f",
+      "project": "clew",
+      "function": "TrackerState.from_dict",
+      "url": "https://github.com/ColinKennedy/clew/blob/37a001614b2b3af8c8d4e55215d77469851ff402/src/clew/tracking.py#L501-L530",
+      "lines": 29,
+      "plan": [],
+      "review": null,
+      "haiku": {
+        "id": "fcce1f",
+        "verdict": "clear",
+        "start": 0,
+        "end": 0,
+        "reason": "The flat, field-by-field mapping from stored data to TrackerState is easy to scan and locate."
+      },
+      "sonnet": {
+        "id": "fcce1f",
+        "verdict": "clear",
+        "start": 0,
+        "end": 0,
+        "reason": "It is one version check followed by a flat field-by-field reconstruction, so each restore rule is easy to find where it is used."
+      },
+      "group": "clear"
+    },
+    {
+      "id": "7514c3",
+      "project": "vim-python-function-expander",
+      "function": "expand_signatures",
+      "url": "https://github.com/ColinKennedy/vim-python-function-expander/blob/7fbaac0bdb6316177c85284052694175a2819638/pythonx/python_function_expander/jedi_expander.py#L288-L371",
+      "lines": 23,
+      "plan": [
+        {
+          "checks": false,
+          "children": [],
+          "end": 355,
+          "hidden": [
+            "code",
+            "current_row_index"
+          ],
+          "inputs": [
+            "row",
+            "script"
+          ],
+          "outputs": [
+            "lines"
+          ],
+          "start": 353
+        }
+      ],
+      "review": {
+        "id": "7514c3",
+        "verdict": "skip",
+        "reason": "The helper would only wrap a three-line slice of `script._code_lines`, while the empty check and trailing-line `rstrip` that finish preparing `lines` stay in the caller."
+      },
+      "haiku": {
+        "id": "7514c3",
+        "verdict": "clear",
+        "start": 0,
+        "end": 0,
+        "reason": "The guarded linear sequence reads top to bottom, and the only candidate block is a single call already, so extracting it would add a jump without hiding anything."
+      },
+      "sonnet": {
+        "id": "7514c3",
+        "verdict": "clear",
+        "start": 0,
+        "end": 0,
+        "reason": "The body is a linear series of guards followed by one conditional expansion, and extracting the data gathering would need extra return values and a failure signal."
+      },
+      "group": "clear"
+    },
+    {
+      "id": "e5784f",
+      "project": "qtpy-mcp",
+      "function": "WindowControl.window",
+      "url": "https://github.com/ColinKennedy/qtpy-mcp/blob/5a302590c0fb7ce2182253d2c7331b61e75df169/src/qtpy_mcp/probe/window_control.py#L292-L328",
+      "lines": 28,
+      "plan": [],
+      "review": null,
+      "haiku": {
+        "id": "e5784f",
+        "verdict": "clear",
+        "start": 0,
+        "end": 0,
+        "reason": "The explicit action chain has short, parallel branches with their own validation, and the close path's early return is clearly visible."
+      },
+      "sonnet": {
+        "id": "e5784f",
+        "verdict": "clear",
+        "start": 0,
+        "end": 0,
+        "reason": "It is a flat action dispatch where each rule sits under its action name, and the early return for close is visible."
+      },
+      "group": "clear"
+    },
+    {
+      "id": "f82802",
+      "project": "qtpy-mcp",
+      "function": "AppControl.stub_network",
+      "url": "https://github.com/ColinKennedy/qtpy-mcp/blob/5a302590c0fb7ce2182253d2c7331b61e75df169/src/qtpy_mcp/probe/app_control.py#L500-L523",
+      "lines": 14,
+      "plan": [],
+      "review": null,
+      "haiku": {
+        "id": "f82802",
+        "verdict": "clear",
+        "start": 0,
+        "end": 0,
+        "reason": "The loop-defined stub correctly binds each verb through a default argument, and the short function reads straightforwardly with its docstring explaining the contract."
+      },
+      "sonnet": {
+        "id": "f82802",
+        "verdict": "clear",
+        "start": 0,
+        "end": 0,
+        "reason": "Rule storage, lazy factory setup and verb patching form one short operation, and the nested stub belongs beside the loop that binds its verb."
+      },
+      "group": "clear"
+    },
+    {
+      "id": "9ef296",
+      "project": "clew",
+      "function": "response",
+      "url": "https://github.com/ColinKennedy/clew/blob/37a001614b2b3af8c8d4e55215d77469851ff402/src/clew/_plan_response.py#L124-L156",
+      "lines": 28,
+      "plan": [],
+      "review": null,
+      "haiku": {
+        "id": "9ef296",
+        "verdict": "split",
+        "start": 137,
+        "end": 156,
+        "reason": "Post-processing of outcome, auto-start event insertion, and issue filtering is a separate concern from the outcome classification and could be isolated behind a helper that owns the final assembly."
+      },
+      "sonnet": {
+        "id": "9ef296",
+        "verdict": "clear",
+        "start": 0,
+        "end": 0,
+        "reason": "The outcome chain is a visible priority order that also adjusts plan, issues and result, so extracting it would add several inputs and returns."
+      },
+      "group": "mixed"
+    },
+    {
+      "id": "6390b9",
+      "project": "clew",
+      "function": "Planner._needs_context",
+      "url": "https://github.com/ColinKennedy/clew/blob/37a001614b2b3af8c8d4e55215d77469851ff402/src/clew/planning.py#L1108-L1142",
+      "lines": 29,
+      "plan": [],
+      "review": null,
+      "haiku": {
+        "id": "6390b9",
+        "verdict": "split",
+        "start": 1120,
+        "end": 1129,
+        "reason": "The unselected-parent chain check is a self-contained branch whose result a reader can accept without tracing the two-step checks that follow."
+      },
+      "sonnet": {
+        "id": "6390b9",
+        "verdict": "clear",
+        "start": 0,
+        "end": 0,
+        "reason": "It reads as an ordered decision (exclusions, missing parent, then awaited result) with each rule commented, and extracting one would add several arguments and a jump for little gain."
+      },
+      "group": "mixed"
+    },
+    {
+      "id": "8cb204",
+      "project": "clew",
+      "function": "Session._choose",
+      "url": "https://github.com/ColinKennedy/clew/blob/37a001614b2b3af8c8d4e55215d77469851ff402/src/clew/session.py#L1247-L1292",
+      "lines": 40,
+      "plan": [],
+      "review": null,
+      "haiku": {
+        "id": "8cb204",
+        "verdict": "other",
+        "start": 0,
+        "end": 0,
+        "reason": "Nested try and with blocks, early returns and two separate filler strategies make the flow hard to follow, so clarifying the contract for each strategy would help more than a single extraction."
+      },
+      "sonnet": {
+        "id": "8cb204",
+        "verdict": "split",
+        "start": 1263,
+        "end": 1285,
+        "reason": "A helper that obtains the choice through either chooser or filler, returning values, a deferred result or None, would hide context construction, tracing and failure handling, at the cost of one deferred-result check in the caller."
+      },
+      "group": "mixed"
+    },
+    {
+      "id": "a8e775",
+      "project": "clew",
+      "function": "_event",
+      "url": "https://github.com/ColinKennedy/clew/blob/37a001614b2b3af8c8d4e55215d77469851ff402/src/clew/tracking.py#L2247-L2273",
+      "lines": 13,
+      "plan": [],
+      "review": null,
+      "haiku": {
+        "id": "a8e775",
+        "verdict": "clear",
+        "start": 0,
+        "end": 0,
+        "reason": "It is a thin keyword-to-constructor wrapper whose parameters map directly onto the TrackerEvent fields."
+      },
+      "sonnet": {
+        "id": "a8e775",
+        "verdict": "clear",
+        "start": 0,
+        "end": 0,
+        "reason": "This is a flat constructor adapter whose only logic is deriving the step ref and normalising two defaults."
+      },
+      "group": "clear"
+    },
+    {
+      "id": "bb96cc",
+      "project": "qtpy-mcp",
+      "function": "QuickInput.keys",
+      "url": "https://github.com/ColinKennedy/qtpy-mcp/blob/5a302590c0fb7ce2182253d2c7331b61e75df169/src/qtpy_mcp/probe/_quick_input.py#L835-L878",
+      "lines": 31,
+      "plan": [],
+      "review": null,
+      "haiku": {
+        "id": "bb96cc",
+        "verdict": "split",
+        "start": 852,
+        "end": 859,
+        "reason": "The subtle rule for choosing the key-receiving window, including its focus side effect and fallback, is a contiguous decision that a helper could name and isolate from the rest of the key-sending flow."
+      },
+      "sonnet": {
+        "id": "bb96cc",
+        "verdict": "split",
+        "start": 845,
+        "end": 859,
+        "reason": "A helper that resolves, validates and focuses the target and returns the delivery window would let the caller forget `obj`, `key_window` and the background-focus fallback while it sends input."
+      },
+      "group": "split"
+    },
+    {
+      "id": "fb9851",
+      "project": "qtpy-mcp",
+      "function": "SemanticFinder.expand",
+      "url": "https://github.com/ColinKennedy/qtpy-mcp/blob/5a302590c0fb7ce2182253d2c7331b61e75df169/src/qtpy_mcp/probe/finder.py#L395-L420",
+      "lines": 24,
+      "plan": [],
+      "review": null,
+      "haiku": {
+        "id": "fb9851",
+        "verdict": "clear",
+        "start": 0,
+        "end": 0,
+        "reason": "Each mode is a flat, explicit branch that returns a target and note, so a reader can find any rule directly without extra helpers."
+      },
+      "sonnet": {
+        "id": "fb9851",
+        "verdict": "clear",
+        "start": 0,
+        "end": 0,
+        "reason": "It is an explicit, ordered dispatch over expansion modes, with each fallback and its note next to the rule that produces it."
+      },
+      "group": "clear"
+    },
+    {
+      "id": "96ddb4",
+      "project": "clew",
+      "function": "_transfer",
+      "url": "https://github.com/ColinKennedy/clew/blob/37a001614b2b3af8c8d4e55215d77469851ff402/src/clew/_commands.py#L363-L388",
+      "lines": 22,
+      "plan": [],
+      "review": null,
+      "haiku": {
+        "id": "96ddb4",
+        "verdict": "split",
+        "start": 370,
+        "end": 376,
+        "reason": "The submit-phrase rewrite is an independent phrase family from the send-it-for handover, so a helper could isolate it and shorten the generator's main rule."
+      },
+      "sonnet": {
+        "id": "96ddb4",
+        "verdict": "clear",
+        "start": 0,
+        "end": 0,
+        "reason": "The two phrase rewrites are short, sit in visible order behind their own guards, and share one small entry condition."
+      },
+      "group": "mixed"
+    },
+    {
+      "id": "ce429c",
+      "project": "clew",
+      "function": "_Change.match",
+      "url": "https://github.com/ColinKennedy/clew/blob/37a001614b2b3af8c8d4e55215d77469851ff402/src/clew/_commands.py#L195-L237",
+      "lines": 39,
+      "plan": [],
+      "review": null,
+      "haiku": {
+        "id": "ce429c",
+        "verdict": "split",
+        "start": 202,
+        "end": 211,
+        "reason": "The purpose-clause validation is a separate rule that a helper could own, returning the trimmed words or None."
+      },
+      "sonnet": {
+        "id": "ce429c",
+        "verdict": "split",
+        "start": 212,
+        "end": 221,
+        "reason": "A helper that parses the words after the head into `(target, tail)`, or returns None for a malformed or second ID, would let the caller stop tracking per-token ID detection and hyphen normalization."
+      },
+      "group": "split"
+    },
+    {
+      "id": "e8965b",
+      "project": "clew",
+      "function": "_validate_call",
+      "url": "https://github.com/ColinKennedy/clew/blob/37a001614b2b3af8c8d4e55215d77469851ff402/src/clew/plan_tools.py#L464-L489",
+      "lines": 18,
+      "plan": [],
+      "review": null,
+      "haiku": {
+        "id": "e8965b",
+        "verdict": "split",
+        "start": 476,
+        "end": 489,
+        "reason": "Schema type checking is separate from signature binding, so a helper for lines 476-489 would let the caller read as just bind-then-check."
+      },
+      "sonnet": {
+        "id": "e8965b",
+        "verdict": "clear",
+        "start": 0,
+        "end": 0,
+        "reason": "Signature binding followed by per-argument type checks is a cohesive validation routine with its type table next to its only use."
+      },
+      "group": "mixed"
+    },
+    {
+      "id": "b27717",
+      "project": "qtpy-mcp",
+      "function": "register",
+      "url": "https://github.com/ColinKennedy/qtpy-mcp/blob/5a302590c0fb7ce2182253d2c7331b61e75df169/src/qtpy_mcp/registry.py#L199-L213",
+      "lines": 13,
+      "plan": [],
+      "review": null,
+      "haiku": {
+        "id": "b27717",
+        "verdict": "clear",
+        "start": 0,
+        "end": 0,
+        "reason": "The temp-file write, chmod, atomic replace and cleanup-on-failure form one familiar idiom that a reader can follow top to bottom without a helper."
+      },
+      "sonnet": {
+        "id": "b27717",
+        "verdict": "clear",
+        "start": 0,
+        "end": 0,
+        "reason": "The temporary write, permission change, atomic replace and failure cleanup form one operation that is best read together."
+      },
+      "group": "clear"
+    },
+    {
+      "id": "1307a4",
+      "project": "clew",
+      "function": "Planner._phrase_options",
+      "url": "https://github.com/ColinKennedy/clew/blob/37a001614b2b3af8c8d4e55215d77469851ff402/src/clew/planning.py#L873-L897",
+      "lines": 18,
+      "plan": [],
+      "review": null,
+      "haiku": {
+        "id": "1307a4",
+        "verdict": "split",
+        "start": 885,
+        "end": 895,
+        "reason": "Moving the nested preferred() selection rule into a private helper would let the caller show only the group-level flow while the display-preference rule gets its own name."
+      },
+      "sonnet": {
+        "id": "1307a4",
+        "verdict": "clear",
+        "start": 0,
+        "end": 0,
+        "reason": "Retrieval, the opt-out guard and the tie-breaking pass read in order, and the nested `preferred` already isolates the per-group rule with its captured context."
+      },
+      "group": "mixed"
+    },
+    {
+      "id": "efca2f",
+      "project": "qtpy-mcp",
+      "function": "parse_capabilities",
+      "url": "https://github.com/ColinKennedy/qtpy-mcp/blob/5a302590c0fb7ce2182253d2c7331b61e75df169/src/qtpy_mcp/server/capabilities.py#L96-L121",
+      "lines": 21,
+      "plan": [],
+      "review": null,
+      "haiku": {
+        "id": "efca2f",
+        "verdict": "clear",
+        "start": 0,
+        "end": 0,
+        "reason": "The mixing check, base selection, per-token loop and final union read in order, and the loop's few lines do not need a separate helper."
+      },
+      "sonnet": {
+        "id": "efca2f",
+        "verdict": "clear",
+        "start": 0,
+        "end": 0,
+        "reason": "It reads in order (empty default, mode check, per-token apply, always-on guarantee), and each rule is easy to find where it is."
+      },
+      "group": "clear"
+    },
+    {
+      "id": "fb926e",
+      "project": "qtpy-mcp",
+      "function": "QuickInput.focus",
+      "url": "https://github.com/ColinKennedy/qtpy-mcp/blob/5a302590c0fb7ce2182253d2c7331b61e75df169/src/qtpy_mcp/probe/_quick_input.py#L940-L972",
+      "lines": 30,
+      "plan": [],
+      "review": null,
+      "haiku": {
+        "id": "fb926e",
+        "verdict": "split",
+        "start": 962,
+        "end": 969,
+        "reason": "The Quick render-surface host-window rewrite is a self-contained special case that a reader of the focus outcome can skip, and it preserves the order of reply mutations."
+      },
+      "sonnet": {
+        "id": "fb926e",
+        "verdict": "clear",
+        "start": 0,
+        "end": 0,
+        "reason": "It reads in order as validation, focus action, reply and host-window adjustment, and the one special case is compact and explained where it applies."
+      },
+      "group": "mixed"
+    },
+    {
+      "id": "996178",
+      "project": "clew",
+      "function": "SQLitePlanStore.__init__",
+      "url": "https://github.com/ColinKennedy/clew/blob/37a001614b2b3af8c8d4e55215d77469851ff402/src/clew/persistence.py#L350-L385",
+      "lines": 35,
+      "plan": [],
+      "review": null,
+      "haiku": {
+        "id": "996178",
+        "verdict": "split",
+        "start": 373,
+        "end": 385,
+        "reason": "Creating a fresh database schema (tables, indexes, version mark) is one self-contained operation that a helper could name, leaving the constructor's version checks readable."
+      },
+      "sonnet": {
+        "id": "996178",
+        "verdict": "split",
+        "start": 373,
+        "end": 385,
+        "reason": "Moving fresh-database creation and marking into a `_create_schema(db)` helper lets the reader follow open, compatibility and migration decisions without reading the table DDL."
+      },
+      "group": "split"
+    },
+    {
+      "id": "4b1af3",
+      "project": "qtpy-mcp",
+      "function": "_diff_message",
+      "url": "https://github.com/ColinKennedy/qtpy-mcp/blob/5a302590c0fb7ce2182253d2c7331b61e75df169/src/qtpy_mcp/probe/expectations.py#L391-L419",
+      "lines": 17,
+      "plan": [],
+      "review": null,
+      "haiku": {
+        "id": "4b1af3",
+        "verdict": "clear",
+        "start": 0,
+        "end": 0,
+        "reason": "Each branch sets one piece of the message, and the final formatted string makes the result easy to see without extra helpers."
+      },
+      "sonnet": {
+        "id": "4b1af3",
+        "verdict": "clear",
+        "start": 0,
+        "end": 0,
+        "reason": "It builds a single diagnostic message from a few local, easily located formatting rules."
+      },
+      "group": "clear"
+    },
+    {
+      "id": "2efbf3",
+      "project": "rezzurect",
+      "function": "get_preinstalled_windows_executables",
+      "url": "https://github.com/ColinKennedy/rezzurect/blob/e7efafcd1d7a44ed732e217182388dfa9190f2d0/adapters/maya/helper.py#L51-L85",
+      "lines": 16,
+      "plan": [],
+      "review": null,
+      "haiku": {
+        "id": "2efbf3",
+        "verdict": "clear",
+        "start": 0,
+        "end": 0,
+        "reason": "Two guard clauses followed by one path construction; the flow is linear and already easy to follow."
+      },
+      "sonnet": {
+        "id": "2efbf3",
+        "verdict": "other",
+        "start": 0,
+        "end": 0,
+        "reason": "The boundaries are fine, but the docstring promises a single path string while the code returns a set, so the contract should be corrected."
+      },
+      "group": "mixed"
+    },
+    {
+      "id": "3d6774",
+      "project": "clew",
+      "function": "_compile",
+      "url": "https://github.com/ColinKennedy/clew/blob/37a001614b2b3af8c8d4e55215d77469851ff402/src/clew/_korean.py#L156-L204",
+      "lines": 45,
+      "plan": [],
+      "review": null,
+      "haiku": {
+        "id": "3d6774",
+        "verdict": "split",
+        "start": 165,
+        "end": 189,
+        "reason": "The per-word pattern construction owns a self-contained loop with a continue rule, so moving it to a helper lets the reader skip regex details when following the assembly steps."
+      },
+      "sonnet": {
+        "id": "3d6774",
+        "verdict": "split",
+        "start": 169,
+        "end": 189,
+        "reason": "A helper that turns one word and the free-slot names into its regex piece would let the caller follow verb and question assembly without the slot escaping and particle rules."
+      },
+      "group": "split"
+    },
+    {
+      "id": "23819a",
+      "project": "clew",
+      "function": "PythonScheme.lint_file",
+      "url": "https://github.com/ColinKennedy/clew/blob/37a001614b2b3af8c8d4e55215d77469851ff402/src/clew/pyscheme.py#L107-L123",
+      "lines": 15,
+      "plan": [],
+      "review": null,
+      "haiku": {
+        "id": "23819a",
+        "verdict": "clear",
+        "start": 0,
+        "end": 0,
+        "reason": "A short early-return flow that maps a missing file or syntax error to diagnostics, with no hidden state."
+      },
+      "sonnet": {
+        "id": "23819a",
+        "verdict": "clear",
+        "start": 0,
+        "end": 0,
+        "reason": "The three outcomes (missing file, syntax error, no problems) are immediately visible as sequential returns."
+      },
+      "group": "clear"
+    },
+    {
+      "id": "190bfd",
+      "project": "clew",
+      "function": "discover_scenario_tests",
+      "url": "https://github.com/ColinKennedy/clew/blob/37a001614b2b3af8c8d4e55215d77469851ff402/src/clew/testing.py#L63-L91",
+      "lines": 16,
+      "plan": [],
+      "review": null,
+      "haiku": {
+        "id": "190bfd",
+        "verdict": "clear",
+        "start": 0,
+        "end": 0,
+        "reason": "The function is a coherent linear pipeline of load, filter, expand, count, annotate, and return that a maintainer can follow top to bottom."
+      },
+      "sonnet": {
+        "id": "190bfd",
+        "verdict": "clear",
+        "start": 0,
+        "end": 0,
+        "reason": "Loading, filtering, expanding cases and reporting hidden counts form one short, linear discovery operation."
+      },
+      "group": "clear"
+    },
+    {
+      "id": "226874",
+      "project": "sphinx-code-include",
+      "function": "_get_source_code_from_inventory.__get_uri",
+      "url": "https://github.com/ColinKennedy/sphinx-code-include/blob/40c3a2eda778660a66f9aed7caf942256a961602/src/code_include/source_code.py#L304-L374",
+      "lines": 38,
+      "plan": [],
+      "review": null,
+      "haiku": {
+        "id": "226874",
+        "verdict": "other",
+        "start": 0,
+        "end": 0,
+        "reason": "The name namespace is used but is not a parameter, and the continue or raise test checks tag rather than tag_, so the contract needs clarifying."
+      },
+      "sonnet": {
+        "id": "226874",
+        "verdict": "clear",
+        "start": 0,
+        "end": 0,
+        "reason": "Candidate tags are chosen and then tried in order, with the strict versus fallback behaviour visible at each lookup failure."
+      },
+      "group": "mixed"
+    },
+    {
+      "id": "508906",
+      "project": "qtpy-mcp",
+      "function": "_read_tree_widget_items",
+      "url": "https://github.com/ColinKennedy/qtpy-mcp/blob/5a302590c0fb7ce2182253d2c7331b61e75df169/src/qtpy_mcp/probe/introspector.py#L136-L161",
+      "lines": 22,
+      "plan": [],
+      "review": null,
+      "haiku": {
+        "id": "508906",
+        "verdict": "clear",
+        "start": 0,
+        "end": 0,
+        "reason": "The explicit stack traversal with its reversed pushes is a standard, self-contained pattern that is easy to follow as written."
+      },
+      "sonnet": {
+        "id": "508906",
+        "verdict": "clear",
+        "start": 0,
+        "end": 0,
+        "reason": "It is one complete iterative tree traversal, with seeding, visiting and child scheduling in an easy-to-follow order."
+      },
+      "group": "clear"
+    },
+    {
+      "id": "5297bd",
+      "project": "qtpy-mcp",
+      "function": "_watch_targets",
+      "url": "https://github.com/ColinKennedy/qtpy-mcp/blob/5a302590c0fb7ce2182253d2c7331b61e75df169/src/qtpy_mcp/probe/dragdrop.py#L105-L131",
+      "lines": 17,
+      "plan": [],
+      "review": null,
+      "haiku": {
+        "id": "5297bd",
+        "verdict": "clear",
+        "start": 0,
+        "end": 0,
+        "reason": "The nested add helper with a seen-set and the explicit source, destination, and subtree steps read clearly in order."
+      },
+      "sonnet": {
+        "id": "5297bd",
+        "verdict": "clear",
+        "start": 0,
+        "end": 0,
+        "reason": "The local `add` helper contains the type and duplicate filtering, leaving the list of watched objects and their order easy to scan."
+      },
+      "group": "clear"
+    },
+    {
+      "id": "09b946",
+      "project": "qtpy-mcp",
+      "function": "_ref_condition",
+      "url": "https://github.com/ColinKennedy/qtpy-mcp/blob/5a302590c0fb7ce2182253d2c7331b61e75df169/src/qtpy_mcp/probe/interactor.py#L92-L111",
+      "lines": 18,
+      "plan": [],
+      "review": null,
+      "haiku": {
+        "id": "09b946",
+        "verdict": "clear",
+        "start": 0,
+        "end": 0,
+        "reason": "The short guard sequence maps each condition directly to one result."
+      },
+      "sonnet": {
+        "id": "09b946",
+        "verdict": "clear",
+        "start": 0,
+        "end": 0,
+        "reason": "The ordered guards show the priority of missing, dead, exists, enabled and visible cases, and splitting them would add a jump without hiding a whole operation."
+      },
+      "group": "clear"
+    },
+    {
+      "id": "4db422",
+      "project": "clew",
+      "function": "_Run._align",
+      "url": "https://github.com/ColinKennedy/clew/blob/37a001614b2b3af8c8d4e55215d77469851ff402/src/clew/planning.py#L2503-L2534",
+      "lines": 27,
+      "plan": [],
+      "review": null,
+      "haiku": {
+        "id": "4db422",
+        "verdict": "other",
+        "start": 0,
+        "end": 0,
+        "reason": "The sentinel -1.0 for unreachable states can collide with legitimate totals if strength can be negative, so use None or negative infinity instead."
+      },
+      "sonnet": {
+        "id": "4db422",
+        "verdict": "clear",
+        "start": 0,
+        "end": 0,
+        "reason": "Table setup, DP fill, infeasibility check and backtracking form one coherent algorithm in the expected order."
+      },
+      "group": "mixed"
+    },
+    {
+      "id": "d0bc7e",
+      "project": "clew",
+      "function": "Draft.preview",
+      "url": "https://github.com/ColinKennedy/clew/blob/37a001614b2b3af8c8d4e55215d77469851ff402/src/clew/recording.py#L359-L386",
+      "lines": 21,
+      "plan": [],
+      "review": null,
+      "haiku": {
+        "id": "d0bc7e",
+        "verdict": "clear",
+        "start": 0,
+        "end": 0,
+        "reason": "The render, check, and early-return flow reads in order, and extracting the verification block would add a jump without much gain."
+      },
+      "sonnet": {
+        "id": "d0bc7e",
+        "verdict": "clear",
+        "start": 0,
+        "end": 0,
+        "reason": "It reads in order as gathering inputs, rendering with an early error return, validating only a problem-free draft and packaging the preview, so a helper would mostly add parameters and a second result."
+      },
+      "group": "clear"
+    },
+    {
+      "id": "8ceb94",
+      "project": "clew",
+      "function": "_render",
+      "url": "https://github.com/ColinKennedy/clew/blob/37a001614b2b3af8c8d4e55215d77469851ff402/src/clew/step_layouts.py#L101-L115",
+      "lines": 14,
+      "plan": [],
+      "review": null,
+      "haiku": {
+        "id": "8ceb94",
+        "verdict": "clear",
+        "start": 0,
+        "end": 0,
+        "reason": "A short, linear render loop whose per-kind formatting rules are easy to follow in place."
+      },
+      "sonnet": {
+        "id": "8ceb94",
+        "verdict": "clear",
+        "start": 0,
+        "end": 0,
+        "reason": "The nested loop directly shows the document layout and the choice between mapping and list forms, so extracting either part would only add a jump."
+      },
+      "group": "clear"
+    },
+    {
+      "id": "cca0a1",
+      "project": "clew",
+      "function": "CommandIndex._one",
+      "url": "https://github.com/ColinKennedy/clew/blob/37a001614b2b3af8c8d4e55215d77469851ff402/src/clew/_commands.py#L487-L518",
+      "lines": 31,
+      "plan": [],
+      "review": null,
+      "haiku": {
+        "id": "cca0a1",
+        "verdict": "split",
+        "start": 511,
+        "end": 518,
+        "reason": "The read-candidate lookup with its fallback label simplification is a self-contained operation that a reader could skip when following the action, navigation, and change branches."
+      },
+      "sonnet": {
+        "id": "cca0a1",
+        "verdict": "clear",
+        "start": 0,
+        "end": 0,
+        "reason": "The parsing priority of direct match, navigation, action and field read is visible in order, and each branch is short enough to read in place."
+      },
+      "group": "mixed"
+    },
+    {
+      "id": "d741fb",
+      "project": "qtpy-mcp",
+      "function": "_set_range_slider",
+      "url": "https://github.com/ColinKennedy/qtpy-mcp/blob/5a302590c0fb7ce2182253d2c7331b61e75df169/src/qtpy_mcp/probe/_quick_widgets.py#L927-L959",
+      "lines": 28,
+      "plan": [],
+      "review": null,
+      "haiku": {
+        "id": "d741fb",
+        "verdict": "clear",
+        "start": 0,
+        "end": 0,
+        "reason": "The validation, ordered handle moves, and tolerance check form one commented sequence that reads cleanly without extra jumps."
+      },
+      "sonnet": {
+        "id": "d741fb",
+        "verdict": "clear",
+        "start": 0,
+        "end": 0,
+        "reason": "Validation, ordered handle moves and verification read as one linear operation, and extracting any part would mostly pass many local values around."
+      },
+      "group": "clear"
+    },
+    {
+      "id": "b2f47e",
+      "project": "clew",
+      "function": "_fragments",
+      "url": "https://github.com/ColinKennedy/clew/blob/37a001614b2b3af8c8d4e55215d77469851ff402/src/clew/phrases.py#L190-L241",
+      "lines": 42,
+      "plan": [
+        {
+          "checks": false,
+          "children": [],
+          "end": 225,
+          "hidden": [
+            "destination",
+            "form",
+            "forms",
+            "i",
+            "noun",
+            "phrase",
+            "raw",
+            "start",
+            "step",
+            "subject",
+            "words"
+          ],
+          "inputs": [
+            "owners",
+            "steps"
+          ],
+          "outputs": [
+            "contexts"
+          ],
+          "start": 201
+        },
+        {
+          "checks": false,
+          "children": [],
+          "end": 231,
+          "hidden": [
+            "_",
+            "forms_seen"
+          ],
+          "inputs": [
+            "contexts"
+          ],
+          "outputs": [
+            "same",
+            "shared"
+          ],
+          "start": 226
+        }
+      ],
+      "review": {
+        "id": "b2f47e",
+        "verdict": "use",
+        "reason": "Collecting authored contexts and indexing their alternative forms are complete stages with clear data flow, leaving the `selection_only` precedence and ownership filtering visible in the caller."
+      },
+      "haiku": {
+        "id": "b2f47e",
+        "verdict": "split",
+        "start": 201,
+        "end": 225,
+        "reason": "Collecting authored contexts is a separable phase that produces the `contexts` mapping, so the caller could focus on the later replacement generation."
+      },
+      "sonnet": {
+        "id": "b2f47e",
+        "verdict": "split",
+        "start": 199,
+        "end": 225,
+        "reason": "Moving the setup and collection of `contexts` into a helper that returns it, with `variants` still initialised in the caller, would separate phrase parsing and matching from the rules for exchanging forms."
+      },
+      "group": "split"
+    },
+    {
+      "id": "2bd58a",
+      "project": "clew",
+      "function": "_Run._prune",
+      "url": "https://github.com/ColinKennedy/clew/blob/37a001614b2b3af8c8d4e55215d77469851ff402/src/clew/planning.py#L2666-L2679",
+      "lines": 12,
+      "plan": [],
+      "review": null,
+      "haiku": {
+        "id": "2bd58a",
+        "verdict": "clear",
+        "start": 0,
+        "end": 0,
+        "reason": "Sort, then keep the first beam per signature up to the width limit, is a short coherent pipeline with no hidden control flow."
+      },
+      "sonnet": {
+        "id": "2bd58a",
+        "verdict": "clear",
+        "start": 0,
+        "end": 0,
+        "reason": "Sorting, deduplicating by signature and capping at the beam width is a short, coherent sequence."
+      },
+      "group": "clear"
+    },
+    {
+      "id": "d0e656",
+      "project": "clew",
+      "function": "SQLitePlanStore.load",
+      "url": "https://github.com/ColinKennedy/clew/blob/37a001614b2b3af8c8d4e55215d77469851ff402/src/clew/persistence.py#L547-L574",
+      "lines": 27,
+      "plan": [],
+      "review": null,
+      "haiku": {
+        "id": "d0e656",
+        "verdict": "split",
+        "start": 564,
+        "end": 572,
+        "reason": "Moving the record construction and KeyError/TypeError translation into a private helper would let the caller read as fetch, build, remember, with the damaged-record mapping kept in one place."
+      },
+      "sonnet": {
+        "id": "d0e656",
+        "verdict": "split",
+        "start": 564,
+        "end": 572,
+        "reason": "A helper that assembles the SavedConversation from the token and rows would own the translation of join failures into DamagedRecord, so `load` reads as fetch, assemble, remember."
+      },
+      "group": "split"
+    },
+    {
+      "id": "5bf5b3",
+      "project": "clew",
+      "function": "Player._step_status",
+      "url": "https://github.com/ColinKennedy/clew/blob/37a001614b2b3af8c8d4e55215d77469851ff402/src/clew/playback/player.py#L457-L473",
+      "lines": 16,
+      "plan": [],
+      "review": null,
+      "haiku": {
+        "id": "5bf5b3",
+        "verdict": "clear",
+        "start": 0,
+        "end": 0,
+        "reason": "The animation precedence checks followed by a flat match on progress state form an explicit priority order that is easy to read as-is."
+      },
+      "sonnet": {
+        "id": "5bf5b3",
+        "verdict": "clear",
+        "start": 0,
+        "end": 0,
+        "reason": "It is a short, explicit priority order of animation state, failure and then progress mapping."
+      },
+      "group": "clear"
+    },
+    {
+      "id": "b2b389",
+      "project": "qtpy-mcp",
+      "function": "TraceRecorder.trace_capture",
+      "url": "https://github.com/ColinKennedy/qtpy-mcp/blob/5a302590c0fb7ce2182253d2c7331b61e75df169/src/qtpy_mcp/probe/trace.py#L66-L110",
+      "lines": 30,
+      "plan": [
+        {
+          "checks": false,
+          "children": [],
+          "end": 78,
+          "hidden": [],
+          "inputs": [
+            "self",
+            "trace_id"
+          ],
+          "outputs": [
+            "trace"
+          ],
+          "start": 76
+        }
+      ],
+      "review": {
+        "id": "b2b389",
+        "verdict": "use",
+        "reason": "A lookup-or-raise helper owns the whole job of turning `trace_id` into a live trace, with a simple interface and the same early failure before `seq` advances."
+      },
+      "haiku": {
+        "id": "b2b389",
+        "verdict": "split",
+        "start": 99,
+        "end": 106,
+        "reason": "The optional tree snapshot and file write is a self-contained branch that a helper could own, so the caller reads as screenshot, record and manifest."
+      },
+      "sonnet": {
+        "id": "b2b389",
+        "verdict": "clear",
+        "start": 0,
+        "end": 0,
+        "reason": "It is a linear capture-and-record sequence with one self-contained optional tree step, so a helper would mostly add passing of paths and the entry."
+      },
+      "group": "mixed"
+    },
+    {
+      "id": "f862c7",
+      "project": "clew",
+      "function": "KoreanIndex.match",
+      "url": "https://github.com/ColinKennedy/clew/blob/37a001614b2b3af8c8d4e55215d77469851ff402/src/clew/_korean.py#L225-L238",
+      "lines": 12,
+      "plan": [],
+      "review": null,
+      "haiku": {
+        "id": "f862c7",
+        "verdict": "clear",
+        "start": 0,
+        "end": 0,
+        "reason": "The normalize, parse, weight-select, and ambiguity-check steps follow one clear sequence, and the docstring states the None and empty-tuple contract."
+      },
+      "sonnet": {
+        "id": "f862c7",
+        "verdict": "clear",
+        "start": 0,
+        "end": 0,
+        "reason": "The method is a short, coherent pipeline of normalizing, reading, keeping the best-weighted distinct readings and reporting none, one or ambiguous, as the docstring describes."
+      },
+      "group": "clear"
+    },
+    {
+      "id": "17b241",
+      "project": "qtpy-mcp",
+      "function": "Interactor.click",
+      "url": "https://github.com/ColinKennedy/qtpy-mcp/blob/5a302590c0fb7ce2182253d2c7331b61e75df169/src/qtpy_mcp/probe/interactor.py#L178-L216",
+      "lines": 25,
+      "plan": [],
+      "review": null,
+      "haiku": {
+        "id": "17b241",
+        "verdict": "clear",
+        "start": 0,
+        "end": 0,
+        "reason": "The quick-item delegation, widget resolution, position fallback and event sequence form a short, ordered flow that is easy to follow."
+      },
+      "sonnet": {
+        "id": "17b241",
+        "verdict": "clear",
+        "start": 0,
+        "end": 0,
+        "reason": "After the QQuickItem dispatch, the widget click is a linear sequence of resolving inputs, building press and release events and sending them, and a helper would need several of those values passed in."
+      },
+      "group": "clear"
+    },
+    {
+      "id": "268715",
+      "project": "clew",
+      "function": "parse_library",
+      "url": "https://github.com/ColinKennedy/clew/blob/37a001614b2b3af8c8d4e55215d77469851ff402/src/clew/loader.py#L749-L767",
+      "lines": 12,
+      "plan": [
+        {
+          "checks": false,
+          "children": [],
+          "end": 764,
+          "hidden": [
+            "feature_text",
+            "key",
+            "layout_text",
+            "result"
+          ],
+          "inputs": [
+            "texts",
+            "vocabulary"
+          ],
+          "outputs": [
+            "diagnostics",
+            "library"
+          ],
+          "start": 756
+        }
+      ],
+      "review": {
+        "id": "268715",
+        "verdict": "skip",
+        "reason": "Moving lines 756–764 relocates almost all of this short function and returns two accumulators only so the caller can immediately apply the raise-or-return policy."
+      },
+      "haiku": {
+        "id": "268715",
+        "verdict": "clear",
+        "start": 0,
+        "end": 0,
+        "reason": "A simple accumulate-then-raise loop whose steps are each one line and easy to follow."
+      },
+      "sonnet": {
+        "id": "268715",
+        "verdict": "clear",
+        "start": 0,
+        "end": 0,
+        "reason": "The loop collects scenarios and diagnostics, then raises or returns, which reads directly as one operation."
+      },
+      "group": "clear"
+    },
+    {
+      "id": "9685f9",
+      "project": "vim-python-function-expander",
+      "function": "RecursiveNumberifyParser._register_and_get_next_number",
+      "url": "https://github.com/ColinKennedy/vim-python-function-expander/blob/7fbaac0bdb6316177c85284052694175a2819638/pythonx/python_function_expander/ultisnipsaide/parsers/numberify.py#L103-L141",
+      "lines": 15,
+      "plan": [],
+      "review": null,
+      "haiku": {
+        "id": "9685f9",
+        "verdict": "other",
+        "start": 0,
+        "end": 0,
+        "reason": "The 'allocate latest number and record it' logic is duplicated in both branches, so a single allocation path would be clearer, and the docstring describes a cache check the code does not perform."
+      },
+      "sonnet": {
+        "id": "9685f9",
+        "verdict": "other",
+        "start": 0,
+        "end": 0,
+        "reason": "The two duplicated allocate-and-record paths should be merged into one condition (return the cached number only when `text` is non-empty and already has `stored_number`)."
+      },
+      "group": "other"
+    },
+    {
+      "id": "1759a8",
+      "project": "auto_docstring",
+      "function": "IterableType.as_str",
+      "url": "https://github.com/ColinKennedy/auto_docstring/blob/dbca838630faf410a277069aedbecb82cfeedae9/blocks/google/common_type.py#L359-L395",
+      "lines": 24,
+      "plan": [],
+      "review": null,
+      "haiku": {
+        "id": "1759a8",
+        "verdict": "split",
+        "start": 367,
+        "end": 385,
+        "reason": "The loop that renders one label per group is a self-contained operation, so moving it into a helper would let the caller read only the final assembly step."
+      },
+      "sonnet": {
+        "id": "1759a8",
+        "verdict": "clear",
+        "start": 0,
+        "end": 0,
+        "reason": "It reads as one pipeline (reduce, group, label each group, optionally wrap), and the name fallback is small, local and explained."
+      },
+      "group": "mixed"
+    },
+    {
+      "id": "fa94cb",
+      "project": "qtpy-mcp",
+      "function": "grab_window_image",
+      "url": "https://github.com/ColinKennedy/qtpy-mcp/blob/5a302590c0fb7ce2182253d2c7331b61e75df169/src/qtpy_mcp/probe/_quick.py#L1113-L1140",
+      "lines": 20,
+      "plan": [],
+      "review": null,
+      "haiku": {
+        "id": "fa94cb",
+        "verdict": "clear",
+        "start": 0,
+        "end": 0,
+        "reason": "Extracting the polling loop would need to return a signal for the dead-window early exit, which adds coupling that cancels the readability gain."
+      },
+      "sonnet": {
+        "id": "fa94cb",
+        "verdict": "clear",
+        "start": 0,
+        "end": 0,
+        "reason": "The embedded-window path returns early and the normal path is a direct wait-then-fallback sequence whose exits are easy to follow in place."
+      },
+      "group": "clear"
+    },
+    {
+      "id": "d28a84",
+      "project": "qtpy-mcp",
+      "function": "qt_find_anywhere",
+      "url": "https://github.com/ColinKennedy/qtpy-mcp/blob/5a302590c0fb7ce2182253d2c7331b61e75df169/src/qtpy_mcp/server/mcp_server.py#L1187-L1244",
+      "lines": 28,
+      "plan": [],
+      "review": null,
+      "haiku": {
+        "id": "d28a84",
+        "verdict": "clear",
+        "start": 0,
+        "end": 0,
+        "reason": "The fan-out, per-app error handling, aggregation and final message read top to bottom, and a helper would only add jumps between them."
+      },
+      "sonnet": {
+        "id": "d28a84",
+        "verdict": "other",
+        "start": 0,
+        "end": 0,
+        "reason": "The boundaries are fine, but the final condition should be clarified because `total == 0` discards the collected \"unreachable\" messages and reports only that no widgets matched."
+      },
+      "group": "mixed"
+    },
+    {
+      "id": "1985f8",
+      "project": "clew",
+      "function": "_solve",
+      "url": "https://github.com/ColinKennedy/clew/blob/37a001614b2b3af8c8d4e55215d77469851ff402/src/clew/vocabulary.py#L199-L225",
+      "lines": 23,
+      "plan": [],
+      "review": null,
+      "haiku": {
+        "id": "1985f8",
+        "verdict": "clear",
+        "start": 0,
+        "end": 0,
+        "reason": "The nested match closure shares the captures dict with the pairing logic, so the single function reads coherently as one operation."
+      },
+      "sonnet": {
+        "id": "1985f8",
+        "verdict": "clear",
+        "start": 0,
+        "end": 0,
+        "reason": "The nested matcher already isolates regex construction and capture consistency next to its only use and the shared captures."
+      },
+      "group": "clear"
+    },
+    {
+      "id": "e69932",
+      "project": "qtpy-mcp",
+      "function": "KeyboardInput.focus",
+      "url": "https://github.com/ColinKennedy/qtpy-mcp/blob/5a302590c0fb7ce2182253d2c7331b61e75df169/src/qtpy_mcp/probe/keyboard.py#L353-L398",
+      "lines": 40,
+      "plan": [],
+      "review": null,
+      "haiku": {
+        "id": "e69932",
+        "verdict": "split",
+        "start": 364,
+        "end": 373,
+        "reason": "The set-focus branch is a self-contained operation with its own active-window restore, so moving it out lets the next/prev walk read as the main path."
+      },
+      "sonnet": {
+        "id": "e69932",
+        "verdict": "split",
+        "start": 375,
+        "end": 397,
+        "reason": "A focus-walking helper that fills `path` would own the starting-widget fallback and Tab stepping, so the caller reads as a short dispatch over get, set and walk."
+      },
+      "group": "split"
+    },
+    {
+      "id": "61cbd2",
+      "project": "qtpy-mcp",
+      "function": "qt_expect",
+      "url": "https://github.com/ColinKennedy/qtpy-mcp/blob/5a302590c0fb7ce2182253d2c7331b61e75df169/src/qtpy_mcp/server/mcp_server.py#L3050-L3097",
+      "lines": 18,
+      "plan": [],
+      "review": null,
+      "haiku": {
+        "id": "61cbd2",
+        "verdict": "clear",
+        "start": 0,
+        "end": 0,
+        "reason": "The function conditionally builds a params object, makes one typed call, and formats the result, which is a short coherent sequence."
+      },
+      "sonnet": {
+        "id": "61cbd2",
+        "verdict": "clear",
+        "start": 0,
+        "end": 0,
+        "reason": "After the docstring, it is a linear connect, build parameters, call and format sequence, and extracting the parameter assembly would mostly forward many arguments."
+      },
+      "group": "clear"
+    },
+    {
+      "id": "14e920",
+      "project": "clew",
+      "function": "_PhraseRoute._new_owner",
+      "url": "https://github.com/ColinKennedy/clew/blob/37a001614b2b3af8c8d4e55215d77469851ff402/src/clew/planning.py#L2143-L2171",
+      "lines": 27,
+      "plan": [],
+      "review": null,
+      "haiku": {
+        "id": "14e920",
+        "verdict": "other",
+        "start": 0,
+        "end": 0,
+        "reason": "The mixed guard at lines 2153-2158 combines ownership and shape checks, and the walrus at line 2168 hides a value binding that would be clearer if simplified."
+      },
+      "sonnet": {
+        "id": "14e920",
+        "verdict": "clear",
+        "start": 0,
+        "end": 0,
+        "reason": "It is a single predicate made of ordered early rejections that share `owner`, `ids` and `step`, so extracting any of them would add jumps and control signals."
+      },
+      "group": "mixed"
+    },
+    {
+      "id": "528308",
+      "project": "clew",
+      "function": "PlanForms._input",
+      "url": "https://github.com/ColinKennedy/clew/blob/37a001614b2b3af8c8d4e55215d77469851ff402/src/clew/forms.py#L67-L102",
+      "lines": 35,
+      "plan": [],
+      "review": null,
+      "haiku": {
+        "id": "528308",
+        "verdict": "split",
+        "start": 93,
+        "end": 101,
+        "reason": "The plan-open check and state-token lookup form a separate rule that a reader can skip when following how the field's kind and choices are determined."
+      },
+      "sonnet": {
+        "id": "528308",
+        "verdict": "split",
+        "start": 68,
+        "end": 86,
+        "reason": "A helper returning `kind`, `source` and `message` would own the proposal-versus-question priority and its rejections, so the caller no longer tracks session state while authorizing choices and versioning."
+      },
+      "group": "split"
+    },
+    {
+      "id": "2b5928",
+      "project": "qtpy-mcp",
+      "function": "InstanceManager.reap_idle",
+      "url": "https://github.com/ColinKennedy/qtpy-mcp/blob/5a302590c0fb7ce2182253d2c7331b61e75df169/src/qtpy_mcp/server/instances.py#L228-L249",
+      "lines": 15,
+      "plan": [],
+      "review": null,
+      "haiku": {
+        "id": "2b5928",
+        "verdict": "split",
+        "start": 238,
+        "end": 248,
+        "reason": "Moving the per-instance teardown (client close, selection reset, process termination, logging) into a private helper lets reap_idle read as a filter followed by a release loop."
+      },
+      "sonnet": {
+        "id": "2b5928",
+        "verdict": "clear",
+        "start": 0,
+        "end": 0,
+        "reason": "Selecting idle instances and releasing each one reads as a single coherent operation with its side effects in order."
+      },
+      "group": "mixed"
+    },
+    {
+      "id": "6110cd",
+      "project": "qtpy-mcp",
+      "function": "InstanceManager.describe_all",
+      "url": "https://github.com/ColinKennedy/qtpy-mcp/blob/5a302590c0fb7ce2182253d2c7331b61e75df169/src/qtpy_mcp/server/instances.py#L276-L297",
+      "lines": 18,
+      "plan": [],
+      "review": null,
+      "haiku": {
+        "id": "6110cd",
+        "verdict": "clear",
+        "start": 0,
+        "end": 0,
+        "reason": "The inner one() closure already isolates the per-instance probe and its error handling, so the outer method reads as a clear gather over instances."
+      },
+      "sonnet": {
+        "id": "6110cd",
+        "verdict": "clear",
+        "start": 0,
+        "end": 0,
+        "reason": "The nested coroutine already owns the whole per-instance description, including its error handling, and the outer code is just fetching and gathering."
+      },
+      "group": "clear"
+    },
+    {
+      "id": "e88e89",
+      "project": "clew",
+      "function": "instructions",
+      "url": "https://github.com/ColinKennedy/clew/blob/37a001614b2b3af8c8d4e55215d77469851ff402/src/clew/_phrase_text.py#L252-L289",
+      "lines": 33,
+      "plan": [],
+      "review": null,
+      "haiku": {
+        "id": "e88e89",
+        "verdict": "split",
+        "start": 273,
+        "end": 289,
+        "reason": "The selection-validation and selected-noun expansion rule is a distinct concept that a helper could own, so the main verb-yielding flow would be easier to follow."
+      },
+      "sonnet": {
+        "id": "e88e89",
+        "verdict": "split",
+        "start": 273,
+        "end": 289,
+        "reason": "A private generator for selection synonyms, taking step and tail and called with `yield from`, would own the result-shape checks and alternate verbs, so the caller only covers reading and literal-verb instructions."
+      },
+      "group": "split"
+    },
+    {
+      "id": "80def6",
+      "project": "clew",
+      "function": "_tracked_to",
+      "url": "https://github.com/ColinKennedy/clew/blob/37a001614b2b3af8c8d4e55215d77469851ff402/src/clew/tracking.py#L2486-L2510",
+      "lines": 24,
+      "plan": [],
+      "review": null,
+      "haiku": {
+        "id": "80def6",
+        "verdict": "clear",
+        "start": 0,
+        "end": 0,
+        "reason": "It is a flat field-by-field mapping whose structure matches the output shape, so splitting would only add indirection."
+      },
+      "sonnet": {
+        "id": "80def6",
+        "verdict": "clear",
+        "start": 0,
+        "end": 0,
+        "reason": "It is a direct serialization table in which only the pending field has a small nested shape."
+      },
+      "group": "clear"
+    },
+    {
+      "id": "d5835b",
+      "project": "qtpy-mcp",
+      "function": "summarize_match",
+      "url": "https://github.com/ColinKennedy/qtpy-mcp/blob/5a302590c0fb7ce2182253d2c7331b61e75df169/src/qtpy_mcp/probe/finder.py#L197-L213",
+      "lines": 16,
+      "plan": [],
+      "review": null,
+      "haiku": {
+        "id": "d5835b",
+        "verdict": "clear",
+        "start": 0,
+        "end": 0,
+        "reason": "A short linear builder reads in order, and the text fallback chain is explicit enough to leave alone."
+      },
+      "sonnet": {
+        "id": "d5835b",
+        "verdict": "clear",
+        "start": 0,
+        "end": 0,
+        "reason": "The non-widget case exits early and the rest builds and augments a single summary."
+      },
+      "group": "clear"
+    }
+  ],
+  "guardAndReturn": [
+    {
+      "id": "110771",
+      "project": "clew",
+      "function": "_numbers",
+      "url": "https://github.com/ColinKennedy/clew/blob/37a001614b2b3af8c8d4e55215d77469851ff402/src/clew/matrix.py#L54-L67",
+      "lines": 13,
+      "plan": [
+        {
+          "checks": false,
+          "children": [],
+          "end": 66,
+          "hidden": [
+            "key",
+            "number",
+            "whole"
+          ],
+          "inputs": [
+            "value"
+          ],
+          "outputs": [
+            "result"
+          ],
+          "start": 57
+        }
+      ],
+      "review": {
+        "id": "110771",
+        "verdict": "skip",
+        "reason": "The range moves nearly the whole function, including all per-entry validation and conversion, leaving only a type/key guard and a return around a jump."
+      },
+      "kind": "raise"
+    },
+    {
+      "id": "b81a9a",
+      "project": "clew",
+      "function": "_unify",
+      "url": "https://github.com/ColinKennedy/clew/blob/37a001614b2b3af8c8d4e55215d77469851ff402/src/clew/tracking.py#L2221-L2229",
+      "lines": 7,
+      "plan": [
+        {
+          "checks": false,
+          "children": [],
+          "end": 2228,
+          "hidden": [
+            "_",
+            "known",
+            "value"
+          ],
+          "inputs": [
+            "concrete",
+            "pattern"
+          ],
+          "outputs": [
+            "out"
+          ],
+          "start": 2225
+        }
+      ],
+      "review": {
+        "id": "b81a9a",
+        "verdict": "skip",
+        "reason": "The four-line binding loop is the function's main job, and `_unify` would be left as little more than the satisfaction guard and a forwarding call."
+      },
+      "kind": "empty"
+    },
+    {
+      "id": "6d105a",
+      "project": "qtpy-mcp",
+      "function": "_pixels",
+      "url": "https://github.com/ColinKennedy/qtpy-mcp/blob/5a302590c0fb7ce2182253d2c7331b61e75df169/src/qtpy_mcp/probe/_qt_image.py#L71-L81",
+      "lines": 9,
+      "plan": [
+        {
+          "checks": false,
+          "children": [],
+          "end": 80,
+          "hidden": [
+            "bits",
+            "size"
+          ],
+          "inputs": [
+            "image"
+          ],
+          "outputs": [
+            "words"
+          ],
+          "start": 75
+        }
+      ],
+      "review": {
+        "id": "6d105a",
+        "verdict": "skip",
+        "reason": "Copying the image bytes into words is what `_pixels` already names, so a helper would leave only the stride check and return behind while adding a jump."
+      },
+      "kind": "raise"
+    },
+    {
+      "id": "d5fecf",
+      "project": "qtpy-mcp",
+      "function": "quick_window_of",
+      "url": "https://github.com/ColinKennedy/qtpy-mcp/blob/5a302590c0fb7ce2182253d2c7331b61e75df169/src/qtpy_mcp/probe/_quick.py#L417-L424",
+      "lines": 6,
+      "plan": [
+        {
+          "checks": false,
+          "children": [],
+          "end": 423,
+          "hidden": [],
+          "inputs": [
+            "obj"
+          ],
+          "outputs": [
+            "window"
+          ],
+          "start": 421
+        }
+      ],
+      "review": {
+        "id": "d5fecf",
+        "verdict": "skip",
+        "reason": "This moves nearly all of an already tiny function into a helper, separating the non-item and unattached error policy from the public function that defines it."
+      },
+      "kind": "identity"
+    },
+    {
+      "id": "f636ab",
+      "project": "qtpy-mcp",
+      "function": "windows_matching",
+      "url": "https://github.com/ColinKennedy/qtpy-mcp/blob/5a302590c0fb7ce2182253d2c7331b61e75df169/src/qtpy_mcp/probe/_quick_widgets.py#L1324-L1337",
+      "lines": 12,
+      "plan": [
+        {
+          "checks": false,
+          "children": [],
+          "end": 1336,
+          "hidden": [
+            "out",
+            "title",
+            "w"
+          ],
+          "inputs": [
+            "class_name",
+            "popups",
+            "window_title"
+          ],
+          "outputs": [
+            "result"
+          ],
+          "start": 1328
+        }
+      ],
+      "review": {
+        "id": "f636ab",
+        "verdict": "revise",
+        "reason": "Keep the popup-versus-visible-window selection on line 1328 in the caller and extract only the title and class filtering (1329-1336), passing in the candidate list, so the source policy stays visible."
+      },
+      "kind": "empty"
+    },
+    {
+      "id": "8432e3",
+      "project": "qtpy-mcp",
+      "function": "_tab_bar",
+      "url": "https://github.com/ColinKennedy/qtpy-mcp/blob/5a302590c0fb7ce2182253d2c7331b61e75df169/src/qtpy_mcp/probe/_targets.py#L99-L107",
+      "lines": 8,
+      "plan": [
+        {
+          "checks": false,
+          "children": [],
+          "end": 106,
+          "hidden": [],
+          "inputs": [
+            "widget"
+          ],
+          "outputs": [
+            "bar"
+          ],
+          "start": 104
+        }
+      ],
+      "review": {
+        "id": "8432e3",
+        "verdict": "skip",
+        "reason": "The three-line child lookup and its error are already the visible fallback after two type cases, so a helper adds a jump to a very short function without simplifying its policy."
+      },
+      "kind": "dispatch"
+    },
+    {
+      "id": "c0f3ae",
+      "project": "qtpy-mcp",
+      "function": "_fit_to_canvas",
+      "url": "https://github.com/ColinKennedy/qtpy-mcp/blob/5a302590c0fb7ce2182253d2c7331b61e75df169/src/qtpy_mcp/server/gif.py#L31-L47",
+      "lines": 10,
+      "plan": [
+        {
+          "checks": false,
+          "children": [],
+          "end": 46,
+          "hidden": [
+            "corner",
+            "height",
+            "resized",
+            "scale",
+            "width"
+          ],
+          "inputs": [
+            "img",
+            "size"
+          ],
+          "outputs": [
+            "canvas"
+          ],
+          "start": 40
+        }
+      ],
+      "review": {
+        "id": "c0f3ae",
+        "verdict": "skip",
+        "reason": "The helper would take nearly all the work (scaling, background choice and centring), leaving only the same-size early return and a jump to reach what the docstring describes."
+      },
+      "kind": "identity"
+    },
+    {
+      "id": "c0dcf5",
+      "project": "rezzurect",
+      "function": "_resolve_object",
+      "url": "https://github.com/ColinKennedy/rezzurect/blob/e7efafcd1d7a44ed732e217182388dfa9190f2d0/environment.py#L30-L52",
+      "lines": 8,
+      "plan": [
+        {
+          "checks": false,
+          "children": [],
+          "end": 50,
+          "hidden": [
+            "index",
+            "module",
+            "modules"
+          ],
+          "inputs": [
+            "path"
+          ],
+          "outputs": [
+            "item"
+          ],
+          "start": 45
+        }
+      ],
+      "review": {
+        "id": "c0dcf5",
+        "verdict": "skip",
+        "reason": "The helper would take nearly all of the non-absolute-path branch, leaving little more than a dispatcher around a short and already readable import-and-walk sequence."
+      },
+      "kind": "dispatch"
+    },
+    {
+      "id": "4608fe",
+      "project": "sequencer",
+      "function": "split_using_subitems",
+      "url": "https://github.com/ColinKennedy/sequencer/blob/f033d6c6020e0224b350de2b99978c2502239431/sequencer.py#L1364-L1401",
+      "lines": 11,
+      "plan": [
+        {
+          "checks": false,
+          "children": [],
+          "end": 1399,
+          "hidden": [
+            "chunk_to_split",
+            "item",
+            "others",
+            "prefix"
+          ],
+          "inputs": [
+            "base",
+            "subitems"
+          ],
+          "outputs": [
+            "parts"
+          ],
+          "start": 1392
+        }
+      ],
+      "review": {
+        "id": "4608fe",
+        "verdict": "skip",
+        "reason": "The loop is essentially the whole function, so the caller would keep only the unsupported-flag guard while the splitting and ordering rules its docstring describes move elsewhere."
+      },
+      "kind": "raise"
+    }
+  ]
+}
