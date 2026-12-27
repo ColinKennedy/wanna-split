@@ -183,15 +183,14 @@ editor's actual rewrite.
 ### Boundaries that recovery misses
 
 The [recovery cases](../designs/self_evaluation.md#2-does-rtb-find-the-boundaries-of-readable-functions)
-miss 65 of 75 original boundaries. In 21 of the 31 cases with a miss, the
-planner skips the whole function because of a `with` (10), a generator
-expression (8), a nested function (7) or a lambda (1). Lifting that rule in a
-scratch copy solves only `cached-root` and `timestamps`. The table therefore
-looks past it, at each boundary by itself.
+miss 63 of 75 original boundaries. The current planner recovers argument
+parsing and path resolution in `import-mover` while keeping its nested
+definition in place. The remaining counts group each missed boundary by
+its main obstacle, including obstacles after a scope check.
 
 | Missed | Why the range is not suggested | Example |
 |---:|---|---|
-| 13 | It qualifies, but the function is skipped or another range wins | `cached-root`, `github-pull-request` |
+| 11 | It qualifies, but the function is skipped or another range wins | `cached-root`, `github-pull-request` |
 | 12 | It gives nothing back and is not one of the accepted loops or groups of checks | `intersphinx-mapping`, `batch-report` |
 | 11 | It hides too few names, often because two helpers use the same name | `plugins`, `import-mover` |
 | 8 | One step does not feed the result, such as a check, a log line or a list that is created and filled in one statement | `test-request`, `insert-attribute` |

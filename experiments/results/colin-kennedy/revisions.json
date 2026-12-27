@@ -1,0 +1,669 @@
+{
+  "editor": "claude-haiku-5-5",
+  "judge": "claude-sonnet-5-6",
+  "rubric": "../../judge-v2.md",
+  "originalRubric": "read-change.md",
+  "boundaryRubric": "read-boundaries.md",
+  "protocol": "Each guided request is baselineRequest, one newline and guidance. Exploratory comparisons have behavior mismatches. For the spacing trials the stored votes are decoded to arm names. For the other trials guidedFirst maps the original A and B labels.",
+  "trials": {
+    "8728ed": [
+      {
+        "label": "Trial 3 · exact timing",
+        "note": "RTB-guided matched all 13 call traces and the injected failures. Unaided matched 4 of 13 traces and missed an exception on the second length check. Sonnet tied the callers and preferred the unaided implementation. A behavior change disqualifies this as a verified win.",
+        "exploratory": true,
+        "checks": 13,
+        "baselineRequest": "revise this function for readability\n\nReturn only the complete Python module without Markdown. Preserve behavior, evaluation order and public API. Assume existing globals are provided. Do not add imports.\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\nif True:\n    def draw(cls, info):\n        '''Create a list of docstring lines to create, given some `info`.\n\n        Args:\n            info (dict[str, list[str] or `astroid.NodeNG` or NoneType):\n                The information to draw.\n\n                'vararg' (str or NoneType):\n                    The name of the `*args` function parameter.\n                'returns' (list[`astroid.NodeNG`]):\n                    The object(s) that this function returns.\n                'kwarg': (NoneType or str):\n                    The name of the `**kwargs` function parameter.\n                'defaults' (list[tuple[str, `astroid.NodeNG`]]):\n                    The name and default value of the function parameters.\n                'in': (`astroid.Module` or NoneType):\n                    The root module that defined the `astroid.FunctionDef`.\n\n        Raises:\n            NotImplementedError:\n                If a block that was selected to be drawn has no block-class.\n\n        Returns:\n            list[str]: The generated docstring lines.\n\n        '''\n        blocks = []\n\n        info.setdefault('lines', [])\n\n        # Collect the blocks to draw and their contents\n        for block_name in environment.get_block_order(cls.name):\n            block = cls._get_block(block_name)\n\n            if not block:\n                raise NotImplementedError(\n                    'Block: \"{block_name}\" has no class for style, \"{obj.name}\".'\n                    ''.format(block_name=block_name, obj=cls))\n\n            block_lines = block.draw(info)\n\n            if block_lines:\n                info['lines'] += block_lines\n                blocks.append((block, block_lines))\n                continue\n\n        # Now add spacing for each of the drawn blocks\n        lines = []\n        blocks_len = len(blocks)\n        for index, (block, block_lines) in enumerate(blocks):\n            lines.extend(block_lines)\n\n            is_last_block = index + 1 == len(blocks)\n\n            if is_last_block:\n                continue\n\n            spacing = min(cls.get_max_spacing(block_lines), block.get_spacing())\n\n            for _ in six.moves.range(spacing):\n                lines.append('')\n\n        lines = cls._get_header(lines) + lines\n        lines += cls._get_footer(lines)\n\n        return lines\n",
+        "guidance": "RTB: Consider these private helpers (original line numbers). Preserve behavior and evaluation order.\nThese ranges are evidence of related work, not required edits. Read the result from the entry point: keep policies, units, defaults and the order of effects easy to find. Give each substantial step a precise name. Simplify the implementation inside each step too. Prefer a short linear sequence over tiny helpers. Choose natural argument order and names rather than copying the interface list literally.\ndraw\nPlan 1\nLines 141-146: (block_name, cls) -> block\nLines 156-169: (blocks, cls) -> lines\n  Copy the setup and loop verbatim into this helper. Execute the unused len(blocks) assignment exactly once BEFORE the loop, even when the collection is empty. Keep the second len(blocks) call at its original position inside the loop. Preserve the original iteration and append operations.\n",
+        "versions": {
+          "unaided": "def draw(cls, info):\n    '''Create a list of docstring lines to create, given some `info`.\n\n    Args:\n        info (dict[str, list[str] or `astroid.NodeNG` or NoneType):\n            The information to draw.\n\n            'vararg' (str or NoneType):\n                The name of the `*args` function parameter.\n            'returns' (list[`astroid.NodeNG`]):\n                The object(s) that this function returns.\n            'kwarg': (NoneType or str):\n                The name of the `**kwargs` function parameter.\n            'defaults' (list[tuple[str, `astroid.NodeNG`]]):\n                The name and default value of the function parameters.\n            'in': (`astroid.Module` or NoneType):\n                The root module that defined the `astroid.FunctionDef`.\n\n    Raises:\n        NotImplementedError:\n            If a block that was selected to be drawn has no block-class.\n\n    Returns:\n        list[str]: The generated docstring lines.\n\n    '''\n    info.setdefault('lines', [])\n\n    blocks = _collect_blocks(cls, info)\n    lines = _join_blocks(cls, blocks)\n\n    lines = cls._get_header(lines) + lines\n    lines += cls._get_footer(lines)\n\n    return lines\n\n\ndef _collect_blocks(cls, info):\n    '''Draw each selected block in order and keep those that produced lines.\n\n    Args:\n        cls (type): The docstring style class.\n        info (dict): The information to draw. Drawn lines are appended to\n            `info['lines']` as they are produced.\n\n    Raises:\n        NotImplementedError: If a selected block has no block-class.\n\n    Returns:\n        list[tuple[type, list[str]]]: Each non-empty block paired with the\n            lines it drew.\n\n    '''\n    blocks = []\n\n    for block_name in environment.get_block_order(cls.name):\n        block = cls._get_block(block_name)\n\n        if not block:\n            raise NotImplementedError(\n                'Block: \"{block_name}\" has no class for style, \"{obj.name}\".'\n                ''.format(block_name=block_name, obj=cls))\n\n        block_lines = block.draw(info)\n\n        if block_lines:\n            info['lines'] += block_lines\n            blocks.append((block, block_lines))\n\n    return blocks\n\n\ndef _join_blocks(cls, blocks):\n    '''Join drawn blocks into one list, separated by the allowed spacing.\n\n    Args:\n        cls (type): The docstring style class.\n        blocks (list[tuple[type, list[str]]]): Each block paired with the\n            lines it drew.\n\n    Returns:\n        list[str]: The joined lines, without the header or footer.\n\n    '''\n    lines = []\n    last_index = len(blocks) - 1\n\n    for index, (block, block_lines) in enumerate(blocks):\n        lines.extend(block_lines)\n\n        if index == last_index:\n            continue\n\n        spacing = min(cls.get_max_spacing(block_lines), block.get_spacing())\n\n        for _ in six.moves.range(spacing):\n            lines.append('')\n\n    return lines\n",
+          "guided": "def draw(cls, info):\n    '''Create a list of docstring lines to create, given some `info`.\n\n    Args:\n        info (dict[str, list[str] or `astroid.NodeNG` or NoneType):\n            The information to draw.\n\n            'vararg' (str or NoneType):\n                The name of the `*args` function parameter.\n            'returns' (list[`astroid.NodeNG`]):\n                The object(s) that this function returns.\n            'kwarg': (NoneType or str):\n                The name of the `**kwargs` function parameter.\n            'defaults' (list[tuple[str, `astroid.NodeNG`]]):\n                The name and default value of the function parameters.\n            'in': (`astroid.Module` or NoneType):\n                The root module that defined the `astroid.FunctionDef`.\n\n    Raises:\n        NotImplementedError:\n            If a block that was selected to be drawn has no block-class.\n\n    Returns:\n        list[str]: The generated docstring lines.\n\n    '''\n    info.setdefault('lines', [])\n\n    blocks = _draw_blocks(cls, info)\n    lines = _join_blocks(cls, blocks)\n\n    lines = cls._get_header(lines) + lines\n    lines += cls._get_footer(lines)\n\n    return lines\n\n\ndef _get_block_class(cls, block_name):\n    block = cls._get_block(block_name)\n\n    if not block:\n        raise NotImplementedError(\n            'Block: \"{block_name}\" has no class for style, \"{obj.name}\".'\n            ''.format(block_name=block_name, obj=cls))\n\n    return block\n\n\ndef _draw_blocks(cls, info):\n    blocks = []\n\n    for block_name in environment.get_block_order(cls.name):\n        block = _get_block_class(cls, block_name)\n        block_lines = block.draw(info)\n\n        if block_lines:\n            info['lines'] += block_lines\n            blocks.append((block, block_lines))\n\n    return blocks\n\n\ndef _join_blocks(cls, blocks):\n    lines = []\n    blocks_len = len(blocks)\n\n    for index, (block, block_lines) in enumerate(blocks):\n        lines.extend(block_lines)\n\n        is_last_block = index + 1 == len(blocks)\n\n        if is_last_block:\n            continue\n\n        spacing = min(cls.get_max_spacing(block_lines), block.get_spacing())\n\n        for _ in six.moves.range(spacing):\n            lines.append('')\n\n    return lines\n"
+        },
+        "failures": {
+          "unaided": {
+            "behavior": [],
+            "original_trace": [
+              "single",
+              "seeded",
+              "zero",
+              "limit1",
+              "ordinary",
+              "spacing",
+              "limit",
+              "header",
+              "footer"
+            ],
+            "range_trace": [],
+            "full_trace": [
+              "single",
+              "seeded",
+              "zero",
+              "limit1",
+              "ordinary",
+              "spacing",
+              "limit",
+              "header",
+              "footer"
+            ],
+            "sentinels": [
+              "second_len_raises"
+            ],
+            "post_hoc": []
+          },
+          "guided": {
+            "behavior": [],
+            "original_trace": [],
+            "range_trace": [],
+            "full_trace": [],
+            "sentinels": [],
+            "post_hoc": []
+          }
+        },
+        "postHoc": [
+          "fourth_len_raises"
+        ],
+        "judges": [
+          {
+            "model": "claude-sonnet-5-6",
+            "guided_first": true,
+            "reason": "The entry points are effectively equal, so ease of change decides: B keeps lookup, failure handling and drawing together and documents the side effect a maintainer must preserve. The spacing logic is essentially the same in both, and B's longer docstrings add some reading and upkeep cost that does not outweigh this.",
+            "caller_reason": "Both `draw` bodies are the same apart from `_draw_blocks` versus `_collect_blocks`: prepare `info['lines']`, produce the non-empty blocks, join them with spacing, then add the header and footer. `_draw_blocks` signals rendering slightly more directly, but neither name reveals that `info['lines']` grows during the pass, so the difference is not meaningful.",
+            "implementation_reason": "To skip a selected block with no class instead of raising, A requires changing `_get_block_class` to allow a missing result and also adding a skip in `_draw_blocks`, while B handles it entirely in the lookup branch inside `_collect_blocks`. B's helper docstrings also state the incremental `info['lines']` mutation and the `(block, lines)` shape passed to `_join_blocks`, though its `Raises` note would need updating too.",
+            "risk": "none",
+            "caller": "tie",
+            "implementation": "unaided",
+            "winner": "unaided",
+            "guidedFirst": true
+          },
+          {
+            "model": "claude-sonnet-5-6",
+            "guided_first": false,
+            "reason": "The callers are equally clear, so ease of change decides: A keeps lookup, failure handling and drawing together, and its helper docstring states that `info['lines']` is updated as blocks are drawn. B's separate lookup helper gives the error check a name, but adds navigation without simplifying the caller.",
+            "caller_reason": "Both entry points show the same sequence (default `info['lines']`, draw the non-empty blocks, join them, add header and footer), and neither call reveals that drawing appends to `info['lines']` or that joining applies a spacing limit. `_draw_blocks` says more plainly that drawing happens, while `_collect_blocks` better suggests that a filtered result is returned, so neither has a meaningful advantage.",
+            "implementation_reason": "To skip a selected block that has no class instead of raising, A changes the check inside `_collect_blocks` and updates its `Raises` note. B needs `_get_block_class` to return nothing and `_draw_blocks` to handle that before calling `block.draw`, so one policy spans two functions.",
+            "risk": "none",
+            "caller": "tie",
+            "implementation": "unaided",
+            "winner": "unaided",
+            "guidedFirst": false
+          }
+        ],
+        "outcome": "unaided",
+        "caller": "tie",
+        "implementation": "unaided"
+      },
+      {
+        "label": "Trial 2 · preserve calls",
+        "note": "The guided version moved the initial length check inside the loop. It skipped that check for empty input. Guided matched 6 of 13 call traces and unaided matched 4 of 13. Both passed the ordinary output checks.",
+        "exploratory": true,
+        "checks": 13,
+        "baselineRequest": "revise this function for readability\n\nReturn only the complete Python module without Markdown. Preserve behavior, evaluation order and public API. Assume existing globals are provided. Do not add imports.\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\nif True:\n    def draw(cls, info):\n        '''Create a list of docstring lines to create, given some `info`.\n\n        Args:\n            info (dict[str, list[str] or `astroid.NodeNG` or NoneType):\n                The information to draw.\n\n                'vararg' (str or NoneType):\n                    The name of the `*args` function parameter.\n                'returns' (list[`astroid.NodeNG`]):\n                    The object(s) that this function returns.\n                'kwarg': (NoneType or str):\n                    The name of the `**kwargs` function parameter.\n                'defaults' (list[tuple[str, `astroid.NodeNG`]]):\n                    The name and default value of the function parameters.\n                'in': (`astroid.Module` or NoneType):\n                    The root module that defined the `astroid.FunctionDef`.\n\n        Raises:\n            NotImplementedError:\n                If a block that was selected to be drawn has no block-class.\n\n        Returns:\n            list[str]: The generated docstring lines.\n\n        '''\n        blocks = []\n\n        info.setdefault('lines', [])\n\n        # Collect the blocks to draw and their contents\n        for block_name in environment.get_block_order(cls.name):\n            block = cls._get_block(block_name)\n\n            if not block:\n                raise NotImplementedError(\n                    'Block: \"{block_name}\" has no class for style, \"{obj.name}\".'\n                    ''.format(block_name=block_name, obj=cls))\n\n            block_lines = block.draw(info)\n\n            if block_lines:\n                info['lines'] += block_lines\n                blocks.append((block, block_lines))\n                continue\n\n        # Now add spacing for each of the drawn blocks\n        lines = []\n        blocks_len = len(blocks)\n        for index, (block, block_lines) in enumerate(blocks):\n            lines.extend(block_lines)\n\n            is_last_block = index + 1 == len(blocks)\n\n            if is_last_block:\n                continue\n\n            spacing = min(cls.get_max_spacing(block_lines), block.get_spacing())\n\n            for _ in six.moves.range(spacing):\n                lines.append('')\n\n        lines = cls._get_header(lines) + lines\n        lines += cls._get_footer(lines)\n\n        return lines\n",
+        "guidance": "RTB: Consider these private helpers (original line numbers). Preserve behavior and evaluation order.\nThese ranges are evidence of related work, not required edits. Read the result from the entry point: keep policies, units, defaults and the order of effects easy to find. Give each substantial step a precise name. Simplify the implementation inside each step too. Prefer a short linear sequence over tiny helpers. Choose natural argument order and names rather than copying the interface list literally.\ndraw\nPlan 1\nLines 141-146: (block_name, cls) -> block\nLines 156-169: (blocks, cls) -> lines\n  Move the setup and loop intact. Keep the unused len(blocks) assignment and every len(blocks) evaluation inside the loop. Do not cache or remove calls. Preserve the original iteration and append operations.\n",
+        "versions": {
+          "unaided": "def draw(cls, info):\n    '''Create a list of docstring lines to create, given some `info`.\n\n    Args:\n        info (dict[str, list[str] or `astroid.NodeNG` or NoneType):\n            The information to draw.\n\n            'vararg' (str or NoneType):\n                The name of the `*args` function parameter.\n            'returns' (list[`astroid.NodeNG`]):\n                The object(s) that this function returns.\n            'kwarg': (NoneType or str):\n                The name of the `**kwargs` function parameter.\n            'defaults' (list[tuple[str, `astroid.NodeNG`]]):\n                The name and default value of the function parameters.\n            'in': (`astroid.Module` or NoneType):\n                The root module that defined the `astroid.FunctionDef`.\n\n    Raises:\n        NotImplementedError:\n            If a block that was selected to be drawn has no block-class.\n\n    Returns:\n        list[str]: The generated docstring lines.\n\n    '''\n    blocks = []\n\n    info.setdefault('lines', [])\n\n    # Collect the blocks to draw and their contents.\n    for block_name in environment.get_block_order(cls.name):\n        block = cls._get_block(block_name)\n\n        if not block:\n            raise NotImplementedError(\n                'Block: \"{block_name}\" has no class for style, \"{obj.name}\".'.format(\n                    block_name=block_name, obj=cls))\n\n        block_lines = block.draw(info)\n\n        if block_lines:\n            info['lines'] += block_lines\n            blocks.append((block, block_lines))\n\n    # Join the drawn blocks, separating each pair with spacing lines.\n    lines = []\n    last_index = len(blocks) - 1\n\n    for index, (block, block_lines) in enumerate(blocks):\n        lines.extend(block_lines)\n\n        is_last_block = index == last_index\n\n        if not is_last_block:\n            spacing = min(cls.get_max_spacing(block_lines), block.get_spacing())\n\n            for _ in six.moves.range(spacing):\n                lines.append('')\n\n    lines = cls._get_header(lines) + lines\n    lines += cls._get_footer(lines)\n\n    return lines\n",
+          "guided": "def draw(cls, info):\n    '''Create a list of docstring lines to create, given some `info`.\n\n    Args:\n        info (dict[str, list[str] or `astroid.NodeNG` or NoneType):\n            The information to draw.\n\n            'vararg' (str or NoneType):\n                The name of the `*args` function parameter.\n            'returns' (list[`astroid.NodeNG`]):\n                The object(s) that this function returns.\n            'kwarg': (NoneType or str):\n                The name of the `**kwargs` function parameter.\n            'defaults' (list[tuple[str, `astroid.NodeNG`]]):\n                The name and default value of the function parameters.\n            'in': (`astroid.Module` or NoneType):\n                The root module that defined the `astroid.FunctionDef`.\n\n    Raises:\n        NotImplementedError:\n            If a block that was selected to be drawn has no block-class.\n\n    Returns:\n        list[str]: The generated docstring lines.\n\n    '''\n    blocks = []\n\n    info.setdefault('lines', [])\n\n    for block_name in environment.get_block_order(cls.name):\n        block = _find_block(cls, block_name)\n        block_lines = block.draw(info)\n\n        if block_lines:\n            info['lines'] += block_lines\n            blocks.append((block, block_lines))\n\n    lines = _join_blocks(cls, blocks)\n    lines = cls._get_header(lines) + lines\n    lines += cls._get_footer(lines)\n\n    return lines\n\n\ndef _find_block(cls, block_name):\n    '''Return the block class for `block_name`, or raise if the style has none.'''\n    block = cls._get_block(block_name)\n\n    if not block:\n        raise NotImplementedError(\n            'Block: \"{block_name}\" has no class for style, \"{obj.name}\".'\n            ''.format(block_name=block_name, obj=cls))\n\n    return block\n\n\ndef _join_blocks(cls, blocks):\n    '''Join the drawn blocks into lines, separated by the allowed spacing.'''\n    lines = []\n\n    for index, (block, block_lines) in enumerate(blocks):\n        lines.extend(block_lines)\n\n        blocks_len = len(blocks)\n        is_last_block = index + 1 == len(blocks)\n\n        if is_last_block:\n            continue\n\n        spacing = min(cls.get_max_spacing(block_lines), block.get_spacing())\n\n        for _ in six.moves.range(spacing):\n            lines.append('')\n\n    return lines\n"
+        },
+        "failures": {
+          "unaided": {
+            "behavior": [],
+            "original_trace": [
+              "single",
+              "seeded",
+              "zero",
+              "limit1",
+              "ordinary",
+              "spacing",
+              "limit",
+              "header",
+              "footer"
+            ],
+            "range_trace": [],
+            "full_trace": [
+              "single",
+              "seeded",
+              "zero",
+              "limit1",
+              "ordinary",
+              "spacing",
+              "limit",
+              "header",
+              "footer"
+            ],
+            "sentinels": [
+              "second_len_raises"
+            ],
+            "post_hoc": []
+          },
+          "guided": {
+            "behavior": [],
+            "original_trace": [
+              "empty",
+              "seeded",
+              "zero",
+              "limit1",
+              "ordinary",
+              "header",
+              "footer"
+            ],
+            "range_trace": [],
+            "full_trace": [
+              "empty",
+              "seeded",
+              "zero",
+              "limit1",
+              "ordinary",
+              "header",
+              "footer"
+            ],
+            "sentinels": [],
+            "post_hoc": [
+              "fourth_len_raises"
+            ]
+          }
+        },
+        "postHoc": [
+          "fourth_len_raises"
+        ],
+        "judges": [
+          {
+            "model": "claude-sonnet-5-6",
+            "guided_first": true,
+            "reason": "A has a meaningfully clearer entry point, and the caller does not need to open either helper to use its result correctly. Changing the rule costs about the same in both, so A's extra navigation and unused local do not outweigh that advantage.",
+            "caller_reason": "A's `draw` reads as collect the non-empty blocks, join them, then add header and footer, and `_find_block` and `_join_blocks` have clear names and docstrings stating the raise and the spacing behaviour. B keeps the missing-class error and the spacing loop inline, so a reader must get through those mechanics to see the same sequence, although its comments help.",
+            "implementation_reason": "Changing the spacing rule means editing `_join_blocks` in A, or the commented join section of `draw` in B, using the same inputs (`cls`, `block`, `block_lines`) and the same last-block check. A isolates the rule but leaves a stray `blocks_len` local, while B's `last_index` and `if not is_last_block` are slightly tidier but sit inside the larger function.",
+            "risk": "none",
+            "caller": "guided",
+            "implementation": "tie",
+            "winner": "guided",
+            "guidedFirst": true
+          },
+          {
+            "model": "claude-sonnet-5-6",
+            "guided_first": false,
+            "reason": "B gives a clearer entry point and a self-contained place for the spacing rule, at the cost of a short jump to a helper. That advantage outweighs its leftover local, though the helpers' placement should be checked.",
+            "caller_reason": "B's `draw` shows the sequence of finding, drawing, collecting, joining, then adding header and footer, while keeping the `info['lines']` update visible; `_find_block` and `_join_blocks` hide lookup failure and spacing mechanics the caller need not coordinate. A is readable, but its reader must work through the error formatting, last-index check and spacing loop to get the same outline.",
+            "implementation_reason": "To change the inter-block spacing rule, A requires editing the join loop inside `draw`, while B confines it to `_join_blocks`, whose inputs (`cls`, `blocks`) and returned lines are clear. B's unused `blocks_len` is minor clutter that A avoids.",
+            "risk": "B calls `_find_block` and `_join_blocks` as bare globals; the `cls` parameter and original indentation suggest `draw` may be a class method, and if the helpers are placed in the class body those calls would raise `NameError`. They work if defined at module level; A has no apparent behavioral risk.",
+            "caller": "guided",
+            "implementation": "guided",
+            "winner": "guided",
+            "guidedFirst": false
+          }
+        ],
+        "outcome": "guided",
+        "caller": "guided",
+        "implementation": "disagreement"
+      },
+      {
+        "label": "Trial 1 · ranges",
+        "note": "Both versions cached the length. Guided also replaced the spacing loop with list multiplication. Both matched 4 of 13 call traces despite passing all 13 ordinary output checks.",
+        "exploratory": true,
+        "checks": 13,
+        "baselineRequest": "revise this function for readability\n\nReturn only the complete Python module without Markdown. Preserve behavior, evaluation order and public API. Assume existing globals are provided. Do not add imports.\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\nif True:\n    def draw(cls, info):\n        '''Create a list of docstring lines to create, given some `info`.\n\n        Args:\n            info (dict[str, list[str] or `astroid.NodeNG` or NoneType):\n                The information to draw.\n\n                'vararg' (str or NoneType):\n                    The name of the `*args` function parameter.\n                'returns' (list[`astroid.NodeNG`]):\n                    The object(s) that this function returns.\n                'kwarg': (NoneType or str):\n                    The name of the `**kwargs` function parameter.\n                'defaults' (list[tuple[str, `astroid.NodeNG`]]):\n                    The name and default value of the function parameters.\n                'in': (`astroid.Module` or NoneType):\n                    The root module that defined the `astroid.FunctionDef`.\n\n        Raises:\n            NotImplementedError:\n                If a block that was selected to be drawn has no block-class.\n\n        Returns:\n            list[str]: The generated docstring lines.\n\n        '''\n        blocks = []\n\n        info.setdefault('lines', [])\n\n        # Collect the blocks to draw and their contents\n        for block_name in environment.get_block_order(cls.name):\n            block = cls._get_block(block_name)\n\n            if not block:\n                raise NotImplementedError(\n                    'Block: \"{block_name}\" has no class for style, \"{obj.name}\".'\n                    ''.format(block_name=block_name, obj=cls))\n\n            block_lines = block.draw(info)\n\n            if block_lines:\n                info['lines'] += block_lines\n                blocks.append((block, block_lines))\n                continue\n\n        # Now add spacing for each of the drawn blocks\n        lines = []\n        blocks_len = len(blocks)\n        for index, (block, block_lines) in enumerate(blocks):\n            lines.extend(block_lines)\n\n            is_last_block = index + 1 == len(blocks)\n\n            if is_last_block:\n                continue\n\n            spacing = min(cls.get_max_spacing(block_lines), block.get_spacing())\n\n            for _ in six.moves.range(spacing):\n                lines.append('')\n\n        lines = cls._get_header(lines) + lines\n        lines += cls._get_footer(lines)\n\n        return lines\n",
+        "guidance": "RTB: Consider these private helpers (original line numbers). Preserve behavior and evaluation order.\nThese ranges are evidence of related work, not required edits. Read the result from the entry point: keep policies, units, defaults and the order of effects easy to find. Give each substantial step a precise name. Simplify the implementation inside each step too. Prefer a short linear sequence over tiny helpers. Choose natural argument order and names rather than copying the interface list literally.\ndraw\nPlan 1\nLines 141-146: (block_name, cls) -> block\nLines 156-169: (blocks, cls) -> lines\n",
+        "versions": {
+          "unaided": "def draw(cls, info):\n    '''Create a list of docstring lines to create, given some `info`.\n\n    Args:\n        info (dict[str, list[str] or `astroid.NodeNG` or NoneType):\n            The information to draw.\n\n            'vararg' (str or NoneType):\n                The name of the `*args` function parameter.\n            'returns' (list[`astroid.NodeNG`]):\n                The object(s) that this function returns.\n            'kwarg': (NoneType or str):\n                The name of the `**kwargs` function parameter.\n            'defaults' (list[tuple[str, `astroid.NodeNG`]]):\n                The name and default value of the function parameters.\n            'in': (`astroid.Module` or NoneType):\n                The root module that defined the `astroid.FunctionDef`.\n\n    Raises:\n        NotImplementedError:\n            If a block that was selected to be drawn has no block-class.\n\n    Returns:\n        list[str]: The generated docstring lines.\n\n    '''\n    info.setdefault('lines', [])\n\n    # Collect the blocks to draw and their contents.\n    drawn_blocks = []\n\n    for block_name in environment.get_block_order(cls.name):\n        block = cls._get_block(block_name)\n\n        if not block:\n            raise NotImplementedError(\n                'Block: \"{block_name}\" has no class for style, \"{obj.name}\".'.format(\n                    block_name=block_name,\n                    obj=cls,\n                )\n            )\n\n        block_lines = block.draw(info)\n\n        if block_lines:\n            info['lines'] += block_lines\n            drawn_blocks.append((block, block_lines))\n\n    # Join the drawn blocks, separating each pair with spacing.\n    lines = []\n    last_index = len(drawn_blocks) - 1\n\n    for index, (block, block_lines) in enumerate(drawn_blocks):\n        lines.extend(block_lines)\n\n        is_last_block = index == last_index\n\n        if not is_last_block:\n            spacing = min(cls.get_max_spacing(block_lines), block.get_spacing())\n\n            for _ in six.moves.range(spacing):\n                lines.append('')\n\n    lines = cls._get_header(lines) + lines\n    lines += cls._get_footer(lines)\n\n    return lines\n",
+          "guided": "def draw(cls, info):\n    '''Create a list of docstring lines to create, given some `info`.\n\n    Args:\n        info (dict[str, list[str] or `astroid.NodeNG` or NoneType):\n            The information to draw.\n\n            'vararg' (str or NoneType):\n                The name of the `*args` function parameter.\n            'returns' (list[`astroid.NodeNG`]):\n                The object(s) that this function returns.\n            'kwarg': (NoneType or str):\n                The name of the `**kwargs` function parameter.\n            'defaults' (list[tuple[str, `astroid.NodeNG`]]):\n                The name and default value of the function parameters.\n            'in': (`astroid.Module` or NoneType):\n                The root module that defined the `astroid.FunctionDef`.\n\n    Raises:\n        NotImplementedError:\n            If a block that was selected to be drawn has no block-class.\n\n    Returns:\n        list[str]: The generated docstring lines.\n\n    '''\n    info.setdefault('lines', [])\n\n    blocks = []\n    for block_name in environment.get_block_order(cls.name):\n        block = _get_required_block(cls, block_name)\n        block_lines = block.draw(info)\n\n        if block_lines:\n            info['lines'] += block_lines\n            blocks.append((block, block_lines))\n\n    lines = _join_blocks(cls, blocks)\n    lines = cls._get_header(lines) + lines\n    lines += cls._get_footer(lines)\n\n    return lines\n\n\ndef _get_required_block(cls, block_name):\n    '''Return the block class for `block_name`, or raise if it is missing.'''\n    block = cls._get_block(block_name)\n\n    if not block:\n        raise NotImplementedError(\n            'Block: \"{block_name}\" has no class for style, \"{obj.name}\".'.format(\n                block_name=block_name, obj=cls))\n\n    return block\n\n\ndef _join_blocks(cls, blocks):\n    '''Concatenate drawn block lines, separated by each block's spacing.'''\n    lines = []\n    last_index = len(blocks) - 1\n\n    for index, (block, block_lines) in enumerate(blocks):\n        lines.extend(block_lines)\n\n        if index == last_index:\n            break\n\n        spacing = min(cls.get_max_spacing(block_lines), block.get_spacing())\n        lines.extend([''] * spacing)\n\n    return lines\n"
+        },
+        "failures": {
+          "unaided": {
+            "behavior": [],
+            "original_trace": [
+              "single",
+              "seeded",
+              "zero",
+              "limit1",
+              "ordinary",
+              "spacing",
+              "limit",
+              "header",
+              "footer"
+            ],
+            "range_trace": [],
+            "full_trace": [
+              "single",
+              "seeded",
+              "zero",
+              "limit1",
+              "ordinary",
+              "spacing",
+              "limit",
+              "header",
+              "footer"
+            ],
+            "sentinels": [
+              "second_len_raises"
+            ]
+          },
+          "guided": {
+            "behavior": [],
+            "original_trace": [
+              "single",
+              "seeded",
+              "zero",
+              "limit1",
+              "ordinary",
+              "spacing",
+              "limit",
+              "header",
+              "footer"
+            ],
+            "range_trace": [
+              "seeded",
+              "zero",
+              "limit1",
+              "ordinary",
+              "header",
+              "footer"
+            ],
+            "full_trace": [
+              "single",
+              "seeded",
+              "zero",
+              "limit1",
+              "ordinary",
+              "spacing",
+              "limit",
+              "header",
+              "footer"
+            ],
+            "sentinels": [
+              "second_len_raises",
+              "range_raises"
+            ]
+          }
+        },
+        "postHoc": [],
+        "judges": [
+          {
+            "model": "claude-sonnet-5-6",
+            "guided_first": true,
+            "reason": "A gives a clearer entry point and isolates the spacing rule behind a small interface, while the side effect on `info['lines']` stays visible in the caller. The cost of jumping to two helpers is small, and `_get_required_block` adds less value than `_join_blocks`.",
+            "caller_reason": "A's `draw` reads as collect the required blocks, record their output in `info['lines']`, join them, then add header and footer, and the names `_get_required_block` and `_join_blocks` are enough to follow it. B makes the reader work through the error formatting, last-index test and spacing loop to reach the same sequence.",
+            "implementation_reason": "To change the spacing between blocks, A sends you to `_join_blocks`, which takes `cls` and the `(block, lines)` pairs and returns the joined list, so collection and header/footer logic can be ignored. B keeps the same `min(cls.get_max_spacing(...), block.get_spacing())` rule in a clearly commented loop, but it sits inside `draw` among the surrounding state.",
+            "risk": "none",
+            "caller": "guided",
+            "implementation": "guided",
+            "winner": "guided",
+            "guidedFirst": true
+          },
+          {
+            "model": "claude-sonnet-5-6",
+            "guided_first": false,
+            "reason": "B has a meaningfully clearer entry point, with two cohesive helpers that absorb lookup validation and joining mechanics without repeated forwarding. The rule change costs about the same in both, so B's extra navigation does not offset that advantage.",
+            "caller_reason": "B's `draw` reads as a short sequence (get each required block, draw it, record non-empty output, join, add header and footer), while A makes the reader work through the error formatting, last-index test and blank-line loop inline. The name `_join_blocks` does not itself mention spacing, but the caller has no spacing decision to coordinate, so it can safely be skipped at that level.",
+            "implementation_reason": "Changing the spacing rule (for example, the cap from `get_max_spacing`) means editing the `min(...)` line in A's second loop or in B's `_join_blocks`, which takes `cls` and the block/line pairs and returns the joined lines. B isolates the rule with one hop to reach it, A shows its context directly, and both are easy to change.",
+            "risk": "No behavior change is apparent at module level, as written. If `draw` is really a classmethod inside a class body and B's helpers are placed beside it there, the bare calls to `_get_required_block` and `_join_blocks` would raise NameError.",
+            "caller": "guided",
+            "implementation": "tie",
+            "winner": "guided",
+            "guidedFirst": false
+          }
+        ],
+        "outcome": "guided",
+        "caller": "guided",
+        "implementation": "disagreement"
+      }
+    ],
+    "8df51c": [
+      {
+        "versions": {
+          "unaided": "def _alias_problem(alias: str, written: str) -> str | None:\n    \"\"\"Return why a ``widgets:`` entry is invalid, or ``None`` if it is valid.\"\"\"\n    if not re.fullmatch(r\"\\w+\", alias):\n        return f\"widget alias {alias!r} must be letters, digits and underscores\"\n\n    try:\n        ref = parse_reference(written)\n    except ValueError as exc:\n        return str(exc)\n\n    if ref.source is None:\n        return (\n            f\"widget alias {alias!r}: {written!r} is neither a 'scheme:location' \"\n            f\"nor a dotted Python class path\"\n        )\n    if ref.element is not None:\n        return f\"widget alias {alias!r} must name a widget, not an element\"\n    return None\n\n\ndef _canonicalize(layout: _Layout, path: Path, out: _Collector) -> None:\n    \"\"\"Check ``widgets:`` aliases, then turn every widget written in the sidecar into its short id.\n\n    A scheme-qualified widget (``qml:...``, ``foo.Fizz``) or an alias for one becomes its short\n    id, and the source it names is kept in ``layout.refs`` for ``clew lint`` to verify.\n    \"\"\"\n    # Drop invalid aliases so they can't be used to resolve anything below.\n    for alias, (written, line) in list(layout.widgets.items()):\n        problem = _alias_problem(alias, written)\n        if problem:\n            out.error(path, line, problem)\n            del layout.widgets[alias]\n\n    def resolve(text: str, line: int) -> str:\n        widget, source = _widget_id(text, layout.widgets)\n        if source is not None:\n            layout.refs.append((widget, source, line))\n        return widget\n\n    def resolve_change(change, line: int):\n        return replace(\n            change,\n            widget=resolve(change.widget, line),\n            next_to=resolve(change.next_to, line) if change.next_to else None,\n        )\n\n    layout.start = [(resolve(widget, line), line) for widget, line in layout.start]\n    for step in layout.steps.values():\n        step.changes = [(resolve_change(change, line), line) for change, line in step.changes]\n",
+          "guided": "def _alias_problem(alias: str, written: str) -> str | None:\n    \"\"\"Return why a ``widgets:`` alias is unusable, or ``None`` if it is valid.\"\"\"\n    if not re.fullmatch(r\"\\w+\", alias):\n        return f\"widget alias {alias!r} must be letters, digits and underscores\"\n\n    try:\n        ref = parse_reference(written)\n    except ValueError as exc:\n        return str(exc)\n\n    if ref.source is None:\n        return (\n            f\"widget alias {alias!r}: {written!r} is neither a 'scheme:location' \"\n            f\"nor a dotted Python class path\"\n        )\n    if ref.element is not None:\n        return f\"widget alias {alias!r} must name a widget, not an element\"\n    return None\n\n\ndef _canonicalize(layout: _Layout, path: Path, out: _Collector) -> None:\n    \"\"\"Check ``widgets:`` aliases, then turn every widget written in the sidecar into its short id.\n\n    A scheme-qualified widget (``qml:...``, ``foo.Fizz``) or an alias for one becomes its short\n    id, and the source it names is kept in ``layout.refs`` for ``clew lint`` to verify.\n    \"\"\"\n    # Drop invalid aliases first so that later lookups only see usable ones.\n    for alias, (written, line) in list(layout.widgets.items()):\n        problem = _alias_problem(alias, written)\n        if problem:\n            out.error(path, line, problem)\n            del layout.widgets[alias]\n\n    aliases = layout.widgets\n\n    def resolve(text: str, line: int) -> str:\n        widget, source = _widget_id(text, aliases)\n        if source is not None:\n            layout.refs.append((widget, source, line))\n        return widget\n\n    layout.start = [(resolve(widget, line), line) for widget, line in layout.start]\n\n    for step in layout.steps.values():\n        changes = []\n        for change, line in step.changes:\n            # Resolve `widget` before `next_to`: the order of `layout.refs` depends on it.\n            widget = resolve(change.widget, line)\n            next_to = resolve(change.next_to, line) if change.next_to else None\n            changes.append((replace(change, widget=widget, next_to=next_to), line))\n        step.changes = changes\n"
+        },
+        "guidance": "RTB: Consider these private helpers (original line numbers). Preserve behavior and evaluation order.\nThese ranges are evidence of related work, not required edits. Read the result from the entry point: keep policies, units, defaults and the order of effects easy to find. Give each substantial step a precise name. Simplify the implementation inside each step too. Prefer a short linear sequence over tiny helpers. Choose natural argument order and names rather than copying the interface list literally.\n_canonicalize\nPlan 1\nLines 586-601: (alias, written) -> problem\n\n",
+        "checks": 12,
+        "judges": [
+          {
+            "guidedFirst": true,
+            "caller": "B",
+            "implementation": "B",
+            "winner": "B",
+            "caller_reason": "Both read as validate and prune aliases, then resolve start widgets and step changes while recording refs; B's `resolve_change` and one-line rebuild show this slightly more directly than A's accumulator loop with `widget` and `next_to` locals. A's comment usefully flags that `layout.refs` order follows resolution order, which B leaves implicit in keyword argument order.",
+            "implementation_reason": "To add another widget-valued field to a change, B needs one keyword line in the nested `resolve_change`, while A needs a new local in the step loop and then a matching argument to `replace`. An alias validation change is identical in both, in `_alias_problem`.",
+            "reason": "B has a modest edge because the per-change rule has one named, local home next to `resolve`, without adding cross-file navigation or an opaque interface. The cost is losing A's explicit note about ref ordering, and the margin is small.",
+            "risk": "none"
+          },
+          {
+            "guidedFirst": false,
+            "caller": "A",
+            "implementation": "tie",
+            "winner": "A",
+            "caller_reason": "Both share the same alias-validation loop and `resolve` closure, but A names per-change conversion `resolve_change`, so the ending reads as two parallel rewrites of `start` and each step's `changes`. B makes the reader follow a list accumulator and temporaries, although its comment usefully states that `widget` must be resolved before `next_to` because that sets the order of `layout.refs`.",
+            "implementation_reason": "Adding another widget-valued field to a change means editing `resolve_change` in A or the inner loop in B, with the same `resolve(text, line)` interface and similar effort. B states the ordering constraint explicitly, while A leaves it implicit in keyword-argument order but keeps the edit more contained.",
+            "reason": "A has a modest advantage at the entry point because the per-change mechanics sit behind a clear local name. B's ordering comment is a real maintenance benefit, but it does not create a meaningful difference in the effort needed to change the rule.",
+            "risk": "none"
+          }
+        ],
+        "outcome": "unaided",
+        "caller": "unaided",
+        "implementation": "disagreement",
+        "baselineRequest": "revise this function for readability\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\ndef _canonicalize(layout: _Layout, path: Path, out: _Collector) -> None:\n    \"\"\"Check ``widgets:`` aliases, then turn every widget written in the sidecar into its short id.\n\n    A scheme-qualified widget (``qml:...``, ``foo.Fizz``) or an alias for one becomes its short\n    id, and the source it names is kept in ``layout.refs`` for ``clew lint`` to verify.\n    \"\"\"\n    for alias, (written, line) in list(layout.widgets.items()):\n        problem = None\n        if not re.fullmatch(r\"\\w+\", alias):\n            problem = f\"widget alias {alias!r} must be letters, digits and underscores\"\n        else:\n            try:\n                ref = parse_reference(written)\n            except ValueError as exc:\n                problem = str(exc)\n            else:\n                if ref.source is None:\n                    problem = (\n                        f\"widget alias {alias!r}: {written!r} is neither a 'scheme:location' \"\n                        f\"nor a dotted Python class path\"\n                    )\n                elif ref.element is not None:\n                    problem = f\"widget alias {alias!r} must name a widget, not an element\"\n        if problem:\n            out.error(path, line, problem)\n            del layout.widgets[alias]\n    aliases = layout.widgets\n\n    def resolve(text: str, line: int) -> str:\n        widget, source = _widget_id(text, aliases)\n        if source is not None:\n            layout.refs.append((widget, source, line))\n        return widget\n\n    layout.start = [(resolve(widget, line), line) for widget, line in layout.start]\n    for step in layout.steps.values():\n        step.changes = [\n            (\n                replace(\n                    change,\n                    widget=resolve(change.widget, line),\n                    next_to=resolve(change.next_to, line) if change.next_to else None,\n                ),\n                line,\n            )\n            for change, line in step.changes\n        ]\n",
+        "note": "Both rewrites independently extracted the same _alias_problem helper. Sonnet preferred the unaided version because it also named the per-change operation. Both passed 12 controlled scenarios.",
+        "verification": "12 stubbed layouts per rewrite. Compared parser, resolver and error calls, alias mutations, references, changes and partial state on failure. No full project integration test.",
+        "againstOriginal": {
+          "unaided": {
+            "votes": [
+              {
+                "id": "8df51c",
+                "arm": "unaided",
+                "original_first": false,
+                "reason": "A's `_alias_problem` reduces the entry point to a clear report-and-drop loop, and a new alias rule becomes a single early return instead of another branch in B's nested `try`/`else` chain.",
+                "outcome": "unaided"
+              },
+              {
+                "id": "8df51c",
+                "arm": "unaided",
+                "original_first": true,
+                "reason": "B moves alias validation into `_alias_problem`, whose early returns replace A's nested `problem`/try/else chain, so the entry point reads as drop bad aliases then resolve start and changes, and a new alias rule is a single guard clause with a clear interface.",
+                "outcome": "unaided"
+              }
+            ],
+            "outcome": "unaided"
+          },
+          "guided": {
+            "votes": [
+              {
+                "id": "8df51c",
+                "arm": "guided",
+                "original_first": true,
+                "reason": "B moves alias validation into `_alias_problem`, whose early returns replace A's nested `try`/`else` chain and `problem` flag, so changing an alias rule is easier and the entry point shows just check, report and delete, while its explicit loop also makes the `widget`-before-`next_to` ref order visible.",
+                "outcome": "guided"
+              },
+              {
+                "id": "8df51c",
+                "arm": "guided",
+                "original_first": false,
+                "reason": "A moves alias validation into a helper with flat early returns and a clear message-or-None interface, so the entry point reads as drop-invalid-then-resolve and a new alias rule is easier to add than in B's nested try/else block, while A also states that resolution order matters.",
+                "outcome": "guided"
+              }
+            ],
+            "outcome": "guided"
+          }
+        }
+      }
+    ],
+    "a81240": [
+      {
+        "versions": {
+          "unaided": "if True:\n    def describe_layout(\n        self, ref: str | None = None, window_title: str = \"\"\n    ) -> DescribeLayoutReply:\n        \"\"\"Text map of a window: rows, columns, tab order and label/buddy pairs.\"\"\"\n        window = self._pick_window(ref, window_title)\n\n        # Keep only the first _MAX_LAYOUT_WIDGETS widgets so the output stays bounded.\n        widgets = _candidates(window, include_containers=False)\n        truncated = len(widgets) > _MAX_LAYOUT_WIDGETS\n        widgets = widgets[:_MAX_LAYOUT_WIDGETS]\n\n        # Measure each widget and read its label/flags. Widgets that cannot be\n        # measured or described are skipped.\n        measured: list[tuple[SceneObject, Rect]] = []\n        described: dict[int, tuple[str, bool]] = {}\n        for w in widgets:\n            r = _safe_window_rect(w)\n            info = _safe_label_and_flags(w) if r is not None else None\n            if r is not None and info is not None:\n                measured.append((w, r))\n                described[id(w)] = info\n        rows = _group_rows(measured)\n\n        reg = self._registry\n\n        # Header line: a plain widget window or a Qt Quick window.\n        if isinstance(window, _QWidget) and not _quick.is_quick_widget(window):\n            title = window.windowTitle()\n            lines = [f'Window {type(window).__name__} \"{title}\" {window.width()}x{window.height()}']\n        else:\n            title = _window_title(window)\n            lines = [f'Window {_class_name(window)} \"{title}\" {_quick.size_text(window)} (QML)']\n\n        # Rows, top to bottom.\n        lines.append(f\"Rows ({len(rows)}), top to bottom; each widget shows x,y WxH in the window:\")\n        for i, row in enumerate(rows, 1):\n            top = min(r[1] for _w, r in row)\n            bottom = max(r[1] + r[3] for _w, r in row)\n            lines.append(f\"  Row {i} (y {top}..{bottom}):\")\n            for w, r in row:\n                row_label, enabled = described[id(w)]\n                flags = \"\" if enabled else \" [disabled]\"\n                w_ref = _register_safe(reg, w)\n                if w_ref is None:\n                    continue\n                lines.append(f\"    [{w_ref}] {row_label} @{r[0]},{r[1]} {r[2]}x{r[3]}{flags}\")\n\n        # Columns: widgets that share a left edge.\n        columns = self._columns(rows)\n        if columns:\n            lines.append(\"Columns (widgets sharing a left edge):\")\n            for x, members in columns:\n                member_refs = [_register_safe(reg, w) for w in members]\n                refs = \", \".join(ref_ for ref_ in member_refs if ref_ is not None)\n                lines.append(f\"  x={x}: {refs}\")\n\n        # Tab order, using the widget tree or the Qt Quick item tree.\n        tab: list[SceneObject]\n        tab_refs: list[str] = []\n        if isinstance(window, _QWidget):\n            tab = [*self._tab_order(window)]\n        elif _quick.is_item(window):\n            tab = [*self._item_tab_order(window)]\n        else:\n            root = _quick.root_item(window) if _quick.is_quick_window(window) else None\n            tab = [*self._item_tab_order(root)] if root is not None else []\n        if tab:\n            lines.append(\"Tab order:\")\n            named: list[tuple[str, str]] = []\n            for w in tab:\n                tab_ref = _register_safe(reg, w)\n                tab_info = _safe_label_and_flags(w)\n                if tab_ref is not None and tab_info is not None:\n                    named.append((tab_ref, tab_info[0]))\n            tab_refs = [ref_ for ref_, _text in named]\n            for n, (tab_ref, tab_label) in enumerate(named, 1):\n                lines.append(f\"  {n}. [{tab_ref}] {tab_label}\")\n\n        # Label -> buddy pairs (plain widget windows only).\n        buddies: list[tuple[_QLabel, _QWidget]] = []\n        labels = (\n            window.findChildren(_QLabel)\n            if isinstance(window, _QWidget) and not _quick.is_quick_widget(window)\n            else []\n        )\n        for label in labels:\n            buddy = optional(label.buddy())\n            if buddy is not None and label.isVisible():\n                buddies.append((label, buddy))\n        if buddies:\n            lines.append(\"Label -> buddy:\")\n            for label, buddy in buddies:\n                label_ref = reg.register(label, prefix=_quick.ref_prefix(label))\n                lines.append(\n                    f\"  [{label_ref}] {_text(label)!r} -> \"\n                    f\"[{reg.register(buddy, prefix=_quick.ref_prefix(buddy))}] {_label(buddy)}\"\n                )\n\n        if truncated:\n            lines.append(f\"(only the first {_MAX_LAYOUT_WIDGETS} widgets are listed)\")\n\n        return {\n            \"text\": \"\\n\".join(lines),\n            \"rows\": len(rows),\n            \"widgets\": len(widgets),\n            \"tab_order\": tab_refs,\n            \"buddies\": [\n                {\n                    \"label\": reg.register(a, prefix=_quick.ref_prefix(a)),\n                    \"buddy\": reg.register(b, prefix=_quick.ref_prefix(b)),\n                }\n                for a, b in buddies\n            ],\n        }\n",
+          "guided": "if True:\n    def describe_layout(\n        self, ref: str | None = None, window_title: str = \"\"\n    ) -> DescribeLayoutReply:\n        \"\"\"Text map of a window: rows, columns, tab order and label/buddy pairs.\"\"\"\n        window = self._pick_window(ref, window_title)\n        widgets = _candidates(window, include_containers=False)\n        truncated = len(widgets) > _MAX_LAYOUT_WIDGETS\n        widgets = widgets[:_MAX_LAYOUT_WIDGETS]\n        reg = self._registry\n        described, rows = self._measure_and_group_rows(widgets)\n\n        lines = [self._layout_header(window)]\n        self._append_row_lines(lines, reg, rows, described)\n        self._append_column_lines(lines, reg, rows)\n        tab_refs = self._append_tab_order_lines(lines, reg, window)\n        buddies = self._append_buddy_lines(lines, reg, window)\n        if truncated:\n            lines.append(f\"(only the first {_MAX_LAYOUT_WIDGETS} widgets are listed)\")\n\n        return {\n            \"text\": \"\\n\".join(lines),\n            \"rows\": len(rows),\n            \"widgets\": len(widgets),\n            \"tab_order\": tab_refs,\n            \"buddies\": [\n                {\n                    \"label\": reg.register(a, prefix=_quick.ref_prefix(a)),\n                    \"buddy\": reg.register(b, prefix=_quick.ref_prefix(b)),\n                }\n                for a, b in buddies\n            ],\n        }\n\n    def _measure_and_group_rows(self, widgets):\n        \"\"\"Return (described, rows): label and flags per widget, widgets grouped into rows.\"\"\"\n        measured: list[tuple[SceneObject, Rect]] = []\n        described: dict[int, tuple[str, bool]] = {}\n        for w in widgets:\n            r = _safe_window_rect(w)\n            info = _safe_label_and_flags(w) if r is not None else None\n            if r is not None and info is not None:\n                measured.append((w, r))\n                described[id(w)] = info\n        return described, _group_rows(measured)\n\n    def _layout_header(self, window) -> str:\n        if isinstance(window, _QWidget) and not _quick.is_quick_widget(window):\n            title = window.windowTitle()\n            return f'Window {type(window).__name__} \"{title}\" {window.width()}x{window.height()}'\n        title = _window_title(window)\n        return f'Window {_class_name(window)} \"{title}\" {_quick.size_text(window)} (QML)'\n\n    def _append_row_lines(self, lines, reg, rows, described):\n        lines.append(f\"Rows ({len(rows)}), top to bottom; each widget shows x,y WxH in the window:\")\n        for index, row in enumerate(rows, 1):\n            top = min(r[1] for _w, r in row)\n            bottom = max(r[1] + r[3] for _w, r in row)\n            lines.append(f\"  Row {index} (y {top}..{bottom}):\")\n            for w, r in row:\n                label, enabled = described[id(w)]\n                flags = \"\" if enabled else \" [disabled]\"\n                w_ref = _register_safe(reg, w)\n                if w_ref is None:\n                    continue\n                lines.append(f\"    [{w_ref}] {label} @{r[0]},{r[1]} {r[2]}x{r[3]}{flags}\")\n\n    def _append_column_lines(self, lines, reg, rows):\n        columns = self._columns(rows)\n        if not columns:\n            return\n        lines.append(\"Columns (widgets sharing a left edge):\")\n        for x, members in columns:\n            member_refs = [_register_safe(reg, w) for w in members]\n            refs = \", \".join(ref for ref in member_refs if ref is not None)\n            lines.append(f\"  x={x}: {refs}\")\n\n    def _tab_candidates(self, window) -> list:\n        if isinstance(window, _QWidget):\n            return list(self._tab_order(window))\n        if _quick.is_item(window):\n            return list(self._item_tab_order(window))\n        root = _quick.root_item(window) if _quick.is_quick_window(window) else None\n        return list(self._item_tab_order(root)) if root is not None else []\n\n    def _append_tab_order_lines(self, lines, reg, window) -> list[str]:\n        tab = self._tab_candidates(window)\n        if not tab:\n            return []\n        lines.append(\"Tab order:\")\n        named: list[tuple[str, str]] = []\n        for w in tab:\n            tab_ref = _register_safe(reg, w)\n            tab_info = _safe_label_and_flags(w)\n            if tab_ref is not None and tab_info is not None:\n                named.append((tab_ref, tab_info[0]))\n        for n, (tab_ref, tab_label) in enumerate(named, 1):\n            lines.append(f\"  {n}. [{tab_ref}] {tab_label}\")\n        return [tab_ref for tab_ref, _text in named]\n\n    def _append_buddy_lines(self, lines, reg, window) -> list[tuple[_QLabel, _QWidget]]:\n        if isinstance(window, _QWidget) and not _quick.is_quick_widget(window):\n            labels = window.findChildren(_QLabel)\n        else:\n            labels = []\n        buddies: list[tuple[_QLabel, _QWidget]] = []\n        for label in labels:\n            buddy = optional(label.buddy())\n            if buddy is not None and label.isVisible():\n                buddies.append((label, buddy))\n        if not buddies:\n            return buddies\n        lines.append(\"Label -> buddy:\")\n        for label, buddy in buddies:\n            label_ref = reg.register(label, prefix=_quick.ref_prefix(label))\n            lines.append(\n                f\"  [{label_ref}] {_text(label)!r} -> \"\n                f\"[{reg.register(buddy, prefix=_quick.ref_prefix(buddy))}] {_label(buddy)}\"\n            )\n        return buddies\n"
+        },
+        "guidance": "RTB: Consider these private helpers (original line numbers). Preserve behavior and evaluation order.\nThese ranges are evidence of related work, not required edits. Read the result from the entry point: keep policies, units, defaults and the order of effects easy to find. Give each substantial step a precise name. Simplify the implementation inside each step too. Prefer a short linear sequence over tiny helpers. Choose natural argument order and names rather than copying the interface list literally.\ndescribe_layout\nPlan 1\nLines 785-793: (widgets) -> described, rows\nLines 801-812: (described, lines, reg, rows) -> append to lines in place\nLines 814-820: (lines, reg, rows, self) -> append to lines in place\nLines 822-841: (lines, reg, self, window) -> append to lines in place and return tab_refs\nLines 843-859: (lines, reg, window) -> append to lines in place and return buddies\n\n",
+        "checks": 14,
+        "judges": [
+          {
+            "guidedFirst": true,
+            "caller": "A",
+            "implementation": "A",
+            "winner": "A",
+            "caller_reason": "A's entry point shows the sequence directly (pick and cap widgets, group rows, build the header and each section, assemble the reply), though the reader must notice that the `_append_*` helpers mutate `lines` and register refs, and that two also return reply data. B's comments mark the phases well, but the reader still has to get through measurement, formatting, tab-order dispatch and buddy discovery to follow the whole operation.",
+            "implementation_reason": "To also require a visible buddy widget, A needs one condition changed in `_append_buddy_lines`, whose returned list feeds both the text and the caller's `buddies` result. B needs the same condition in its commented buddy block, which is easy to find but sits inside a long function sharing `window`, `reg` and `lines` with every other section.",
+            "reason": "A gives a clearly better high-level reading and keeps each section's rules in a named, cohesive helper. Its costs are passing `lines`, `reg` and `described` around and helpers that both append text and return data, which are modest next to B's long inline body.",
+            "risk": "none"
+          },
+          {
+            "guidedFirst": false,
+            "caller": "B",
+            "implementation": "B",
+            "winner": "B",
+            "caller_reason": "B's `describe_layout` reads as pick window, cap widgets, measure and group, then header, rows, columns, tab order and buddies, while A makes the reader get through all the measuring, traversal and formatting mechanics to see that sequence. B does ask the reader to remember that the `_append_*` helpers mutate `lines`, that two of them also return result data, and that `described` is passed from measurement to row rendering.",
+            "implementation_reason": "For a change to which label/buddy pairs are listed (for example, excluding disabled buddies), B puts the rule in `_append_buddy_lines`, whose returned list visibly feeds the result's `buddies`. A has the same logic under a clear comment, but inside a long body where you must also trace `buddies` from that block down to the return dictionary.",
+            "reason": "B gives a meaningfully clearer entry point and keeps each output section's rule in one place. Its mixed mutate-and-return helpers and the `described`/`rows` tuple add some interface overhead, but not enough to outweigh that advantage over A's commented monolith.",
+            "risk": "none"
+          }
+        ],
+        "outcome": "guided",
+        "caller": "guided",
+        "implementation": "guided",
+        "baselineRequest": "revise this function for readability\n\nReturn only the complete Python module without Markdown. Preserve behavior, evaluation order and public API. Assume existing globals are provided. Do not add imports.\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\nif True:\n    def describe_layout(\n        self, ref: str | None = None, window_title: str = \"\"\n    ) -> DescribeLayoutReply:\n        \"\"\"Text map of a window: rows, columns, tab order and label/buddy pairs.\"\"\"\n        window = self._pick_window(ref, window_title)\n        widgets = _candidates(window, include_containers=False)\n        truncated = len(widgets) > _MAX_LAYOUT_WIDGETS\n        widgets = widgets[:_MAX_LAYOUT_WIDGETS]\n        reg = self._registry\n        measured: list[tuple[SceneObject, Rect]] = []\n        described: dict[int, tuple[str, bool]] = {}\n        for w in widgets:\n            r = _safe_window_rect(w)\n            info = _safe_label_and_flags(w) if r is not None else None\n            if r is not None and info is not None:\n                measured.append((w, r))\n                described[id(w)] = info\n        rows = _group_rows(measured)\n\n        if isinstance(window, _QWidget) and not _quick.is_quick_widget(window):\n            title = window.windowTitle()\n            lines = [f'Window {type(window).__name__} \"{title}\" {window.width()}x{window.height()}']\n        else:\n            title = _window_title(window)\n            lines = [f'Window {_class_name(window)} \"{title}\" {_quick.size_text(window)} (QML)']\n        lines.append(f\"Rows ({len(rows)}), top to bottom; each widget shows x,y WxH in the window:\")\n        for i, row in enumerate(rows, 1):\n            top = min(r[1] for _w, r in row)\n            bottom = max(r[1] + r[3] for _w, r in row)\n            lines.append(f\"  Row {i} (y {top}..{bottom}):\")\n            for w, r in row:\n                row_label, enabled = described[id(w)]\n                flags = \"\" if enabled else \" [disabled]\"\n                w_ref = _register_safe(reg, w)\n                if w_ref is None:\n                    continue\n                lines.append(f\"    [{w_ref}] {row_label} @{r[0]},{r[1]} {r[2]}x{r[3]}{flags}\")\n\n        columns = self._columns(rows)\n        if columns:\n            lines.append(\"Columns (widgets sharing a left edge):\")\n            for x, members in columns:\n                member_refs = [_register_safe(reg, w) for w in members]\n                refs = \", \".join(ref_ for ref_ in member_refs if ref_ is not None)\n                lines.append(f\"  x={x}: {refs}\")\n\n        tab: list[SceneObject]\n        tab_refs: list[str] = []\n        if isinstance(window, _QWidget):\n            tab = [*self._tab_order(window)]\n        elif _quick.is_item(window):\n            tab = [*self._item_tab_order(window)]\n        else:\n            root = _quick.root_item(window) if _quick.is_quick_window(window) else None\n            tab = [*self._item_tab_order(root)] if root is not None else []\n        if tab:\n            lines.append(\"Tab order:\")\n            named: list[tuple[str, str]] = []\n            for w in tab:\n                tab_ref = _register_safe(reg, w)\n                tab_info = _safe_label_and_flags(w)\n                if tab_ref is not None and tab_info is not None:\n                    named.append((tab_ref, tab_info[0]))\n            tab_refs = [ref_ for ref_, _text in named]\n            for n, (tab_ref, tab_label) in enumerate(named, 1):\n                lines.append(f\"  {n}. [{tab_ref}] {tab_label}\")\n\n        buddies: list[tuple[_QLabel, _QWidget]] = []\n        for w in (\n            window.findChildren(_QLabel)\n            if isinstance(window, _QWidget) and not _quick.is_quick_widget(window)\n            else []\n        ):\n            buddy = optional(w.buddy())\n            if buddy is not None and w.isVisible():\n                buddies.append((w, buddy))\n        if buddies:\n            lines.append(\"Label -> buddy:\")\n            for label, buddy in buddies:\n                label_ref = reg.register(label, prefix=_quick.ref_prefix(label))\n                lines.append(\n                    f\"  [{label_ref}] {_text(label)!r} -> \"\n                    f\"[{reg.register(buddy, prefix=_quick.ref_prefix(buddy))}] {_label(buddy)}\"\n                )\n        if truncated:\n            lines.append(f\"(only the first {_MAX_LAYOUT_WIDGETS} widgets are listed)\")\n        return {\n            \"text\": \"\\n\".join(lines),\n            \"rows\": len(rows),\n            \"widgets\": len(widgets),\n            \"tab_order\": tab_refs,\n            \"buddies\": [\n                {\n                    \"label\": reg.register(a, prefix=_quick.ref_prefix(a)),\n                    \"buddy\": reg.register(b, prefix=_quick.ref_prefix(b)),\n                }\n                for a, b in buddies\n            ],\n        }\n",
+        "note": "RTB pointed to all five sections. Haiku also named the header and tab selection. The unaided version kept the report inline. Both passed 14 controlled scenarios with stand-in widgets and a stable registry. The unaided version reads self._registry later, which could matter with an effectful lookup.",
+        "verification": "Both versions matched the original return values or exception type and arguments, and ordered calls, on 14 controlled scenarios. The harness binds the sibling methods to a stand-in inspector with a stable registry. It does not run Qt. The unaided rewrite reads self._registry after measurement instead of before it.",
+        "againstOriginal": {
+          "unaided": {
+            "votes": [
+              {
+                "id": "a81240",
+                "arm": "unaided",
+                "original_first": false,
+                "reason": "The two are functionally identical, but A's short section comments and clearly named `labels` list make the phases of the long method (truncation, measuring, header, rows, columns, tab order, buddies) easier to find when changing a rule such as which labels get buddy pairs, whereas B runs them together and reuses `w` for a label.",
+                "outcome": "unaided"
+              },
+              {
+                "id": "a81240",
+                "arm": "unaided",
+                "original_first": true,
+                "reason": "The logic is essentially identical, but B's named `labels` list replaces A's awkward conditional expression in the `for` header, and its short section comments mark the phases and policies (such as skipping unmeasurable widgets and listing buddies only for widget windows) in a long function, making a change to the buddy rule easier to find.",
+                "outcome": "unaided"
+              }
+            ],
+            "outcome": "unaided"
+          },
+          "guided": {
+            "votes": [
+              {
+                "id": "a81240",
+                "arm": "guided",
+                "original_first": false,
+                "reason": "A's entry point reads as a clear sequence of select, measure, header, rows, columns, tab order, buddies and result, with named helpers returning the values it needs, whereas B inlines all the mechanics, and changing a rule such as tab-order listing is just as local or more so in A.",
+                "outcome": "guided"
+              },
+              {
+                "id": "a81240",
+                "arm": "guided",
+                "original_first": true,
+                "reason": "B's entry point reads as a clear sequence of measure, header, rows, columns, tab order and buddies, with explicit returns for tab refs and buddies, so a change such as the tab-order source rule is isolated in `_tab_candidates`, whereas A makes the reader wade through all those mechanics inline.",
+                "outcome": "guided"
+              }
+            ],
+            "outcome": "guided"
+          }
+        }
+      }
+    ]
+  },
+  "reviews": {
+    "06b0fb": {
+      "id": "06b0fb",
+      "verdict": "use",
+      "reason": "Lines 45–54 form a complete parser-to-usage-string operation with one input and one output, hiding the argument filtering and formatter mechanics while line assembly and recursion stay visible.",
+      "plan": [
+        {
+          "checks": false,
+          "children": [],
+          "end": 54,
+          "hidden": [
+            "arguments",
+            "formatter"
+          ],
+          "inputs": [
+            "parser"
+          ],
+          "outputs": [
+            "usage"
+          ],
+          "start": 45
+        }
+      ]
+    },
+    "8728ed": {
+      "id": "8728ed",
+      "verdict": "use",
+      "reason": "Lookup-or-raise and spaced joining of the drawn blocks are each complete operations with one result, leaving block order, `info['lines']` accumulation and header/footer assembly visible in the caller.",
+      "plan": [
+        {
+          "checks": false,
+          "children": [],
+          "end": 146,
+          "hidden": [],
+          "inputs": [
+            "block_name",
+            "cls"
+          ],
+          "outputs": [
+            "block"
+          ],
+          "start": 141
+        },
+        {
+          "checks": false,
+          "children": [],
+          "end": 169,
+          "hidden": [
+            "_",
+            "blocks_len",
+            "index",
+            "is_last_block",
+            "spacing"
+          ],
+          "inputs": [
+            "blocks",
+            "cls"
+          ],
+          "outputs": [
+            "lines"
+          ],
+          "repeated_call": "len(blocks)",
+          "start": 156
+        }
+      ]
+    },
+    "8df51c": {
+      "id": "8df51c",
+      "verdict": "use",
+      "reason": "A helper taking `alias` and `written` and returning `problem` owns the whole validation chain and hides `ref` and `exc`, while error reporting and alias deletion stay in the caller.",
+      "plan": [
+        {
+          "checks": false,
+          "children": [],
+          "end": 601,
+          "hidden": [
+            "exc",
+            "ref"
+          ],
+          "inputs": [
+            "alias",
+            "written"
+          ],
+          "outputs": [
+            "problem"
+          ],
+          "start": 586
+        }
+      ]
+    },
+    "a81240": {
+      "id": "a81240",
+      "verdict": "use",
+      "reason": "Measurement and the row, column, tab-order and buddy sections are distinct jobs whose ordered calls keep ref registration and output order intact, with only `rows`, `described`, `tab_refs` and `buddies` flowing onward besides the appended `lines`.",
+      "plan": [
+        {
+          "checks": false,
+          "children": [],
+          "end": 793,
+          "hidden": [
+            "info",
+            "measured"
+          ],
+          "inputs": [
+            "widgets"
+          ],
+          "outputs": [
+            "described",
+            "rows"
+          ],
+          "start": 785
+        },
+        {
+          "appends_to": "lines",
+          "checks": false,
+          "children": [],
+          "end": 812,
+          "hidden": [
+            "bottom",
+            "enabled",
+            "flags",
+            "i",
+            "row",
+            "row_label",
+            "top",
+            "w_ref"
+          ],
+          "inputs": [
+            "described",
+            "lines",
+            "reg",
+            "rows"
+          ],
+          "outputs": [],
+          "start": 801
+        },
+        {
+          "appends_to": "lines",
+          "checks": false,
+          "children": [],
+          "end": 820,
+          "hidden": [
+            "columns",
+            "member_refs",
+            "members",
+            "refs",
+            "x"
+          ],
+          "inputs": [
+            "lines",
+            "reg",
+            "rows",
+            "self"
+          ],
+          "outputs": [],
+          "start": 814
+        },
+        {
+          "appends_to": "lines",
+          "checks": false,
+          "children": [],
+          "end": 841,
+          "hidden": [
+            "n",
+            "named",
+            "root",
+            "tab",
+            "tab_info",
+            "tab_label",
+            "tab_ref"
+          ],
+          "inputs": [
+            "lines",
+            "reg",
+            "self",
+            "window"
+          ],
+          "outputs": [
+            "tab_refs"
+          ],
+          "start": 822
+        },
+        {
+          "appends_to": "lines",
+          "checks": false,
+          "children": [],
+          "end": 859,
+          "hidden": [
+            "buddy",
+            "label",
+            "label_ref"
+          ],
+          "inputs": [
+            "lines",
+            "reg",
+            "window"
+          ],
+          "outputs": [
+            "buddies"
+          ],
+          "start": 843
+        }
+      ]
+    }
+  }
+}

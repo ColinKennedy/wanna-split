@@ -2,11 +2,14 @@
 
 [Browse the original functions](index.html) · [Compare the three disputed splits](examples.html) · [Inspect the decisions](results.json)
 
+This report describes the frozen study build. The [current comparison](current.md)
+uses the same functions. Select **Study** in the gallery to see the exact
+plan reviewed here.
+
 The strongest suggestions let the caller name a finished operation and then
 use its result. The weakest suggestions hide many variables while leaving
 the caller with a guard, a conversion or a half-finished object.
 
-**I would first improve how RTB recognizes a nearly empty caller.**
 The most useful question is what the reader can still learn from the code
 around the call. A single return can express a whole record, a choice, or
 just a conversion. Those cases deserve different treatment.
@@ -104,9 +107,9 @@ span plus another suggestion on one.
 
 - [`load_library`](index.html#0119d6) stayed quiet. The loop collects every
   diagnostic before raising. That policy is easy to check in one place.
-- [`_help_map_lines`](index.html#06b0fb) contains the desired 45–54 plus
+- [`_help_map_lines`](index.html#06b0fb/study) contains the desired 45–54 plus
   an extra extraction of recursion. The best single range ranks third.
-  The [scorer](../../../rtb/src/splits/planner.rs#L543-L564) assigns 10
+  The study scorer assigns 10
   to formatting and 12 to recursion. Combining them scores 22.
 - [`AutoWaiter.ensure_ready`](index.html#019882) shows a useful smaller
   split. Both readers chose a three-output snapshot, above the planner's
@@ -114,7 +117,7 @@ span plus another suggestion on one.
   window conversion while hiding five local names.
 - [`MayaBehaviorControl.assign`](index.html#a0b392) stayed quiet. The
   proposed write to the node is an effect with no output outside a loop.
-  The [candidate rules](../../../rtb/src/splits/planner.rs#L445-L469)
+  The study candidate rules
   exclude it. An extraction must preserve when locking and writing happen.
 - [`add_action`](index.html#692aea) stayed quiet. Hierarchy resolution
   produces one cache key yet hides no locals. The current checks require
@@ -184,7 +187,7 @@ would require extra care.
 
 ## The spacing miss
 
-The [dependency check](../../../rtb/src/splits/planner.rs#L366-L405)
+The study dependency check
 requires every local producer to contribute to an output. The unused
 `blocks_len = len(blocks)` at 157 fails that check because 161 calls
 `len(blocks)` again. Asking for 20 plans still showed only the lookup.
@@ -194,8 +197,8 @@ travel with a single-output operation when the same call appeared again
 later inside it. The unused name gave no credit. Both evaluations stayed
 in order. The scratch build obtained **156–169** in the first plan on the
 original source and retained 141–146. Only this finding changed across
-the 361 files. That is a narrow diagnostic result. The main planner
-remains unchanged.
+the 361 files. The [current comparison](current.md) covers the narrower
+rule that now handles this case.
 
 ## Scope and reproducibility
 

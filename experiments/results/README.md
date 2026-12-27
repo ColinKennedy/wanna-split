@@ -2,6 +2,7 @@
 
 [Compare fresh rewrites blind](holdout.html) and reveal the judge’s votes.
 
+- [Original Python gallery](colin-kennedy/index.html) shows current proposals and caller previews alongside the [review results](colin-kennedy/current.md).
 - [Fresh functions](holdout.md) covers the 40-function sample and its limitations.
 - [Alert batching](batching.md) compares the previous and fixed recommendations.
 - [Forwarded parameters](forwarding.md) compares path resolution suggestions and a short host lookup.

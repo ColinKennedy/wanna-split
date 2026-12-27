@@ -1,0 +1,109 @@
+"""Refresh current RTB plans from the gallery's frozen source snippets."""
+
+import argparse
+import itertools
+import json
+import pathlib
+import subprocess
+import sys
+import tempfile
+
+_GALLERY = pathlib.Path(__file__).with_name("index.html")
+_RELEASE = _GALLERY.resolve().parents[3] / "target" / "release"
+_BINARY = _RELEASE / (
+    "read-that-back.exe" if sys.platform == "win32" else "read-that-back"
+)
+_BATCH_SIZE = 32
+_END = "</script>"
+
+
+def _script(html: str, name: str) -> tuple[int, int]:
+    """Find the payload only, keeping the surrounding HTML byte-for-byte."""
+    tag = f'<script id="{name}" type="application/json">'
+    if html.count(tag) != 1:
+        raise ValueError(f"Expected one gallery marker {tag}")
+    start = html.index(tag) + len(tag)
+    end = html.find(_END, start)
+    if end == -1 or "<script" in html[start:end]:
+        raise ValueError(f"Missing closing script tag for {name}")
+    return start, end
+
+
+def _module(item: dict) -> str:
+    """Recreate the dotted path and line offsets without running the snippet.
+
+    RTB names classes and enclosing functions alike and analyzes each body
+    independently. Empty class shells give either kind of parent a name.
+    """
+    *owners, _ = item["name"].split(".")
+    padding = item["lo"] - len(owners) - 1
+    lines = item["source"]["lines"]
+    if padding < 0 or len(lines) != item["hi"] - item["lo"] + 1:
+        raise ValueError(f"Inconsistent line numbers for {item['name']}")
+    shells = tuple(
+        "    " * depth + f"class {name}:" for depth, name in enumerate(owners)
+    )
+    return "\n" * padding + "\n".join((*shells, *lines)) + "\n"
+
+
+def _analyze(items: dict, binary: pathlib.Path) -> dict:
+    """Match each original by file and qualified name, ignoring child findings."""
+    plans = {}
+    with tempfile.TemporaryDirectory() as folder:
+        for batch in itertools.batched(items, _BATCH_SIZE):
+            names = tuple(f"{i}.py" for i in range(len(batch)))
+            for uid, name in zip(batch, names, strict=True):
+                path = pathlib.Path(folder) / name
+                path.write_text(_module(items[uid]), encoding="utf-8")
+            command = (binary.resolve(), "--json", "--maximum-plans", "3", *names)
+            reports = json.loads(subprocess.check_output(command, cwd=folder))
+            for uid, name, report in zip(batch, names, reports, strict=True):
+                if report["file"] != name:
+                    raise ValueError(
+                        f"Expected a report for {name}, got {report['file']}"
+                    )
+                plans[uid] = next(
+                    (
+                        finding["plans"]
+                        for finding in report["findings"]
+                        if finding["function"] == items[uid]["name"]
+                    ),
+                    [],
+                )
+    return plans
+
+
+def main(args: list[str] | None = None, gallery: pathlib.Path = _GALLERY) -> int:
+    """Write only changed plans, or return 1 for stale data in check mode."""
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--binary",
+        type=pathlib.Path,
+        default=_BINARY,
+        help="RTB executable (default: local release build)",
+    )
+    parser.add_argument("--check", action="store_true", help="Check without writing")
+    options = parser.parse_args(args)
+    try:
+        html = gallery.read_bytes().decode("utf-8")
+        start, end = _script(html, "current")
+        first, last = _script(html, "records")
+        items = json.loads(html[first:last])["items"]
+        plans = _analyze(items, options.binary)
+        payload = json.dumps(plans, separators=(",", ":"), sort_keys=True)
+        payload = payload.replace("<", r"\u003c")
+        if payload != html[start:end]:
+            if options.check:
+                print(f"Stale RTB plans in {gallery}", file=sys.stderr)
+                return 1
+            gallery.write_bytes((html[:start] + payload + html[end:]).encode("utf-8"))
+    except (KeyError, OSError, ValueError, subprocess.CalledProcessError) as error:
+        parser.error(str(error))
+    print(
+        f"RTB suggests helpers for {sum(map(bool, plans.values()))} of {len(items)} functions."
+    )
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
