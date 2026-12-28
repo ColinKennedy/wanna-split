@@ -230,10 +230,11 @@ readability or correctness. The judge never sees this score.
 The [offline gallery](../../experiments/results/colin-kennedy/index.html)
 keeps the source, original plans, blind judgments and rewrite comparisons
 separate from the current planner output. Run the following from the root
-to reproduce the current plans from all 284 embedded excerpts. These
+to reproduce the current plans from all 518 embedded excerpts. These
 include 160 originals and follow-ups, [48 fresh examples](../../experiments/results/colin-kennedy/index.html?set=fresh),
-[10 build comparisons](../../experiments/results/colin-kennedy/index.html?set=changes)
-and [66 Batch 2 examples](../../experiments/results/colin-kennedy/index.html?set=second).
+[10 build comparisons](../../experiments/results/colin-kennedy/index.html?set=changes),
+[66 Batch 2 examples](../../experiments/results/colin-kennedy/index.html?set=second)
+and [234 Batch 3 examples](../../experiments/results/colin-kennedy/index.html?set=third).
 
 ```powershell
 cargo build --release -p read-that-back
@@ -250,6 +251,13 @@ also check the pinned project sources. The sample command selects
 functions by project, body length and deterministic rank before reading
 any finding. Extra recommendations and differences between builds remain
 separate from this independent sample.
+
+In [Batch 3](../../experiments/results/colin-kennedy/detection.md),
+**Results & method** compares a fixed sample of 96 functions across
+builds. Both readers must agree on a split or on leaving the function
+alone for it to count in the decision table. Any first plan counts as
+a recommendation. A separate reviewer assesses the specific lines and
+interface. The additional 138 examples stay outside the table.
 
 The **Leave alone** button marks an example for later exclusion. The
 original collection starts with 30 marks, Fresh 48 with 24 and Batch 2
@@ -276,7 +284,7 @@ judgment. Blind review hides recommendations until the reader asks to see
 them. A vote about a specific plan only appears with that same plan.
 
 The [gallery tests](../../experiments/test_gallery_refresh.py) compare all
-284 examples and their alternatives with the real planner. All 66 Batch 2
+518 examples and their alternatives with the real planner. All 66 Batch 2
 examples have independent expectations for silence, exact ranges or
 preservation of the complete approved plan. Tests also pin representative
 interfaces, mutation targets and nested recommendations. The tests check

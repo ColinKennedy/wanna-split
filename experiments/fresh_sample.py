@@ -70,6 +70,38 @@ _SECOND = (
         "Lib/fontTools",
     ),
 )
+_THIRD = (
+    Project("PyCQA/astroid", "9cf1f2d5672b4a6f52fbf283c7d367fe3ef07447", "astroid"),
+    Project("python-babel/babel", "9406446c506924122ae8766e2ae891bb671a8e97", "babel"),
+    Project("psf/black", "f958484d6643629abad0bed06a971d19e323ad3e", "src/black"),
+    Project("pypa/hatch", "8ba1ac26edf0f088dc5d4efd69d8c70cd33c1737", "src/hatch"),
+    Project("pallets/jinja", "b09c8735acaa4c2672efd24a254c417c161c0ded", "src/jinja2"),
+    Project("mkdocs/mkdocs", "2862536793b3c67d9d83c33e0dd6d50a791928f8", "mkdocs"),
+    Project(
+        "more-itertools/more-itertools",
+        "a49d0c5db3087f8788b0c0c9cf11769e1240850d",
+        "more_itertools",
+    ),
+    Project(
+        "python-pillow/Pillow", "41b6b009beb5864cb0fb09611bde7618fb63657d", "src/PIL"
+    ),
+    Project(
+        "pygments/pygments", "20a546bcd3567d637bac057203fc156a9e5823a6", "pygments"
+    ),
+    Project(
+        "pyparsing/pyparsing", "0c614e2d8a1d0d15e7b88b577dc71d0280210b0e", "pyparsing"
+    ),
+    Project("py-pdf/pypdf", "94bc845ca04d1cf417a27fecad2a6352a4d71d2a", "pypdf"),
+    Project("scrapy/scrapy", "7fe6b3c90a273d1a749fbb363731e9c9361d17bc", "scrapy"),
+    Project(
+        "sqlfluff/sqlfluff", "21d6547ddf0b1088584e4384cc12b79184a96187", "src/sqlfluff"
+    ),
+    Project("tqdm/tqdm", "58cfdc637a73d96aa9b0869438727e6eb1e47585", "tqdm"),
+    Project(
+        "pallets/werkzeug", "48d43973bb934b4dd918a071f88c59deea84fdf0", "src/werkzeug"
+    ),
+    Project("pydata/xarray", "f1c1ba772c82b8568e7ab07a59c4dbd95bab60df", "xarray"),
+)
 _SURVEY_PROJECTS = _PROJECTS + (
     Project("django/django", "bb4be85f88aa6535bcebf2cf2f7ea5661d8b45b5", "django"),
     Project("sphinx-doc/sphinx", "456bf308c6fdf530a7f3e03098462470381bca93", "sphinx"),
@@ -105,7 +137,7 @@ def _fetch(project: Project) -> None:
                 continue
             path = pathlib.PurePosixPath(*source.parts[1:])
             notice = len(path.parts) == 1 and path.name.lower().startswith(
-                ("license", "notice", "copying", "authors")
+                ("license", "licence", "notice", "copying", "authors")
             )
             if not _eligible(path, project) and not notice:
                 continue
@@ -293,8 +325,9 @@ def _analyze(candidates, chosen, binary, previous, projects, folder):
         "previous": prior,
         "review": tuple(row.rank for row in selected),
     }
-    if projects == _SECOND and prior is not None:
-        # The two source readers received these separately, after the main selection.
+    if projects in (_SECOND, _THIRD) and prior is not None:
+        # Keep the difference sample separate even when a changed function
+        # already earned a place in the independent or extra set.
         comparisons = tuple(
             row
             for row in candidates
@@ -420,7 +453,7 @@ def main(argv: tuple[str, ...] | None = None) -> None:
     parser.add_argument(
         "--previous",
         type=pathlib.Path,
-        help="Compare first plans. In batch two, include additional changes in separate blind files.",
+        help="Compare first plans. Include additional changes in separate blind files.",
     )
     parser.add_argument(
         "--survey",
@@ -430,9 +463,9 @@ def main(argv: tuple[str, ...] | None = None) -> None:
     )
     parser.add_argument(
         "--batch",
-        choices=("first", "second"),
+        choices=("first", "second", "third"),
         default="first",
-        help="Use the original six projects (ten for --survey), or eight more projects in runs/fresh-python/second/.",
+        help="Select six projects (ten for --survey), eight in batch two or sixteen in batch three.",
     )
     options = parser.parse_args(argv)
     if options.previous and not options.binary:
@@ -441,9 +474,9 @@ def main(argv: tuple[str, ...] | None = None) -> None:
         parser.error("--survey requires --binary and --previous")
     projects = _SURVEY_PROJECTS if options.survey else _PROJECTS
     folder = _WORK
-    if options.batch == "second":
-        projects = _SECOND
-        folder = _WORK / "second"
+    if options.batch != "first":
+        projects = _SECOND if options.batch == "second" else _THIRD
+        folder = _WORK / options.batch
     folder.mkdir(parents=True, exist_ok=True)
     if options.fetch:
         with ThreadPoolExecutor(max_workers=4) as pool:

@@ -20,6 +20,7 @@ _PANELS = (
     ("fresh", "fresh-current"),
     ("changes", "changes-current"),
     ("second", "second-current"),
+    ("third", "third-current"),
 )
 
 
@@ -42,13 +43,16 @@ def _module(item: dict) -> str:
     independently. Empty class shells give either kind of parent a name.
     """
     *owners, _ = item["name"].split(".")
-    padding = item["lo"] - len(owners) - 1
     lines = item["source"]["lines"]
-    if padding < 0 or len(lines) != item["hi"] - item["lo"] + 1:
-        raise ValueError(f"Inconsistent line numbers for {item['name']}")
     shells = tuple(
         "    " * depth + f"class {name}:" for depth, name in enumerate(owners)
     )
+    # A module-level conditional indents the definition without adding a name.
+    if not owners and lines and lines[0][:1].isspace():
+        shells = ("if True:",)
+    padding = item["lo"] - len(shells) - 1
+    if padding < 0 or not lines or len(lines) != item["hi"] - item["lo"] + 1:
+        raise ValueError(f"Inconsistent line numbers for {item['name']}")
     return "\n" * padding + "\n".join((*shells, *lines)) + "\n"
 
 

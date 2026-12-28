@@ -48,7 +48,12 @@ class GalleryRefreshTests(unittest.TestCase):
             return json.loads(page[start:end])
 
         known = set(read("records")["items"])
-        for panel, count in (("fresh", 48), ("changes", 10), ("second", 66)):
+        for panel, count in (
+            ("fresh", 48),
+            ("changes", 10),
+            ("second", 66),
+            ("third", 234),
+        ):
             dataset = read(panel)
             items = dataset["items"]
             self.assertEqual(len(items), count)
@@ -79,7 +84,8 @@ class GalleryRefreshTests(unittest.TestCase):
                     self.assertEqual(bool(item["plan"]), bool(item["proposal"]))
                     if item.get("previousProposal"):
                         self.assertTrue(item["previous"])
-                        self.assertFalse(item["proposal"])
+                        if panel != "third":
+                            self.assertFalse(item["proposal"])
                         self.assertEqual(item["previousProposal"]["id"], uid)
                     if item["proposal"]:
                         self.assertEqual(item["proposal"]["id"], uid)
@@ -169,7 +175,75 @@ class GalleryRefreshTests(unittest.TestCase):
             self.assertEqual(item["previous"] != item["plan"], uid in changes["tour"])
             self.assertEqual(changes["items"][item["match"]]["match"], uid)
 
-    def _check_sample(self, fresh, categories) -> None:
+    def test_third_batch_preserves_the_blind_sample_and_the_comparison(self) -> None:
+        """Extra recommendations and prior decisions never enter the score."""
+        page = (_FOLDER / "index.html").read_text(encoding="utf-8")
+
+        def read(name):
+            start, end = _SCRIPT(page, name)
+            return json.loads(page[start:end])
+
+        third = read("third")
+        rows = tuple(third["items"].values())
+        self.assertEqual(len(third["projects"]), 16)
+        for previous in ("records", "fresh", "changes", "second"):
+            self.assertTrue(
+                third["projects"].keys().isdisjoint(read(previous)["projects"])
+            )
+        self.assertEqual(sum(p["functions"] for p in third["projects"].values()), 3910)
+        self.assertEqual(
+            collections.Counter(row["cohort"] for row in rows),
+            {"primary": 96, "extra": 32, "difference": 106},
+        )
+        self._check_sample(
+            third,
+            {
+                "splitFlag": 10,
+                "splitQuiet": 29,
+                "clearQuiet": 38,
+                "clearFlag": 4,
+                "other": 7,
+                "mixed": 8,
+            },
+            expected_flags=16,
+        )
+        self.assertEqual(sum("previous" in row for row in rows), 111)
+        self.assertEqual(sum(row["recent"] for row in rows), 4)
+        for row in rows:
+            self.assertEqual(row["history"][-1], bool(row["plan"]))
+            self.assertEqual(row["history"][0], bool(row.get("previous", row["plan"])))
+            self.assertEqual(
+                bool(row.get("previous")), bool(row.get("previousProposal"))
+            )
+        self.assertEqual(
+            collections.Counter(
+                (row["history"][0], row["history"][-1])
+                for row in rows
+                if row["history"][0] != row["history"][-1]
+            ),
+            {(True, False): 63, (False, True): 17},
+        )
+        controls = third["calibration"]
+        self.assertEqual(len({x["id"] for x in controls}), 24)
+        decisions = read("batch-actions")
+        for item in controls:
+            self.assertNotIn(item["id"], third["items"])
+            action = decisions[item["id"]]["action"]
+            self.assertEqual(item["target"], "leave" if action == "leave" else "split")
+
+    def test_conditional_module_definition_retains_its_name_and_offset(self) -> None:
+        item = {
+            "name": "render",
+            "lo": 7,
+            "hi": 8,
+            "source": {"lines": ("    def render():", "        return 1")},
+        }
+        definition = ast.parse(_MODULE(item)).body[0].body[0]
+        self.assertEqual((definition.name, definition.lineno), ("render", 7))
+        with self.assertRaises(ValueError):
+            _MODULE(dict(item, lo=1, hi=2))
+
+    def _check_sample(self, fresh, categories, expected_flags=4) -> None:
         """Keep eligibility and agreement independent of the extra recommendations."""
         rows = tuple(fresh["items"].values())
         primary = tuple(r for r in rows if r["cohort"] == "primary")
@@ -194,10 +268,10 @@ class GalleryRefreshTests(unittest.TestCase):
         self.assertEqual(
             collections.Counter(r["category"] for r in primary), categories
         )
-        self.assertEqual(sum(bool(r["plan"]) for r in primary), 4)
+        self.assertEqual(sum(bool(r["plan"]) for r in primary), expected_flags)
 
     def test_new_panels_show_real_plans_for_every_example(self) -> None:
-        """Run the CLI on all 124 snippets without consulting their review ideas."""
+        """Run the CLI on each snippet without consulting the reviewers' ideas."""
         page = (_FOLDER / "index.html").read_text(encoding="utf-8")
         expected = {
             "406653": ((118, 124), (127, 135)),
@@ -242,7 +316,7 @@ class GalleryRefreshTests(unittest.TestCase):
             ]
         )
         expected.update(dict.fromkeys(quiet, ()))
-        for panel in ("fresh", "changes", "second"):
+        for panel in ("fresh", "changes", "second", "third"):
             start, end = _SCRIPT(page, panel)
             items = json.loads(page[start:end])["items"]
             start, end = _SCRIPT(page, panel + "-current")

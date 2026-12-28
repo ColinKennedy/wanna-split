@@ -70,6 +70,21 @@ class FreshSampleTests(unittest.TestCase):
         for project in fresh_sample._SECOND:
             self.assertEqual(sum(row["project"] == project.name for row in selected), 6)
 
+    def test_third_batch_samples_new_projects_and_leaves_batch_two_alone(self) -> None:
+        earlier = fresh_sample._SURVEY_PROJECTS + fresh_sample._SECOND
+        latest = fresh_sample._THIRD
+        self.assertEqual(len({project.name for project in latest}), 16)
+        self.assertTrue({p.name for p in latest}.isdisjoint(p.name for p in earlier))
+        second = self.work / "second" / "sample.json"
+        second.parent.mkdir(parents=True, exist_ok=True)
+        second.write_bytes(b"preserved")
+        for project in latest:
+            self._source(project, "".join(map(_function, (12, 19, 20, 34, 35, 60))))
+        fresh_sample.main(("--batch", "third"))
+        selected = json.loads((self.work / "third" / "sample.json").read_bytes())
+        self.assertEqual(len({row["rank"] for row in selected}), 96)
+        self.assertEqual(second.read_bytes(), b"preserved")
+
     def test_selection_and_extra_recommendations(self) -> None:
         """Rank within each band first. Only the separate review admits extra flags."""
         sizes = (11, 12, 14, 16, 19, 20, 24, 30, 34, 35, 44, 50, 60, 61)

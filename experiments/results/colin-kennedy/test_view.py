@@ -81,11 +81,44 @@ class ViewerTests(unittest.TestCase):
         page.wait_for_selector("main h2")
         return page
 
+    def test_third_batch_lists_misses_and_false_alarms_in_the_sample(self) -> None:
+        for size in _SIZES:
+            page = self.open_case("0c616c", size, query="?set=third&review=missed")
+            self.assertEqual(page.input_value("#subset"), "missed")
+            self.assertEqual(page.inner_text("#nHas"), "0")
+            page.click('.lead [data-layer="reader0"]')
+            self.assertEqual(page.input_value("#layer"), "reader0")
+            self.assertIn("173–186", page.inner_text(".legend"))
+            page.reload()
+            self.assertEqual(page.input_value("#subset"), "missed")
+            self.assertEqual(page.input_value("#layer"), "reader0")
+            page.select_option("#subset", "excess")
+            self.assertIn("00b863", _menu_ids(page))
+            self.assertEqual(page.inner_text("#nNone"), "0")
+            page.select_option("#subset", "primary")
+            self.assertEqual(len(_menu_ids(page)), 96)
+            page.click("#study")
+            method = page.locator("#dialogBody")
+            self.assertIn("Before feedback", method.inner_text())
+            self.assertIn("Current RTB", method.inner_text())
+            self.assertIn("96 functions", method.inner_text())
+            page.click("#close")
+            page.select_option("#subset", "history")
+            page.click('#menu [data-id="01b1f1"]')
+            page.click('.lead [data-layer="previous"]')
+            self.assertTrue(page.url.endswith("review=history#01b1f1/previous"))
+            page.reload()
+            self.assertEqual(page.input_value("#layer"), "previous")
+            self.assertTrue(page.is_visible(".ln.hi1"))
+            page.click('.lead [data-layer="rtb"]')
+            self.assertFalse(page.is_visible(".ln.hi1"))
+
     def test_collection_tabs_and_blind_reviews(self) -> None:
         collections = (
             ("fresh", "Fresh", 48, "113a2f"),
             ("changes", "New splits", 10, "c4dffc"),
             ("second", "Batch 2", 66, "509382"),
+            ("third", "Batch 3", 234, "058b6b"),
         )
         for size in _SIZES:
             page = self.open_case("8df51c", size)
