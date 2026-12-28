@@ -41,19 +41,11 @@ def send_alerts(batch, config, send):               def send_alerts(batch, confi
                                                             send(endpoint, "\n".join(chunk))
 ```
 
-Run `wanna-split --style caller experiments/cases/alerts/source.py` on the
-[original function](experiments/cases/alerts/source.py). It finds three
-groups of lines that can hide 12 local names from the caller.
-
-| Lines | What the block does | What the caller gets | Locals the caller can forget |
+| [Before](experiments/cases/alerts/source.py) | What the block does | [After](documentation/examples/alerts.py) | Locals the caller can forget |
 | --- | --- | --- | --- |
 | **[2–7](experiments/cases/alerts/source.py#L2-L7)** | Resolve the destination | `endpoint` | `raw`, `cleaned`, `aliases`, `channel`, `destinations` |
 | **[9–19](experiments/cases/alerts/source.py#L9-L19)** | Filter and deduplicate events, then format them | `lines` | `seen`, `event`, `key`, `title` |
 | **[23–26](experiments/cases/alerts/source.py#L23-L26)** | Send the lines in chunks | A call with side effects | `limit`, `start`, `chunk` |
-
-In the [refactored version](documentation/examples/alerts.py), you can see
-when delivery is skipped and what count is returned without reading the
-deduplication loop. An empty batch still works without a configured `limit`.
 
 ## Install and run
 
