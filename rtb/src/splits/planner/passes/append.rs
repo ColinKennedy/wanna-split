@@ -28,13 +28,21 @@ fn prepares<'a>(body: &'a [Stmt], needed: &mut HashSet<&'a str>) -> Option<()> {
     for stmt in body.iter().rev() {
         match stmt {
             Stmt::If(branch) => {
+                // Trace the same later reads independently through each arm.
+                let after = needed.clone();
                 prepares(&branch.body, needed)?;
                 needed.extend(inputs(&branch.test));
                 for other in &branch.elif_else_clauses {
-                    prepares(&other.body, needed)?;
+                    let mut path = after.clone();
+                    prepares(&other.body, &mut path)?;
+                    needed.extend(path);
                     if let Some(test) = &other.test {
                         needed.extend(inputs(test));
                     }
+                }
+                // Without an else, a path skips every assignment.
+                if branch.elif_else_clauses.iter().all(|c| c.test.is_some()) {
+                    needed.extend(after);
                 }
             }
             Stmt::Assign(a) => {
@@ -46,13 +54,13 @@ fn prepares<'a>(body: &'a [Stmt], needed: &mut HashSet<&'a str>) -> Option<()> {
                     _ => std::slice::from_ref(target),
                 };
                 for target in targets {
-                    if !needed.contains(target.as_name_expr()?.id.as_str()) {
+                    if !needed.remove(target.as_name_expr()?.id.as_str()) {
                         return None;
                     }
                 }
                 needed.extend(inputs(&a.value));
             }
-            Stmt::Continue(_) if body.len() == 1 => {}
+            Stmt::Continue(_) if body.len() == 1 => needed.clear(),
             _ => return None,
         }
     }
@@ -66,7 +74,7 @@ fn contribution<'a>(body: &'a [Stmt], needed: &mut HashSet<&'a str>) -> Option<&
     let list = match last {
         Stmt::For(step) if !step.is_async && step.orelse.is_empty() => {
             let list = contribution(&step.body, needed)?;
-            if !needed.contains(step.target.as_name_expr()?.id.as_str()) {
+            if !needed.remove(step.target.as_name_expr()?.id.as_str()) {
                 return None;
             }
             needed.extend(inputs(&step.iter));
@@ -170,6 +178,7 @@ fn layout<'a>(body: &'a [Stmt], record: &str, item: &str) -> Option<(&'a ExprCal
     };
     if record != name
         || !build.arguments.is_empty()
+        || !super::preserves(writes, &[record, item])
         || any_over_body(body, |e| e.is_named_expr() || changes_container(e))
     {
         return None;
@@ -246,12 +255,7 @@ pub(super) fn aligned<'a>(
         || slot.value.as_name_expr()?.id != row
         || slot.slice.as_name_expr()?.id != index
         || !build.iter().any(Stmt::is_if_stmt)
-        || [row, position].contains(&index)
-        || [row, position].contains(&item)
-        || any_over_body(
-            build,
-            |e| matches!(e, Expr::Name(n) if !n.ctx.is_load() && [row, index, item].contains(&n.id.as_str())),
-        )
+        || !super::preserves(build, &[row, position, index, item])
         || !any_over_body(build, |e| {
             matches!(e, Expr::Subscript(s) if s.ctx.is_load()
             && matches!(s.value.as_ref(), Expr::Name(n) if n.id == row)

@@ -74,6 +74,24 @@ fn both_layouts_and_the_exact_index_must_agree() {
     }
 }
 
+#[test]
+fn the_record_must_still_depend_on_the_aligned_row() {
+    for source in [
+        TABLE.replace("entry.data =", "lookup = cached\n            entry.data ="),
+        TABLE.replace(
+            "lookup = row[j]",
+            "lookup = row[j]\n                lookup = cached",
+        ),
+        TABLE.replace("column.key = key", "key = cached\n        column.key = key"),
+        TABLE.replace(
+            "entry.key = key",
+            "i = offset(i)\n            entry.key = key",
+        ),
+    ] {
+        no_passes(&source);
+    }
+}
+
 const PACKET: &str = "def encode(properties, streams):
     fields = []
     for key, values in properties:
@@ -132,6 +150,31 @@ fn a_second_sink_an_independent_action_or_a_live_loop_result_rules_out_the_pair(
         PACKET.replace("part = format_value(part)", "streams = format_value(part)"),
         PACKET.replace("serialize(fields)", "serialize(fields, label)"),
         PACKET.replace("if single(values):", "if (flag := single(values)):"),
+    ] {
+        no_passes(&source);
+    }
+}
+
+#[test]
+fn a_later_store_cannot_hide_an_independent_read() {
+    for source in [
+        PACKET.replace(
+            "data = handle.read()",
+            "data = next(streams)\n        data = handle.read()",
+        ),
+        PACKET.replace(
+            "encoding = None",
+            "encoding = next(streams)\n        encoding = None",
+        ),
+        PACKET.replace(
+            "for part in values:",
+            "part = next(values)\n        for part in values:",
+        ),
+        PACKET.replace(
+            "handle = part",
+            "handle = part\n            encoding = None",
+        ),
+        PACKET.replace("handle = part", "continue"),
     ] {
         no_passes(&source);
     }
@@ -199,4 +242,33 @@ fn the_filter_update_restore_and_deferred_application_must_remain_connected() {
     ] {
         no_passes(&source);
     }
+}
+
+#[test]
+fn preserve_the_index_and_the_live_inputs_to_each_replacement() {
+    let preserve_extra = |name: &str| {
+        INDEX.replace(
+            "item.clear()\n        item.update(result)",
+            &format!(
+                "{name} = item.pop('extra')
+        item.clear()
+        item.update(result)
+        item['extra'] = {name}"
+            ),
+        )
+    };
+    for source in [
+        INDEX.replace("saved", "kept"),
+        INDEX.replace("saved", "lookup"),
+        INDEX.replace("action", "lookup"),
+        INDEX.replace("action", "kept"),
+        INDEX.replace("row", "kept"),
+        preserve_extra("result"),
+    ] {
+        no_passes(&source);
+    }
+
+    let [first, second] = pair(&preserve_extra("extra"));
+    assert_eq!(first.outputs, ["lookup"]);
+    assert!(second.hidden.iter().any(|name| name == "extra"));
 }

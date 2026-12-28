@@ -89,6 +89,10 @@ fn collect(setup: &[Stmt], step: &StmtFor, result: &str) -> Option<()> {
     let reads = |name: &str| inputs(&save.value).any(|n| n == name);
     if source.is_async
         || source.ifs.is_empty()
+        || !super::preserves(
+            &step.body,
+            &[result, keys, key.id.as_str(), record.id.as_str()],
+        )
         || !same(&source.iter, &step.iter)
         || !same(&source.target, &step.target)
         || filtered.elt.as_name_expr()?.id != key.id
@@ -150,6 +154,8 @@ fn apply(step: &StmtFor, result: &str) -> Option<()> {
     let (updated, value) = assignment(compute)?;
     let reads = |name: &str| inputs(value).any(|n| n == name);
     (field(fields)?.0 == record
+        && super::preserves(&step.body, &[result, record])
+        && super::preserves(changes, &[updated])
         && key.is_string_literal_expr()
         && test.left.as_name_expr()?.id == marker
         && test.ops.as_ref() == [CmpOp::Is]
@@ -185,12 +191,6 @@ pub(super) fn linked<'a>(
         || key == other_key
         || !empty.items.is_empty()
         || test.as_name_expr()?.id != result
-        || [first, second].iter().any(|step| {
-            any_over_body(&step.body, |expr| {
-                matches!(expr, Expr::Name(n) if !n.ctx.is_load() &&
-              any_over_expr(&step.target, |target| matches!(target, Expr::Name(t) if t.id == n.id)))
-            })
-        })
     {
         return None;
     }

@@ -7,8 +7,20 @@ use super::{
     scope::ScopeBarriers, whole_lines, Operation, Returns, Statement, Subject, Syntax, Uses,
 };
 use crate::functions::skip_docstring;
-use ruff_python_ast::Stmt;
+use ruff_python_ast::{helpers::any_over_body, Expr, Stmt};
 use ruff_text_size::{Ranged, TextRange};
+use std::collections::HashSet;
+
+/// Each role needs a distinct binding. Field and slot writes preserve
+/// the binding of their owner.
+fn preserves(body: &[Stmt], names: &[&str]) -> bool {
+    let bindings: HashSet<_> = names.iter().copied().collect();
+    bindings.len() == names.len()
+        && !any_over_body(
+            body,
+            |e| matches!(e, Expr::Name(n) if !n.ctx.is_load() && bindings.contains(n.id.as_str())),
+        )
+}
 
 enum Effect<'a> {
     Append(&'a str),
