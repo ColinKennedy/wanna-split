@@ -974,7 +974,10 @@ fn candidate(
         }
         for usage in &uses {
             if !usage.changed.is_empty()
-                || !usage.deleted.is_empty()
+                || usage
+                    .deleted
+                    .iter()
+                    .any(|id| !dispatch::private_exception(flow, id, &hidden))
                 || usage
                     .written
                     .iter()

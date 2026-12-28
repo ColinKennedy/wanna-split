@@ -1,12 +1,28 @@
 //! Updating a component also counts as changing its owner in dataflow.
 //! Only allow the one call delivering the item to cross that boundary.
-use super::{assignment, inputs, mutation, siblings, Returns, Split};
+use super::{assignment, inputs, mutation, siblings, Dataflow, Event, Returns, Split};
 use crate::dataflow::has_assignment;
 use ruff_python_ast::{comparable::ComparableExpr, helpers::any_over_body, Expr, ExprCall, Stmt};
 use ruff_text_size::Ranged;
 
 fn reads(value: &Expr, name: &str) -> bool {
     !has_assignment(value) && inputs(value).any(|n| n == name)
+}
+
+/// A handler binds its target just before its body and expires it on
+/// exit. Only permit that single binding, its reads and automatic cleanup.
+pub(super) fn private_exception(flow: &Dataflow, id: usize, hidden: &[String]) -> bool {
+    let mut events = flow.steps.iter().filter_map(|step| match &step.event {
+        Event::Write(n) | Event::Read(n) | Event::Delete(n) | Event::Expire(n) if *n == id => {
+            Some(&step.event)
+        }
+        _ => None,
+    });
+    hidden.contains(&flow.names[id])
+        && matches!(events.next(), Some(Event::Write(_)))
+        && matches!(events.next(), Some(Event::Read(_)))
+        && matches!(events.next_back(), Some(Event::Expire(_)))
+        && events.all(|e| matches!(e, Event::Read(_)))
 }
 
 /// A key that reads one attribute of its own argument has no captures.

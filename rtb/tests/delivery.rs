@@ -185,3 +185,74 @@ fn an_effect_in_the_else_clause_does_not_make_the_loop_body_useful() {
 ";
     assert!(analyze(source, 3).unwrap().is_empty());
 }
+
+const DELIVERY: &str = "def publish(records, destination):
+    if not records:
+        return 0
+    for item in records:
+        payload = encode(item)
+        try:
+            send(destination, payload)
+        except OSError as error:
+            warn(item, error)
+    return len(records)
+";
+
+#[test]
+fn keep_a_private_exception_with_the_delivery_loop() {
+    let findings = analyze(DELIVERY, 1).unwrap();
+    let op = &findings[0].plans[0][0];
+    assert_eq!((op.start, op.end), (4, 9));
+    assert_eq!(op.inputs, ["destination", "records"]);
+    assert_eq!(op.hidden, ["error", "item", "payload"]);
+    assert!(op.outputs.is_empty());
+
+    let nested = "def publish(records, destination):
+    if not records:
+        return 0
+    batches = records.batches
+    for batch in batches:
+        for item in batch:
+            try:
+                send(destination, item)
+            except OSError as problem:
+                warn(item, problem.errno, problem)
+    return len(records)
+";
+    let findings = analyze(nested, 1).unwrap();
+    let op = &findings[0].plans[0][0];
+    assert_eq!((op.start, op.end), (4, 10));
+    assert!(op.hidden.iter().any(|name| name == "problem"));
+}
+
+#[test]
+fn a_dispatch_loop_cannot_hide_a_deletion_or_clear_another_binding() {
+    for source in [
+        DELIVERY.replace(
+            "warn(item, error)",
+            "warn(item, error)\n            del error",
+        ),
+        DELIVERY.replace(
+            "warn(item, error)",
+            "warn(item, error)\n        del payload",
+        ),
+        DELIVERY.replace(
+            "warn(item, error)",
+            "warn(item, error)\n        report(error)",
+        ),
+        DELIVERY.replace(
+            "payload = encode(item)",
+            "error = None\n        payload = encode(item)",
+        ),
+        DELIVERY.replace("records, destination", "records, destination, error"),
+        DELIVERY
+            .replace("records, destination", "records, destination, error")
+            .replace("return len(records)", "return error"),
+        DELIVERY.replace(
+            "return len(records)",
+            "def status():\n        return error\n    return status",
+        ),
+    ] {
+        assert!(analyze(&source, 3).unwrap().is_empty(), "{source}");
+    }
+}
