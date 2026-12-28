@@ -9,9 +9,10 @@ use ruff_python_ast::{
 use ruff_text_size::{Ranged, TextRange, TextSize};
 use std::collections::{HashMap, HashSet};
 
-const BUILTINS: [&str; 9] = [
+const BUILTINS: [&str; 10] = [
     "min",
     "max",
+    "sum",
     "len",
     "enumerate",
     "next",
@@ -192,6 +193,7 @@ pub(super) enum Ownership {
     Ordinary,
     Record,
     Closure,
+    Adapter,
 }
 
 /// A context manager can suppress an exception before a binding is
@@ -275,6 +277,11 @@ impl<'a> ScopeBarriers<'a> {
         if self.context.as_ref().is_some_and(|c| !c.permits(split)) {
             return true;
         }
+        if ownership == Ownership::Adapter {
+            // The callback analysis verifies each binding captured by the
+            // returned function. Other local definitions may call the result.
+            return self.enclosed;
+        }
         if ownership == Ownership::Closure {
             // All protected names belong to this one definition. A second
             // definition or an enclosing function may share those bindings.
@@ -303,6 +310,30 @@ impl<'a> ScopeBarriers<'a> {
         };
         if clause.is_async || !simple_target(&clause.target) {
             return false;
+        }
+        // A one-argument sum consumes the mapped values immediately. The
+        // mapping function can be a module binding. It must not be another
+        // local whose lifetime or binding the outlined loop would change.
+        if self.builtin(&call.func, "sum") && rest.is_empty() {
+            let Expr::Call(map) = generator.elt.as_ref() else {
+                return false;
+            };
+            let [argument] = map.arguments.args.as_ref() else {
+                return false;
+            };
+            let Expr::Name(item) = &clause.target else {
+                return false;
+            };
+            let base = match argument {
+                Expr::Attribute(field) => field.value.as_ref(),
+                other => other,
+            };
+            return self.local_iterable(&clause.iter)
+                && clause.ifs.is_empty()
+                && map.arguments.keywords.is_empty()
+                && matches!(base, Expr::Name(n) if n.id == item.id)
+                && matches!(map.func.as_ref(), Expr::Name(n)
+                    if n.id != item.id && !self.locals.contains(n.id.as_str()));
         }
         // next consumes the temporary generator directly. A literal fallback
         // cannot change any bindings between creating it and reading the match.

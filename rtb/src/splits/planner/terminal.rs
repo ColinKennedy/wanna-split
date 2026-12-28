@@ -74,6 +74,50 @@ fn derives(value: &Expr, from: &str) -> bool {
     !value.is_name_expr() && !has_assignment(value) && inputs(value).any(|n| n == from)
 }
 
+/// Keep the decision, one shared setup and the per-item transformation
+/// together. Without that setup a final comprehension is already compact.
+pub(super) fn optional_map(body: &[Stmt], syntax: &Syntax, split: &Split) -> Option<String> {
+    let [earlier @ .., Stmt::If(branch), Stmt::Return(ret)] = body else {
+        return None;
+    };
+    if branch.start() != split.range.start()
+        || ret.end() != split.range.end()
+        || !branch.elif_else_clauses.is_empty()
+        || !split.updated.is_empty()
+        || split.inputs.len() != 2
+        || !earlier.iter().any(Stmt::is_for_stmt)
+    {
+        return None;
+    }
+    let [setup, transform] = branch.body.as_slice() else {
+        return None;
+    };
+    let (temp, Expr::Call(call)) = assignment(setup)? else {
+        return None;
+    };
+    let (collection, Expr::ListComp(map)) = assignment(transform)? else {
+        return None;
+    };
+    let [clause] = map.generators.as_slice() else {
+        return None;
+    };
+    let item = clause.target.as_name_expr()?.id.as_str();
+    let config = split.inputs.iter().find(|n| n.as_str() != collection)?;
+    (ret.value.as_ref()?.as_name_expr()?.id == collection
+        && split.inputs.iter().any(|n| n == collection)
+        && clause.iter.as_name_expr()?.id == collection
+        && clause.ifs.is_empty()
+        && !clause.is_async
+        && syntax.confined(temp, split.range)
+        && item != temp
+        && inputs(&branch.test).any(|n| n == config)
+        && inputs(&call.func).any(|n| n == config)
+        && derives(&map.elt, item)
+        && derives(&map.elt, temp)
+        && !has_assignment(&branch.test))
+    .then(|| collection.to_owned())
+}
+
 pub(super) fn builder(body: &[Stmt], syntax: &Syntax, split: &Split) -> Option<String> {
     if split.moved.len() < 2 || !split.outputs.is_empty() || !split.updated.is_empty() {
         return None;

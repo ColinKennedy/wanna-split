@@ -5,6 +5,127 @@ use ruff_python_ast::{Expr, Stmt, StmtFunctionDef};
 use ruff_text_size::Ranged;
 use std::collections::HashSet;
 
+/// Moving a closure into a factory turns late reads of the caller's locals
+/// into reads of arguments. Only permit a single, stable binding per capture.
+fn stable(flow: &Dataflow, name: &str) -> bool {
+    let Some(id) = flow.names.iter().position(|n| n == name) else {
+        return false;
+    };
+    if flow.shared.contains(id) || flow.entangled.contains(id) {
+        return false;
+    }
+    let mut writes = usize::from(flow.parameters.contains(id));
+    for step in &flow.steps {
+        match step.event {
+            Event::Write(i) if i == id => writes += 1,
+            Event::Delete(i) | Event::Expire(i) if i == id => return false,
+            _ => {}
+        }
+    }
+    writes == 1
+}
+
+/// Select the original callable or a wrapper that transforms exactly one
+/// argument and forwards it. No local other than the two inputs may escape.
+pub(super) fn adapter(body: &[Stmt], flow: &Dataflow, split: &Split) -> Option<OwnedClosure> {
+    let [output] = split.outputs.as_slice() else {
+        return None;
+    };
+    let [nested] = split.moved.as_slice() else {
+        return None;
+    };
+    if split.inputs.len() != 2 || !split.updated.is_empty() {
+        return None;
+    }
+    let start = body.partition_point(|s| s.start() < split.range.start());
+    let [original, Stmt::If(choice), ..] = &body[start..] else {
+        return None;
+    };
+    if original.start() != split.range.start()
+        || choice.end() != split.range.end()
+        || !choice.elif_else_clauses.is_empty()
+        || crate::dataflow::has_assignment(&choice.test)
+    {
+        return None;
+    }
+    let [Stmt::FunctionDef(def), replace] = choice.body.as_slice() else {
+        return None;
+    };
+    let (target, Expr::Name(default)) = assignment(original)? else {
+        return None;
+    };
+    let (result, Expr::Name(wrapper)) = assignment(replace)? else {
+        return None;
+    };
+    let [param] = def.parameters.args.as_slice() else {
+        return None;
+    };
+    let item = param.name().as_str();
+    let policy = split
+        .inputs
+        .iter()
+        .find(|n| n.as_str() != default.id.as_str())?;
+    let [stmt] = def.body.as_slice() else {
+        return None;
+    };
+    let invoke = match stmt {
+        Stmt::Expr(s) => s.value.as_call_expr()?,
+        Stmt::Return(s) => s.value.as_ref()?.as_call_expr()?,
+        _ => return None,
+    };
+    let [Expr::Call(map)] = invoke.arguments.args.as_ref() else {
+        return None;
+    };
+    let [Expr::Name(value), Expr::Name(option)] = map.arguments.args.as_ref() else {
+        return None;
+    };
+    let local = |name: &str| {
+        flow.names.iter().position(|n| n == name).is_some_and(|i| {
+            flow.parameters.contains(i)
+                || flow.shared.contains(i)
+                || flow
+                    .steps
+                    .iter()
+                    .any(|s| matches!(s.event, Event::Write(id) if id == i))
+        })
+    };
+    let annotation = |expr: &Expr| {
+        expr.is_none_literal_expr() || matches!(expr, Expr::Name(name) if !local(name.id.as_str()))
+    };
+    if target != output
+        || result != output
+        || def.name.as_str() != nested
+        || wrapper.id.as_str() != nested
+        || def.is_async
+        || def.type_params.is_some()
+        || !def.decorator_list.is_empty()
+        || def.parameters.len() != 1
+        || param.default().is_some()
+        || param.annotation().is_some_and(|a| !annotation(a))
+        || def.returns.as_deref().is_some_and(|a| !annotation(a))
+        || !invoke.arguments.keywords.is_empty()
+        || !map.arguments.keywords.is_empty()
+        || invoke.func.as_name_expr()?.id != default.id
+        || value.id.as_str() != item
+        || option.id.as_str() != policy
+        || local(map.func.as_name_expr()?.id.as_str())
+        || !split.inputs.iter().any(|n| n == default.id.as_str())
+        || !super::inputs(&choice.test).any(|n| n == policy)
+        || !split.inputs.iter().all(|n| n != item && stable(flow, n))
+        || !stable(flow, nested)
+        || flow.steps.iter().any(|step| {
+            matches!(&step.event,Event::Capture(ids)
+            if ids.iter().any(|i| flow.names[i]==*nested))
+        })
+    {
+        return None;
+    }
+    Some(OwnedClosure {
+        name: nested.clone(),
+        captures: split.inputs.clone(),
+    })
+}
+
 fn field<'a>(expr: &'a Expr, owner: &str) -> Option<&'a str> {
     let attr = expr.as_attribute_expr()?;
     (attr.value.as_name_expr()?.id == owner).then_some(attr.attr.as_str())

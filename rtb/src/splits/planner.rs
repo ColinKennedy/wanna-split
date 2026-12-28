@@ -5,8 +5,10 @@ mod collection;
 mod configuration;
 mod conversion;
 mod dispatch;
+mod emission;
 mod fields;
 mod payload;
+mod projection;
 mod repeated;
 mod resolution;
 mod reuse;
@@ -39,6 +41,8 @@ struct Syntax<'a> {
     shadows_measurement: bool,
     repeated: repeated::Calls<'a>,
     lists: sections::Lists<'a>,
+    stores: projection::Stores<'a>,
+    branches: emission::Branches<'a>,
     // Include references in enclosing conditions, even outside candidate blocks.
     mentions: HashMap<&'a str, Vec<TextRange>>,
     // Only plain assignments to one local can replace an incoming binding.
@@ -311,6 +315,12 @@ impl<'a> Visitor<'a> for Syntax<'a> {
     }
 
     fn visit_stmt(&mut self, stmt: &'a Stmt) {
+        if let Stmt::If(choice) = stmt {
+            self.branches.record(&choice.body);
+            for alternate in &choice.elif_else_clauses {
+                self.branches.record(&alternate.body);
+            }
+        }
         if !self.shadows_measurement {
             self.repeated.record(stmt);
         }
@@ -345,6 +355,7 @@ impl<'a> Visitor<'a> for Syntax<'a> {
             }
             Stmt::Raise(_) => self.diagnostics.push(stmt.range()),
             Stmt::For(node) => {
+                self.stores.record(node);
                 if let (Some(first), Some(last)) = (node.body.first(), node.body.last()) {
                     self.loop_bodies
                         .insert(stmt.range(), first.range().cover(last.range()));
@@ -438,6 +449,12 @@ pub struct OwnedClosure {
     pub captures: Vec<String>,
 }
 
+#[derive(Clone, Debug, Serialize)]
+pub struct IndexedAssignment {
+    pub target: String,
+    pub value: String,
+}
+
 #[derive(Clone, Debug, Default, Serialize)]
 pub struct Operation {
     pub start: usize,
@@ -447,6 +464,9 @@ pub struct Operation {
     /// Pass these objects directly. Their mutations are visible to the caller.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub mutates: Vec<String>,
+    /// The final RHS belongs to the helper. The indexed store stays in the loop.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub assignment: Option<IndexedAssignment>,
     /// The helper preserves the branch's final return expression.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub returns: Option<String>,
@@ -456,6 +476,9 @@ pub struct Operation {
     /// This local definition and all calls to it belong to the helper.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub owned_closure: Option<OwnedClosure>,
+    /// Choose between an existing callable and an adapter with stable captures.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub callback: Option<OwnedClosure>,
     /// Ranges with the same first line refer to a single shared helper.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub reuse: Option<usize>,
@@ -624,6 +647,7 @@ fn candidate(
         Returns::Always => (
             Some(
                 terminal::builder(body, syntax, &split)
+                    .or_else(|| terminal::optional_map(body, syntax, &split))
                     .or_else(|| collection::builder(body, syntax, &split, barriers))?,
             ),
             None,
@@ -641,7 +665,7 @@ fn candidate(
     let last = statements.last()?;
     let uses: Vec<_> = statements.iter().map(|st| Uses::new(flow, st)).collect();
     let last_uses = uses.last()?;
-    let hidden: Vec<_> = split
+    let mut hidden: Vec<_> = split
         .moved
         .iter()
         .filter(|name| {
@@ -652,7 +676,10 @@ fn candidate(
         .collect();
     let builds = size == 2 && payload::builds(body, &split, &hidden);
     let owned_closure = closure::owned(body, syntax, flow, &split);
-    let ownership = if owned_closure.is_some() {
+    let callback = closure::adapter(body, flow, &split);
+    let ownership = if callback.is_some() {
+        scope::Ownership::Adapter
+    } else if owned_closure.is_some() {
         scope::Ownership::Closure
     } else if builds {
         scope::Ownership::Record
@@ -672,7 +699,11 @@ fn candidate(
             || fields::cohesive(body, &split, &hidden)
             || dispatch::populates(body, &split, &hidden)
             || writeback::publishes(body, &split, &hidden));
+    let writer = (split.returns == Returns::Never && !checks && !scoped_effect)
+        .then(|| syntax.branches.writer(&split))
+        .flatten();
     let appends_to = if !scoped_effect
+        && writer.is_none()
         && !split.updated.is_empty()
         && !syntax.rebinds_result(flow, &statements, &split)
     {
@@ -709,10 +740,15 @@ fn candidate(
         && last_uses.written.is_empty()
         && split.outputs.len() == 1
         && !uses[0].written.and(&last_uses.touched).is_empty());
-    let ordinary = !scoped_effect && !effect && !section && split.returns == Returns::Never;
+    let ordinary = !scoped_effect
+        && writer.is_none()
+        && !effect
+        && !section
+        && split.returns == Returns::Never;
+    let projection = syntax.stores.finish(syntax, barriers, flow, source, &split);
     if (ordinary
         && (size < 2
-            || (split.inputs.len() > 3 && !traversal)
+            || (split.inputs.len() > 3 && !traversal && projection.is_none())
             || (!checks && split.outputs.is_empty())))
         || (checks && size < 3)
     {
@@ -757,7 +793,7 @@ fn candidate(
         if !traversal::cohesive(body, &split, &hidden, flow, last_uses) {
             return None;
         }
-    } else if ordinary && !checks && !validated && resolved_from.is_none() {
+    } else if ordinary && !checks && !validated && resolved_from.is_none() && callback.is_none() {
         // A few named calls that feed another call already read as a workflow.
         if !builds && statements.iter().all(|st| syntax.calls.contains(&st.range)) {
             return None;
@@ -796,10 +832,21 @@ fn candidate(
         }
     }
 
+    let mut outputs = split.outputs;
+    let (range, assignment) = match projection {
+        Some((extended, assignment)) => {
+            hidden.append(&mut outputs);
+            hidden.sort();
+            (extended, Some(assignment))
+        }
+        None => (range, None),
+    };
     let (start, end) = whole_lines(source, range, newlines)?;
     let paragraph = usize::from(starts_paragraph(source, range.start()))
         + usize::from(ends_paragraph(source, range.end()));
-    let value = if validated || setup {
+    let value = if writer.is_some() {
+        9
+    } else if validated || setup {
         5
     } else if checks {
         6
@@ -815,9 +862,13 @@ fn candidate(
             ) * 5
     } + 2 * forwarded.len().min(2);
     let price = split.inputs.len()
-        + 4 * split.outputs.len().saturating_sub(1)
+        + 4 * outputs.len().saturating_sub(1)
         + usize::from(
-            !last_uses.changed.is_empty() && !effect && !scoped_effect && !last.is_compound,
+            !last_uses.changed.is_empty()
+                && !effect
+                && !scoped_effect
+                && writer.is_none()
+                && !last.is_compound,
         ) * 6;
     if value <= price {
         return None;
@@ -826,10 +877,13 @@ fn candidate(
         start,
         end,
         inputs: split.inputs,
-        outputs: split.outputs,
+        outputs,
+        assignment,
+        mutates: writer.into_iter().collect(),
         returns,
         converts,
         owned_closure,
+        callback,
         resolved_from,
         hidden,
         forwarded,
@@ -1000,7 +1054,12 @@ pub fn analyze(
 
 fn describe(text: &mut String, op: &Operation, style: Style, depth: usize) {
     let indent = "  ".repeat(depth);
-    let result = if op.reuse.is_some() {
+    let result = if let Some(write) = &op.assignment {
+        format!(
+            "{} = helper(...) in the caller (return {} from the helper)",
+            write.target, write.value
+        )
+    } else if op.reuse.is_some() {
         format!("return shared_helper({})", op.inputs.join(", "))
     } else if let Some(input) = &op.converts {
         format!(
@@ -1052,6 +1111,9 @@ fn describe(text: &mut String, op: &Operation, style: Style, depth: usize) {
             op.mutates.join(", ")
         )
         .unwrap();
+    }
+    if let Some(callback) = &op.callback {
+        writeln!(text, "{indent}  Return the original callable or the nested {} with its captures ({}). Keep the calls in the caller.", callback.name, callback.captures.join(", ")).unwrap();
     }
     if style != Style::Ranges {
         if let Some(input) = &op.resolved_from {
