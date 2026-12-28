@@ -177,6 +177,33 @@ const ROW: &str = "def summarize(row, names):
 ";
 
 #[test]
+fn an_eager_collection_can_read_a_fallback_iterable_in_place() {
+    for constructor in ["set", "list"] {
+        let source = PREPARE.replace(
+            "    return render(label)",
+            &format!(
+                "    seen = {constructor}(entry.name for entry in item.entries or [])\n    return render(label, seen)"
+            ),
+        );
+        let found = analyze(&source, 1).unwrap();
+        let op = &found[0].plans[0][0];
+        assert_eq!((op.start, op.end), (2, 4));
+        assert_eq!(op.inputs, ["item"]);
+        assert_eq!(op.outputs, ["label"]);
+        assert_eq!(op.hidden, ["normalized", "raw"]);
+        for blocked in [
+            format!("from helpers import store as {constructor}\n{source}"),
+            source.replace("prepare(item)", &format!("prepare(item, {constructor})")),
+            source.replace("entry.name", "(raw := entry.name)"),
+            source.replace("entry.name", "entry.name + raw"),
+            source.replace("item.entries or []", "(item for _ in records)"),
+        ] {
+            assert!(analyze(&blocked, 3).unwrap().is_empty(), "{blocked}");
+        }
+    }
+}
+
+#[test]
 fn immediately_consumed_iteration_variables_do_not_cross_the_interface() {
     let findings = analyze(ROW, 1).unwrap();
     let op = &findings[0].plans[0][0];

@@ -420,6 +420,17 @@ impl<'a> ScopeBarriers<'a> {
         if clause.is_async || !simple_target(&clause.target) {
             return false;
         }
+        // The builtin constructs its collection before the next statement.
+        // The iterable is evaluated in the caller's scope, even when it
+        // contains a fallback such as `record.items or []`. Check any
+        // nested scopes there separately from the per-item expression.
+        if rest.is_empty()
+            && (self.builtin(&call.func, "set") || self.builtin(&call.func, "list"))
+            && simple_reads(generator, clause, None)
+        {
+            self.visit_expr(&clause.iter);
+            return true;
+        }
         // A one-argument sum consumes the mapped values immediately. The
         // mapping function can be a module binding. It must not be another
         // local whose lifetime or binding the outlined loop would change.
