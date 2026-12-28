@@ -15,6 +15,9 @@ The [self-evaluation design](../designs/self_evaluation.md) describes the
 runnable tests, current results and the distinction between recovering a
 boundary and improving the rewrite.
 
+The [source preview plan](source_preview.md) shows how to put the full
+proposed block beside its file, line range and recommendation.
+
 ## Gallery review priorities
 
 Use the [review gallery](../../experiments/results/colin-kennedy/index.html)
