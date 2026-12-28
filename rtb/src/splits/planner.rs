@@ -752,6 +752,26 @@ fn candidate(
         None
     };
     let builds = size == 2 && payload::builds(body, &split, &hidden);
+    if let Some(mutates) = mutation::stream::consumers(body, &split, &hidden) {
+        if barriers.excludes_except(&split, scope::Ownership::Stream) {
+            return None;
+        }
+        let (start, end) = whole_lines(source, range, newlines)?;
+        return Some(Candidate {
+            range,
+            substantive: Some(range),
+            size,
+            value: 4 * hidden.len() - split.inputs.len(),
+            op: Operation {
+                start,
+                end,
+                inputs: split.inputs,
+                mutates,
+                hidden,
+                ..Operation::default()
+            },
+        });
+    }
     let owned_closure = closure::owned(body, syntax, flow, &split);
     let mutation = mutation::target(body, &split, &hidden, flow, &uses)
         .or_else(|| syntax.mapping_sections.target(&split, &hidden, flow, &uses));

@@ -221,6 +221,7 @@ pub(super) enum Ownership {
     Closure,
     Adapter,
     Mutation,
+    Stream,
 }
 
 /// A context manager can suppress an exception before a binding is
@@ -255,7 +256,7 @@ impl<'a> Context<'a> {
     fn permits(&self, split: &Split, ownership: Ownership) -> bool {
         // A call inside the original suite can change an existing object.
         // No new binding has to survive a suppressed failure.
-        if ownership == Ownership::Mutation {
+        if matches!(ownership, Ownership::Mutation | Ownership::Stream) {
             return self.range.contains_range(split.range) && split.outputs.is_empty();
         }
         let [output] = split.outputs.as_slice() else {
@@ -282,6 +283,7 @@ pub(super) struct ScopeBarriers<'a> {
     definitions: Vec<TextRange>,
     enclosed: bool,
     context: Option<Context<'a>>,
+    additional_contexts: bool,
     custom_generator: Option<TextRange>,
     captures: Vec<TextRange>,
     protected: HashSet<&'a str>,
@@ -296,6 +298,7 @@ impl<'a> ScopeBarriers<'a> {
 
     pub(super) fn excludes_except(&self, split: &Split, ownership: Ownership) -> bool {
         if self.blocked
+            || (self.additional_contexts && ownership != Ownership::Stream)
             || self
                 .custom_generator
                 .is_some_and(|at| ownership != Ownership::Record || !split.range.contains_range(at))
@@ -486,8 +489,9 @@ impl<'a> Visitor<'a> for ScopeBarriers<'a> {
     fn visit_stmt(&mut self, stmt: &'a Stmt) {
         if matches!(stmt, Stmt::With(_)) {
             // A context manager may suppress an exception and skip a write.
-            // Keep entry and exit together and reject multiple contexts.
-            self.blocked |= self
+            // A stream transfer checks the dominating bindings before
+            // opening its own context. Other plans require one context.
+            self.additional_contexts |= self
                 .context
                 .as_ref()
                 .is_none_or(|c| c.range != stmt.range());

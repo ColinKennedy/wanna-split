@@ -2,6 +2,7 @@
 //! Some calls return a value while mutating the receiver, and a call on
 //! a private alias can change a caller-owned field.
 mod history;
+pub(super) mod stream;
 
 use super::{assignment, inputs, Dataflow, Returns, Split, Uses};
 use ruff_python_ast::{

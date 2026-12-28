@@ -9,6 +9,50 @@ fn no_mutation(source: &str) {
     }
 }
 
+const TRANSFER: &str = "def copy(source):
+    with source.checkout() as path:
+        extra = None
+        with tolerate(ValueError):
+            extra = optional_log()
+        main = create_log()
+        limit = 64
+        with path.stream() as incoming:
+            while True:
+                part = incoming.next_part(limit)
+                if not part:
+                    break
+                if extra:
+                    extra.record(part)
+                main.record(part)
+        return main.finalize(), extra
+";
+
+#[test]
+fn one_read_feeds_the_same_two_consumers_without_escaping_the_outer_resource() {
+    let found = analyze(TRANSFER, 1).unwrap();
+    let op = &found[0].plans[0][0];
+    assert_eq!((op.start, op.end), (7, 15));
+    assert_eq!(op.inputs, ["extra", "main", "path"]);
+    assert_eq!(op.mutates, ["extra", "main"]);
+    assert_eq!(op.hidden, ["incoming", "limit", "part"]);
+    assert!(op.outputs.is_empty());
+}
+
+#[test]
+fn a_suppressed_binding_or_unrelated_second_effect_must_stay_visible() {
+    for source in [
+        TRANSFER.replace("        extra = None\n", ""),
+        TRANSFER.replace("extra = None", "if enabled:\n            extra = None"),
+        TRANSFER.replace("main.record(part)", "main.finalize(part)"),
+        TRANSFER.replace("extra.record(part)", "extra.record(other)"),
+        TRANSFER.replace("if extra:", "if enabled:"),
+        TRANSFER.replace("next_part(limit)", "next_part(source.rate)"),
+        TRANSFER.replace("return main.finalize()", "return part, main.finalize()"),
+    ] {
+        no_mutation(&source);
+    }
+}
+
 const OPTIONS: &str = "def connect(address, **settings):
     if settings:
         types = {'port': int, 'token': bytes}
