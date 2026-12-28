@@ -1,6 +1,6 @@
 [package]
 name = "wanna-split"
-version = "0.1.3"
+version = "0.1.4"
 edition = "2021"
 description = "Find groups of Python statements worth extracting into private helpers."
 repository = "https://github.com/ColinKennedy/wanna-split"
