@@ -7,7 +7,7 @@ use std::collections::HashSet;
 
 /// Moving a closure into a factory turns late reads of the caller's locals
 /// into reads of arguments. Only permit a single, stable binding per capture.
-fn stable(flow: &Dataflow, name: &str) -> bool {
+pub(super) fn stable(flow: &Dataflow, name: &str) -> bool {
     let Some(id) = flow.names.iter().position(|n| n == name) else {
         return false;
     };

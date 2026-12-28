@@ -1,7 +1,11 @@
-//! Settings for a private receiver or an external selection policy.
-use super::{assignment, related, Split};
-use ruff_python_ast::{BoolOp, Expr, Stmt};
+//! A selection policy or a set of declarations owned by a single receiver.
+use super::{
+    assignment, closure::stable, mutation::method, related, scope::ScopeBarriers, sibling_split,
+    whole_lines, Operation, Split, Subject, Syntax,
+};
+use ruff_python_ast::{Arguments, BoolOp, Expr, Stmt};
 use ruff_text_size::Ranged;
+use std::collections::HashSet;
 
 fn root(mut value: &Expr) -> Option<&str> {
     while let Expr::Attribute(attr) = value {
@@ -156,4 +160,116 @@ pub(super) fn setup(body: &[Stmt], split: &Split) -> bool {
         && list.elt.is_attribute_expr()
         && root(&list.elt) == Some(item)
         && filters(&clause.ifs, item)
+}
+
+fn call(stmt: &Stmt) -> Option<(&str, &str, &Arguments)> {
+    method(&stmt.as_expr_stmt()?.value)
+}
+
+/// Each entry has a distinct key and metadata. A uniform table is already
+/// easy to scan, so look for differences in the options within a section.
+fn varied_options(rows: &[Stmt]) -> Option<bool> {
+    let mut keys = HashSet::new();
+    let mut layouts = HashSet::new();
+    for row in rows {
+        let (_, _, args) = call(row)?;
+        if !args.args.iter().all(Expr::is_string_literal_expr)
+            || !keys.insert(args.args.first()?.as_string_literal_expr()?.value.to_str())
+            || args.keywords.is_empty()
+        {
+            return None;
+        }
+        let mut options = Vec::new();
+        for kw in &args.keywords {
+            if !kw.value.is_literal_expr() && !kw.value.is_name_expr() {
+                return None;
+            }
+            options.push(kw.arg.as_ref()?.as_str());
+        }
+        options.sort_unstable();
+        layouts.insert(options);
+    }
+    Some(layouts.len() > 1)
+}
+
+/// Sibling objects constructed by the same factory have separate sets of
+/// declarations. A different method registers a distinct action at the end
+/// of each set. Later calls shared by the siblings stay in the caller.
+pub(super) fn parallel(
+    body: &[Stmt],
+    syntax: &Syntax,
+    subject: &Subject,
+    barriers: &ScopeBarriers,
+    newlines: &[usize],
+) -> Option<Vec<Operation>> {
+    if body.len() > 120 || !syntax.recursive.is_empty() {
+        return None;
+    }
+    let body = crate::functions::skip_docstring(body);
+    let statements = &subject.flow.blocks.first()?.statements;
+    let (setup, mut rest) = body.split_at(body.iter().position(|s| call(s).is_some())?);
+    let mut template = None;
+    let mut keys = HashSet::new();
+    let mut actions = HashSet::new();
+    let mut varied = false;
+    let mut ops = Vec::<Operation>::new();
+    while let Some((owner, entry, _)) = rest.first().and_then(call) {
+        let count = rest
+            .iter()
+            .take_while(
+                |s| matches!(call(s), Some((name, method, _)) if name == owner && method == entry),
+            )
+            .count();
+        if count < 2 || ops.iter().any(|op| op.mutates == [owner]) {
+            break;
+        }
+        let Some((_, factory)) = setup
+            .iter()
+            .filter_map(assignment)
+            .find(|(name, _)| *name == owner)
+        else {
+            break;
+        };
+        let (receiver, finish, args) = call(rest.get(count)?)?;
+        let [kw] = args.keywords.as_ref() else {
+            return None;
+        };
+        let (parent, builder, init) = method(factory)?;
+        let shape = (parent, builder, entry, finish, kw.arg.as_ref()?.as_str());
+        let range = rest[0].range().cover(rest[count].range());
+        // Through the final registration, the only mentions of the local
+        // must be its binding and the receiver of each of these calls.
+        let mentions = syntax
+            .mentions
+            .get(owner)?
+            .iter()
+            .filter(|at| at.end() <= range.end());
+        if receiver != owner
+            || !args.args.is_empty()
+            || !actions.insert(kw.value.as_name_expr()?.id.as_str())
+            || !keys.insert(init.args.first()?.as_string_literal_expr()?.value.to_str())
+            || *template.get_or_insert(shape) != shape
+            || !stable(subject.flow, parent)
+            || !stable(subject.flow, owner)
+            || mentions.count() != count + 2
+        {
+            return None;
+        }
+        varied |= varied_options(&rest[..count])?;
+        let offset = body.len() - rest.len();
+        let split = sibling_split(subject, statements.get(offset..=offset + count)?, range)?;
+        if split.inputs != [owner] || !split.unset.is_empty() || barriers.excludes(&split) {
+            return None;
+        }
+        let (start, end) = whole_lines(subject.source, range, newlines)?;
+        ops.push(Operation {
+            start,
+            end,
+            inputs: split.inputs,
+            mutates: vec![owner.to_owned()],
+            ..Operation::default()
+        });
+        rest = &rest[count + 1..];
+    }
+    (varied && ops.len() >= 2).then_some(ops)
 }

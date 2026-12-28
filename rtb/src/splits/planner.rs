@@ -1286,9 +1286,10 @@ pub fn analyze(
             }
         }
         sections::keep_complete_sections(&mut pool);
-        // Keep independent operations between calls to the shared helper.
-        let updates =
-            reuse::record_updates(&function.node.body, &syntax, &subject, &barriers, &newlines);
+        // Rank independent operations around groups that belong together.
+        let suite = &function.node.body;
+        let updates = reuse::record_updates(suite, &syntax, &subject, &barriers, &newlines)
+            .or_else(|| configuration::parallel(suite, &syntax, &subject, &barriers, &newlines));
         if let Some(sites) = &updates {
             pool.retain(|c| {
                 sites

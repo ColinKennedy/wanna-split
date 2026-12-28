@@ -66,3 +66,86 @@ fn simple_filters_and_captured_or_unrelated_state_stay_visible() {
         no_setup(&source);
     }
 }
+
+const FORMS: &str = "def register(panels):
+    prices = panels.create('store')
+    weather = panels.create('forecast')
+    prices.field('region', label='Region')
+    prices.field('category', label='Type', required=True)
+    prices.field('size', label='Size', default=DEFAULT_SIZE)
+    prices.submit(handler=quote)
+    weather.field('city', label='City')
+    weather.field('country', label='Country')
+    weather.submit(handler=forecast)
+    prices.field('units', label='Display')
+    weather.field('units', label='Display')
+    return panels.show()
+";
+
+#[test]
+fn sibling_forms_close_at_their_own_actions_before_any_common_fields() {
+    for source in [
+        FORMS.to_owned(),
+        FORMS.replace(
+            "    prices.field('units'",
+            "    prices.field('user', label='Name')\n    prices.field('units'",
+        ),
+        FORMS.replace(
+            "    prices.field('units'",
+            "    stats.add('start')\n    stats.add('end')\n    prices.field('units'",
+        ),
+        FORMS
+            .replace("field(", "column(")
+            .replace("submit(handler=", "bind(callback="),
+    ] {
+        let findings = analyze(&source, 1).unwrap();
+        let [first, second] = findings[0].plans[0].as_slice() else {
+            panic!("{findings:?}");
+        };
+        for (op, owner, range) in [(first, "prices", (4, 7)), (second, "weather", (8, 10))] {
+            assert_eq!((op.start, op.end), range);
+            assert_eq!(op.inputs, [owner]);
+            assert_eq!(op.mutates, [owner]);
+            assert!(op.outputs.is_empty() && op.reuse.is_none());
+        }
+    }
+}
+
+#[test]
+fn simple_tables_or_incomplete_and_unrelated_declarations_stay_inline() {
+    let table = FORMS
+        .replace(", required=True", "")
+        .replace(", default=DEFAULT_SIZE", "");
+    for source in [
+        table,
+        FORMS.replace("    weather.field('city', label='City')\n", ""),
+        FORMS.replace("    weather.submit(handler=forecast)\n", ""),
+        FORMS.replace("submit(handler=forecast)", "flush(handler=forecast)"),
+        FORMS.replace("handler=forecast", "handler=quote"),
+        FORMS.replace("handler=forecast", "handler=weather"),
+        FORMS.replace("handler=forecast", "handler=get_handler()"),
+        FORMS.replace("panels.create('forecast')", "other.create('forecast')"),
+        FORMS.replace("panels.create('forecast')", "prices"),
+        FORMS.replace("panels.create('forecast')", "panels.create('store')"),
+        FORMS.replace("DEFAULT_SIZE", "panels"),
+        FORMS.replace("required=True", "**options"),
+        FORMS.replace("label='Country'", "label=translate('Country')"),
+        FORMS.replace("weather.field('city'", "audit()\n    weather.field('city'"),
+        FORMS.replace(
+            "prices.submit(handler=quote)",
+            "prices.submit(handler=quote); audit()",
+        ),
+        FORMS.replace("register(panels)", "register(panels, prices)"),
+        FORMS.replace("weather = panels", "inspect(prices)\n    weather = panels"),
+        FORMS.replace(
+            "weather = panels",
+            "panels = another()\n    weather = panels",
+        ),
+    ] {
+        for finding in analyze(&source, 3).unwrap() {
+            for op in finding.plans.iter().flatten() {
+                assert!(op.mutates.is_empty(), "{op:?}\n{source}");
+            }
+        }
+    }
+}

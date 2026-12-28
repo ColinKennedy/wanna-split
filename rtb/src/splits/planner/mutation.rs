@@ -138,7 +138,7 @@ fn attribute(value: &Expr) -> Option<(&str, &str)> {
     Some((field.value.as_name_expr()?.id.as_str(), field.attr.as_str()))
 }
 
-fn method(value: &Expr) -> Option<(&str, &str, &Arguments)> {
+pub(super) fn method(value: &Expr) -> Option<(&str, &str, &Arguments)> {
     let call = value.as_call_expr()?;
     let (object, name) = attribute(&call.func)?;
     Some((object, name, &call.arguments))
