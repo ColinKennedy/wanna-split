@@ -269,6 +269,27 @@ fn redirected_source_uses_a_fixed_width_regardless_of_columns() {
 }
 
 #[test]
+fn previews_keep_their_own_source_and_order_across_worker_batches() {
+    let dir = tempdir().unwrap();
+    let root = dir.path();
+    // More files than can be held in one preview batch, in reverse path order.
+    let files: Vec<_> = (0..19).rev().map(|i| format!("item{i:02}.py")).collect();
+    for file in &files {
+        let source = ALERTS.replace("seen = set()", &format!("seen = set()  # {file}"));
+        fs::write(root.join(file), source).unwrap();
+    }
+    let mut args = vec!["--style", "caller"];
+    args.extend(files.iter().map(String::as_str));
+    let text = preview(root, &args);
+    assert_eq!(text.matches("wanna-split: Consider").count(), 1);
+    let comments: Vec<_> = text
+        .lines()
+        .filter_map(|line| line.split_once("seen = set()  # ").map(|(_, file)| file))
+        .collect();
+    assert_eq!(comments, files);
+}
+
+#[test]
 fn informational_commands_skip_analysis_even_with_preview_enabled() {
     let dir = tempdir().unwrap();
     let root = dir.path();

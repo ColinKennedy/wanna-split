@@ -185,6 +185,56 @@ fn globs_dirs_and_explicit_files_coexist_without_duplicates_or_reordering() {
 }
 
 #[test]
+fn each_file_keeps_its_project_settings_and_its_argument_position() {
+    let dir = tempdir().unwrap();
+    let root = dir.path();
+    write(root, "last/alerts.py", ALERTS);
+    write(root, "first/alerts.py", ALERTS);
+    write(root, "empty.py", "pass");
+    write(
+        root,
+        "first/pyproject.toml",
+        "[tool.wanna-split]\nselect = ['WS208']",
+    );
+    write(
+        root,
+        "last/pyproject.toml",
+        "[tool.wanna-split]\nignore = ['WS208']",
+    );
+    let args = ["last/alerts.py", "empty.py", "first/alerts.py"];
+    let expected: String = args.iter().map(|name| run(root, &[name])).collect();
+    assert_eq!(run(root, &args), expected);
+    let report = json(root, &["--json", args[0], args[1], args[2]]);
+    assert_eq!(paths(&report), args.map(PathBuf::from));
+    assert_eq!(starts(&report, 0), [2, 9]);
+    assert_eq!(report[1]["findings"], serde_json::json!([]));
+    assert_eq!(starts(&report, 2), [23]);
+}
+
+#[test]
+fn an_error_keeps_earlier_text_and_reports_the_first_bad_argument() {
+    let dir = tempdir().unwrap();
+    let root = dir.path();
+    write(root, "good.py", ALERTS);
+    write(root, "z.py", "def broken(");
+    write(root, "a.py", "def oops(");
+    write(root, "after.py", ALERTS);
+    let valid = run(root, &["good.py"]);
+    for (first, second) in [("z.py", "a.py"), ("a.py", "z.py")] {
+        let args = ["good.py", first, second, "after.py"];
+        let text = invoke(root, &args);
+        assert_eq!(text.status.code(), Some(2));
+        assert_eq!(text.stdout, valid.as_bytes());
+        let error = String::from_utf8_lossy(&text.stderr);
+        assert!(error.contains(first) && !error.contains(second), "{error}");
+        let json = invoke(root, &["--json", args[0], first, second, args[3]]);
+        assert_eq!(json.status.code(), Some(2));
+        assert!(json.stdout.is_empty());
+        assert_eq!(json.stderr, text.stderr);
+    }
+}
+
+#[test]
 fn project_and_per_file_settings_apply_relative_to_their_own_directory() {
     let dir = tempdir().unwrap();
     let root = dir.path();

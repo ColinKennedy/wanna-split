@@ -17,6 +17,12 @@ CLI expands them. `*` stays within one directory and `**` spans zero or more
 directories. Overlapping paths are checked once. Use `--show-files` to
 preview the file list without running the analysis.
 
+The CLI analyzes independent files on up to eight workers. It uses the
+current thread for one file. Findings and errors follow discovery order,
+including across projects with different settings. See the
+[runtime comparison](../../experiments/results/cli_performance.md) for the
+workload and measurements.
+
 ## Read a plan
 
 The default report shows one plan per function with a recommendation.

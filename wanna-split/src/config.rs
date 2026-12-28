@@ -139,9 +139,10 @@ impl Loader {
         Ok(self)
     }
 
-    pub fn for_path(&mut self, path: &Path) -> io::Result<&Settings> {
+    /// Files in the same project share its settings, including across workers.
+    pub fn for_path(&mut self, path: &Path) -> io::Result<Arc<Settings>> {
         if !self.discover {
-            return Ok(&self.fallback);
+            return Ok(Arc::clone(&self.fallback));
         }
         let mut directory = resolve(&self.fallback.cwd, path);
         if !directory.is_dir() {
@@ -150,7 +151,7 @@ impl Loader {
         if !self.directories.contains_key(&directory) {
             self.load_ancestors(&directory)?;
         }
-        Ok(&self.directories[&directory])
+        Ok(Arc::clone(&self.directories[&directory]))
     }
 
     fn load_ancestors(&mut self, directory: &Path) -> io::Result<()> {
