@@ -1,4 +1,6 @@
 //! Scope-sensitive regions that need not disqualify the rest of a function.
+mod lambdas;
+
 use super::{Dataflow, Event, Split, Syntax};
 use crate::functions::imported_name;
 use ruff_python_ast::{
@@ -250,7 +252,7 @@ pub(super) struct ScopeBarriers<'a> {
     context_names: HashSet<&'a str>,
     custom_generator: Option<TextRange>,
     collected: Vec<TextRange>,
-    receiver_lambda: bool,
+    lambdas: lambdas::Lambdas<'a>,
     type_test: Option<(TextRange, &'a str)>,
     captures: Vec<TextRange>,
     protected: HashSet<&'a str>,
@@ -265,6 +267,7 @@ impl<'a> ScopeBarriers<'a> {
         let mut name = "ok".to_owned();
         let mut suffix = 1;
         while self.protected.contains(name.as_str())
+            || self.lambdas.captures(name.as_str())
             || syntax.mentions.contains_key(name.as_str())
             || flow.names.contains(&name)
         {
@@ -284,7 +287,7 @@ impl<'a> ScopeBarriers<'a> {
 
     pub(super) fn excludes_except(&self, split: &Split, ownership: Ownership) -> bool {
         if self.blocked
-            || (self.receiver_lambda && ownership != Ownership::Partition)
+            || self.lambdas.excludes(split, ownership)
             || (self.collects_in(split.range)
                 && ownership != Ownership::Record
                 && (split.inputs.len() != 1 || split.outputs.len() != 2))
@@ -586,9 +589,9 @@ impl<'a> Visitor<'a> for ScopeBarriers<'a> {
     fn visit_expr(&mut self, expr: &'a Expr) {
         match expr {
             Expr::Call(call) if self.consumes_generator(call) => {}
-            Expr::Call(sort) if super::dispatch::sorted_input(sort).is_some() => {
-                self.blocked |= !self.builtin(&sort.func, "sorted");
-            }
+            Expr::Call(sort)
+                if self.builtin(&sort.func, "sorted")
+                    && super::dispatch::sorted_input(sort).is_some() => {}
             Expr::Call(call)
                 if super::products::collects(call, self)
                     && !self
@@ -602,9 +605,11 @@ impl<'a> Visitor<'a> for ScopeBarriers<'a> {
                 // Only the outer generator is known to finish here.
                 visitor::walk_expr(self, &call.arguments.args[0]);
             }
-            Expr::Lambda(callback) if super::products::capture(callback).is_some() => {
-                self.blocked |= self.receiver_lambda;
-                self.receiver_lambda = true;
+            Expr::Lambda(callback) => {
+                self.lambdas.record(callback);
+                if let Some(parameters) = &callback.parameters {
+                    self.visit_parameters(parameters);
+                }
             }
             // List expansion exhausts this generator in place. Its outer
             // iterable is evaluated immediately in the enclosing scope.

@@ -420,13 +420,6 @@ impl<'a> Visitor<'a> for Syntax<'a> {
                 self.sensitive = true;
                 return;
             }
-            Expr::Call(sort) if !self.nested_scope && dispatch::sorted_input(sort).is_some() => {
-                // The key reads only its own parameter. Neither binding is
-                // an input or a local of the surrounding function.
-                self.visit_expr(&sort.func);
-                self.visit_expr(&sort.arguments.args[0]);
-                return;
-            }
             Expr::Call(call) => {
                 let callee = match call.func.as_ref() {
                     Expr::Name(name) => Some(name.id.as_str()),
@@ -450,14 +443,15 @@ impl<'a> Visitor<'a> for Syntax<'a> {
             _ => {}
         }
         match expr {
-            Expr::Lambda(callback)
-                if !self.nested_scope && products::capture(callback).is_some() =>
-            {
-                visitor::walk_expr(self, expr);
+            Expr::Lambda(callback) => {
+                // Defaults run here. ScopeBarriers keeps the callback itself and
+                // its late-bound names in place without counting its parameters
+                // as uses of similarly named locals in the caller.
+                if let Some(parameters) = &callback.parameters {
+                    self.visit_parameters(parameters);
+                }
             }
-            Expr::Yield(_) | Expr::YieldFrom(_) | Expr::Lambda(_) | Expr::Await(_) => {
-                self.sensitive = true
-            }
+            Expr::Yield(_) | Expr::YieldFrom(_) | Expr::Await(_) => self.sensitive = true,
             Expr::Name(name)
                 if matches!(
                     name.id.as_str(),

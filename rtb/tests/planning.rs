@@ -203,14 +203,26 @@ fn renaming_locals_does_not_move_boundaries() {
 }
 
 #[test]
-fn dynamic_scope_and_delayed_reads_block_extraction() {
-    for expression in ["locals ()", "lambda: rate", "(rate for _ in items)"] {
+fn dynamic_scope_and_stored_generators_block_extraction() {
+    for expression in ["locals ()", "(rate for _ in items)"] {
         let source = SHIPPING.replace(
             "return max(cost, carrier[\"minimum\"])",
             &format!("return {expression}"),
         );
         assert!(analyze(&source, 3).unwrap().is_empty(), "{expression}");
     }
+}
+
+#[test]
+fn a_delayed_rate_read_protects_its_binding_but_not_the_weight_calculation() {
+    let source = SHIPPING.replace(
+        "return max(cost, carrier[\"minimum\"])",
+        "return lambda: rate",
+    );
+    let findings = analyze(&source, 10).unwrap();
+    let plans = &findings[0].plans;
+    assert!(plans[0].iter().any(|op| op.outputs == ["kilograms"]));
+    assert!(plans.iter().flatten().all(|op| op.end < 9 || op.start > 9));
 }
 
 #[test]
