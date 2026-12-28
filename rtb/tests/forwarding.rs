@@ -282,3 +282,52 @@ fn a_possibly_unbound_local_can_move_along_with_its_binding() {
     assert_eq!(op.inputs, ["items"]);
     assert_eq!(op.hidden, ["index", "row"]);
 }
+
+const LABEL: &str = "def show(item):
+    try:
+        before = name
+    except NameError:
+        before = None
+    name = item.name
+    raw = name.lower()
+    normalized = raw.strip()
+    label = normalized.upper()
+    return render(before, label)
+";
+
+#[test]
+fn an_earlier_read_cannot_lose_its_local_binding() {
+    for read in [
+        "name",
+        "lambda saved=name: saved",
+        "[name for row in item.rows]",
+        "min(row.value for row in name)",
+    ] {
+        // The original sees an unbound local even if a global name exists.
+        let source = LABEL.replace("before = name", &format!("before = {read}"));
+        for finding in analyze(&source, 10).unwrap() {
+            for op in finding.plans.iter().flatten() {
+                assert!(!(op.start..=op.end).contains(&6), "{source}\n{op:?}");
+            }
+        }
+    }
+}
+
+#[test]
+fn reusing_a_parameter_or_iteration_name_keeps_the_later_calculation_available() {
+    let loop_body = "before = None\n        for name in item.rows:\n            before = name";
+    for (source, start) in [
+        (LABEL.replace("show(item)", "show(item, name)"), 6),
+        (
+            LABEL.replace("before = name", "before = [name for name in item.rows]"),
+            6,
+        ),
+        (LABEL.replace("before = name", loop_body), 8),
+    ] {
+        let findings = analyze(&source, 10).unwrap();
+        let op = &findings[0].plans[0][0];
+        assert_eq!((op.start, op.end), (start, start + 3), "{source}");
+        assert_eq!(op.inputs, ["item"]);
+        assert_eq!(op.outputs, ["label"]);
+    }
+}

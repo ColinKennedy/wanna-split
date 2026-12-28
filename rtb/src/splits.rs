@@ -423,6 +423,9 @@ impl Run<'_> {
         let updated = updated.and(&inputs);
         // The caller still mentions an input, even if it gets another value here.
         let moved = written.without(outputs).without(&inputs);
+        if self.subject.planning && self.leaves_unbound_read(&moved, traces) {
+            return None;
+        }
         let confidence = self.rate(&inputs, outputs, &updated, &unset, &moved, returns);
 
         Some(Split {
@@ -439,6 +442,32 @@ impl Run<'_> {
             raises: self.uses.iter().any(|uses| uses.raises),
             awaits: self.uses.iter().any(|uses| uses.awaits),
             has_little_benefit: self.has_little_benefit(share),
+        })
+    }
+
+    /// A later assignment makes an earlier read local even on a path that
+    /// never reaches the assignment. Moving both together is safe. Leaving
+    /// the read in the caller could turn it into a global lookup.
+    fn leaves_unbound_read(&self, moved: &NameSet, traces: &[Trace]) -> bool {
+        let subject = self.subject;
+        let unbound = moved
+            .and(&subject.needed[0])
+            .without(&subject.flow.parameters);
+        if unbound.is_empty() {
+            return false;
+        }
+        let last = self.statements.last().unwrap();
+        subject.flow.steps.iter().enumerate().any(|(index, step)| {
+            let Event::Read(name) = step.event else {
+                return false;
+            };
+            unbound.contains(name)
+                && subject.known[index]
+                    .as_ref()
+                    .is_some_and(|before| !before.written.contains(name))
+                && !traces
+                    .iter()
+                    .any(|trace| (trace.start..last.steps[trace.copy].end).contains(&index))
         })
     }
 
