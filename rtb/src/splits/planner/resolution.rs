@@ -9,7 +9,7 @@ use ruff_text_size::Ranged;
 /// Limit this protocol to independent local computations with bare exits.
 fn scan_exits(body: &[Stmt], selected: &str, changed: &mut bool) -> Option<usize> {
     let mut exits = 0;
-    for stmt in body {
+    for (i, stmt) in body.iter().enumerate() {
         match stmt {
             Stmt::If(branch) => {
                 exits += scan_exits(&branch.body, selected, changed)?;
@@ -17,7 +17,7 @@ fn scan_exits(body: &[Stmt], selected: &str, changed: &mut bool) -> Option<usize
                     exits += scan_exits(&other.body, selected, changed)?;
                 }
             }
-            Stmt::Return(exit) if exit.value.is_none() => exits += 1,
+            Stmt::Return(exit) if exit.value.is_none() && i + 1 == body.len() => exits += 1,
             _ => *changed |= assignment(stmt)?.0 == selected,
         }
     }

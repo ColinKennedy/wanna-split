@@ -47,6 +47,8 @@ fn a_suppressed_binding_or_unrelated_second_effect_must_stay_visible() {
         TRANSFER.replace("extra.record(part)", "extra.record(other)"),
         TRANSFER.replace("if extra:", "if enabled:"),
         TRANSFER.replace("next_part(limit)", "next_part(source.rate)"),
+        TRANSFER.replace("path.stream()", "path.pop()"),
+        TRANSFER.replace("next_part(limit)", "pop(limit)"),
         TRANSFER.replace("return main.finalize()", "return part, main.finalize()"),
     ] {
         no_mutation(&source);

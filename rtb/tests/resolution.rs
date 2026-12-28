@@ -24,7 +24,7 @@ fn a_successful_result_may_itself_be_none() {
     let found = analyze(GUARDED, 1).unwrap();
     let op = &found[0].plans[0][0];
     assert_eq!((op.start, op.end), (2, 14));
-    assert!(op.guarded_result);
+    assert_eq!(op.success_flag.as_deref(), Some("ok"));
     assert_eq!(op.inputs, ["index"]);
     assert_eq!(op.outputs, ["value"]);
     for style in [Style::Ranges, Style::Review, Style::Deep] {
@@ -32,6 +32,19 @@ fn a_successful_result_may_itself_be_none() {
         assert!(guide.contains("return immediately if not ok"));
         assert!(guide.contains("return False, None"));
         assert!(guide.contains("return True, value"));
+    }
+}
+
+#[test]
+fn do_not_replace_an_existing_binding_with_the_success_flag() {
+    for source in [
+        GUARDED.replace("value", "ok"),
+        GUARDED.replace("install(index)", "install(index, ok)"),
+        GUARDED.replace("record(value)", "record(ok, value)"),
+    ] {
+        let found = analyze(&source, 1).unwrap();
+        assert_eq!(found[0].plans[0][0].success_flag.as_deref(), Some("ok_2"));
+        assert!(render(&found, Style::Review).contains("if not ok_2"));
     }
 }
 
@@ -44,6 +57,7 @@ fn keep_valued_exits_and_unrelated_retries_out_of_the_guarded_plan() {
         GUARDED.replace("lookup(DEFAULT)", "find(DEFAULT)"),
         GUARDED.replace("normalize(candidate)", "index.pop(candidate)"),
         GUARDED.replace("record(value)", "record(value, key)"),
+        GUARDED.replace("        if option.active:\n", ""),
     ] {
         assert!(
             analyze(&source, 3)
@@ -51,7 +65,7 @@ fn keep_valued_exits_and_unrelated_retries_out_of_the_guarded_plan() {
                 .iter()
                 .flat_map(|f| &f.plans)
                 .flatten()
-                .all(|op| !op.guarded_result),
+                .all(|op| op.success_flag.is_none()),
             "{source}"
         );
     }

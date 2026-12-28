@@ -519,8 +519,8 @@ pub struct Operation {
     pub returns_or_none: bool,
     /// Preserve every bare exit using a success flag, even if a successful
     /// result could itself be None.
-    #[serde(skip_serializing_if = "std::ops::Not::not")]
-    pub guarded_result: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub success_flag: Option<String>,
     /// Every path returns from the caller. Preserve any exception fallback.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub returns_branch: bool,
@@ -802,7 +802,7 @@ fn candidate(
                     inputs: split.inputs,
                     outputs: split.outputs,
                     hidden: split.moved,
-                    guarded_result: true,
+                    success_flag: Some(barriers.success_flag(syntax, flow)),
                     ..Operation::default()
                 },
             });
@@ -1323,10 +1323,9 @@ fn describe(text: &mut String, op: &Operation, style: Style, depth: usize) {
             "{} = helper(...) in the caller (return {} from the helper)",
             write.target, write.value
         )
-    } else if op.guarded_result {
+    } else if let (Some(flag), [output]) = (&op.success_flag, op.outputs.as_slice()) {
         format!(
-            "ok, {} = helper(...) in the caller, then return immediately if not ok",
-            op.outputs[0]
+            "{flag}, {output} = helper(...) in the caller, then return immediately if not {flag}"
         )
     } else if op.yield_from {
         format!("yield from helper({})", op.inputs.join(", "))
@@ -1385,8 +1384,8 @@ fn describe(text: &mut String, op: &Operation, style: Style, depth: usize) {
         )
         .unwrap();
     }
-    if op.guarded_result {
-        writeln!(text, "{indent}  In the helper, change each bare return to return False, None. End with return True, {}. Use a fresh flag in the caller. Test the flag only, since the value itself may be None.", op.outputs[0]).unwrap();
+    if let (Some(flag), [output]) = (&op.success_flag, op.outputs.as_slice()) {
+        writeln!(text, "{indent}  In the helper, change each bare return to return False, None. End with return True, {output}. Test only {flag} in the caller, since the value itself may be None.").unwrap();
     }
     if let Some(call) = &op.repeated_call {
         writeln!(

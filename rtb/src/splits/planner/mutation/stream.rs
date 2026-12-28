@@ -76,6 +76,8 @@ pub(in super::super) fn consumers(
         || open.is_async
         || !amount.is_number_literal_expr()
         || source != path
+        || super::changes_container(&file.context_expr)
+        || super::changes_container(read)
         || !options.args.iter().all(Expr::is_literal_expr)
         || !options.keywords.is_empty()
         || reader != handle
