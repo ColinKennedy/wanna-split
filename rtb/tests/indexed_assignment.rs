@@ -46,6 +46,7 @@ fn the_store_must_be_a_complete_and_independent_last_step() {
         REPLACE.replace("table[position]", "table[choose(position)]"),
         REPLACE.replace("table[position]", "table[other]"),
         REPLACE.replace("table[position]", "table.other"),
+        REPLACE.replace("table[position]", "rendered[position]"),
         REPLACE.replace(r#"formatter("").join"#, "palette[width].join"),
         REPLACE
             .replace(r#"formatter("").join"#, "row_factory.join")
@@ -60,4 +61,23 @@ fn the_store_must_be_a_complete_and_independent_last_step() {
     ] {
         assert!(assignments(&source).is_empty(), "{source}");
     }
+}
+
+#[test]
+fn extending_the_range_cannot_move_a_recursive_call() {
+    let source = "class Tree:
+    def expand(self, rows):
+        for index, row in enumerate(rows):
+            if not row:
+                continue
+            parts = row.split()
+            size = len(parts)
+            children = []
+            for part in parts:
+                children.append(self.child(part, size))
+            rows[index] = self.expand(children)
+        return rows
+";
+    assert!(assignments(source).is_empty());
+    assert!(!assignments(&source.replace("self.expand", "self.format")).is_empty());
 }

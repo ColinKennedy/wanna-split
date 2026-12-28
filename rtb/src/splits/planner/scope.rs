@@ -4,7 +4,7 @@ use crate::functions::imported_name;
 use ruff_python_ast::{
     visitor::{self, Visitor},
     Alias, Comprehension, ExceptHandler, Expr, ExprCall, ExprGenerator, Pattern, Stmt,
-    StmtFunctionDef,
+    StmtFunctionDef, TypeParams,
 };
 use ruff_text_size::{Ranged, TextRange, TextSize};
 use std::collections::{HashMap, HashSet};
@@ -64,6 +64,19 @@ impl<'a> Scopes<'a> {
         }
     }
 
+    // Unlike ordinary class attributes, type parameters are visible as
+    // bare names in methods as well as in the generic function itself.
+    fn bind_type_parameters(&mut self, parameters: Option<&'a TypeParams>, range: TextRange) {
+        if let Some(parameters) = parameters {
+            for parameter in parameters {
+                self.bindings
+                    .entry(parameter.name().as_str())
+                    .or_default()
+                    .insert(range);
+            }
+        }
+    }
+
     pub(super) fn shadows_measurement(&self) -> bool {
         self.shadowed.contains("len") || self.shadowed.contains("enumerate")
     }
@@ -92,23 +105,32 @@ impl<'a> Scopes<'a> {
             .iter()
             .map(|id| flow.names[id].as_str())
             .collect();
+        let bound = |name: &str| {
+            self.bindings
+                .get(name)
+                .is_some_and(|ranges| ranges.iter().any(|r| r.contains_range(function.range())))
+        };
         for (&name, mentions) in &syntax.mentions {
             // A bare annotation also creates a local binding even though
             // it produces no dataflow write. Don't move its unbound read.
-            let bound = self
-                .bindings
-                .get(name)
-                .is_some_and(|ranges| ranges.iter().any(|r| r.contains_range(function.range())));
-            if shared.contains(name) || (!local.contains(name) && (bound || name == "__class__")) {
+            let captured = bound(name);
+            if shared.contains(name) || (!local.contains(name) && (captured || name == "__class__"))
+            {
                 barriers.captures.extend(mentions);
             }
-            if BUILTINS.contains(&name) && (bound || syntax.bound.contains(name)) {
+            if BUILTINS.contains(&name) && (captured || syntax.bound.contains(name)) {
                 barriers.shadowed.insert(name);
             }
         }
         barriers.locals = local;
         barriers.visit_body(&function.body);
-        if barriers.protected.contains("__class__") || !shared.is_disjoint(&barriers.protected) {
+        if barriers.protected.contains("__class__")
+            || !shared.is_disjoint(&barriers.protected)
+            || barriers
+                .protected
+                .iter()
+                .any(|name| !barriers.locals.contains(name) && bound(name))
+        {
             barriers.enclosed = true;
         }
         barriers
@@ -121,6 +143,7 @@ impl<'a> Visitor<'a> for Scopes<'a> {
         match stmt {
             Stmt::FunctionDef(f) => {
                 self.bind(f.name.as_str());
+                self.bind_type_parameters(f.type_params.as_deref(), f.range());
                 if self.depth > 0 {
                     self.nested.insert(f.range());
                 }
@@ -139,6 +162,7 @@ impl<'a> Visitor<'a> for Scopes<'a> {
             }
             Stmt::ClassDef(c) => {
                 self.bind(c.name.as_str());
+                self.bind_type_parameters(c.type_params.as_deref(), c.range());
                 self.owner = Owner::Class;
                 self.visit_body(&c.body);
             }
@@ -407,6 +431,13 @@ impl<'a> ScopeBarriers<'a> {
 }
 
 impl<'a> Visitor<'a> for ScopeBarriers<'a> {
+    fn visit_comprehension(&mut self, clause: &'a Comprehension) {
+        // The trace hides the names in a comprehension target. An indexed
+        // or attribute store instead reads and mutates an outside object.
+        self.blocked |= !local_target(&clause.target);
+        visitor::walk_comprehension(self, clause);
+    }
+
     fn visit_stmt(&mut self, stmt: &'a Stmt) {
         if matches!(stmt, Stmt::With(_)) {
             // A context manager may suppress an exception and skip a write.
@@ -463,6 +494,16 @@ impl<'a> Visitor<'a> for ScopeBarriers<'a> {
             Expr::Generator(_) => self.blocked = true,
             _ => visitor::walk_expr(self, expr),
         }
+    }
+}
+
+fn local_target(target: &Expr) -> bool {
+    match target {
+        Expr::Name(_) => true,
+        Expr::Tuple(tuple) => tuple.elts.iter().all(local_target),
+        Expr::List(list) => list.elts.iter().all(local_target),
+        Expr::Starred(starred) => local_target(&starred.value),
+        _ => false,
     }
 }
 

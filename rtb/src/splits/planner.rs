@@ -821,8 +821,13 @@ fn candidate(
         if !traversal::cohesive(body, &split, &hidden, flow, last_uses) {
             return None;
         }
-    } else if ordinary && !checks && !validated && resolved_from.is_none()
-        && cursor.is_none() && callback.is_none() {
+    } else if ordinary
+        && !checks
+        && !validated
+        && resolved_from.is_none()
+        && cursor.is_none()
+        && callback.is_none()
+    {
         // A few named calls that feed another call already read as a workflow.
         if !builds && statements.iter().all(|st| syntax.calls.contains(&st.range)) {
             return None;
@@ -865,10 +870,10 @@ fn candidate(
     }
 
     let (range, assignment) = match projection {
-      Some((extended, assignment)) => (extended, Some(assignment)),
-      None => (range, None),
-  };
-     let (start, end) = whole_lines(source, range, newlines)?;
+        Some((extended, assignment)) => (extended, Some(assignment)),
+        None => (range, None),
+    };
+    let (start, end) = whole_lines(source, range, newlines)?;
     let paragraph = usize::from(starts_paragraph(source, range.start()))
         + usize::from(ends_paragraph(source, range.end()));
     let value = if writer.is_some() {
@@ -909,11 +914,11 @@ fn candidate(
         return None;
     }
     let mut outputs = record.unwrap_or(split.outputs);
-  if assignment.is_some() {
-      hidden.append(&mut outputs);
-      hidden.sort();
-  }
-  let op = Operation {
+    if assignment.is_some() {
+        hidden.append(&mut outputs);
+        hidden.sort();
+    }
+    let op = Operation {
         start,
         end,
         inputs: split.inputs,

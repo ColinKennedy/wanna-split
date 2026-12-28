@@ -74,6 +74,26 @@ fn changing_a_captured_binding_can_change_what_the_wrapper_calls() {
 }
 
 #[test]
+fn a_bare_local_annotation_cannot_become_a_global_lookup_in_the_factory() {
+    for binding in ["decorate: Transform", "Item: type", "Result: type"] {
+        let source = ADAPTER
+            .replace(
+                "    results = []",
+                &format!("    {binding}\n    results = []"),
+            )
+            .replace("-> None", "-> Result");
+        assert!(
+            analyze(&source, 3)
+                .unwrap()
+                .iter()
+                .flat_map(|f| f.plans.iter().flatten())
+                .all(|op| op.callback.is_none()),
+            "{source}"
+        );
+    }
+}
+
+#[test]
 fn do_not_move_an_unrelated_final_lookup_or_a_simple_return() {
     for source in [
         ADAPTER.replace("in results]", "in rows]"),

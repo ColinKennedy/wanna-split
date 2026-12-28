@@ -6,7 +6,7 @@ use super::{
     Subject, Syntax,
 };
 use crate::dataflow::has_assignment;
-use ruff_python_ast::{Expr, Stmt, StmtIf};
+use ruff_python_ast::{helpers::any_over_body, Expr, Stmt, StmtIf};
 use ruff_text_size::Ranged;
 use std::collections::HashSet;
 
@@ -27,6 +27,42 @@ fn alternatives(branch: &StmtIf) -> Option<impl Iterator<Item = &[Stmt]>> {
     Some(std::iter::once(branch.body.as_slice()).chain(clauses.iter().map(|c| c.body.as_slice())))
 }
 
+/// A call used as a value may also change a container, even through a
+/// field or alias. The only writes this plan describes are field stores.
+fn changes_container(expr: &Expr) -> bool {
+    let Some(method) = expr
+        .as_call_expr()
+        .and_then(|call| call.func.as_attribute_expr())
+    else {
+        return false;
+    };
+    matches!(
+        method.attr.as_str(),
+        "add"
+            | "append"
+            | "appendleft"
+            | "clear"
+            | "difference_update"
+            | "discard"
+            | "extend"
+            | "extendleft"
+            | "insert"
+            | "intersection_update"
+            | "pop"
+            | "popitem"
+            | "popleft"
+            | "remove"
+            | "reverse"
+            | "rotate"
+            | "setdefault"
+            | "sort"
+            | "symmetric_difference_update"
+            | "update"
+            | "__delitem__"
+            | "__setitem__"
+    )
+}
+
 /// Check the whole suite, including paths where a local is never assigned.
 /// A partial return is usable only in the dispatch followed by return None.
 fn operation(
@@ -44,6 +80,7 @@ fn operation(
         || split.raises
         || split.returns == Returns::Always
         || barriers.excludes(&split)
+        || any_over_body(body, changes_container)
         || subject
             .flow
             .parameters

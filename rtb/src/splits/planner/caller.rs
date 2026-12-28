@@ -150,7 +150,23 @@ pub(super) fn would_empty_or_fragment_caller(
     op: &Operation,
     range: TextRange,
 ) -> bool {
-    let [body @ .., Stmt::Return(ret)] = skip_docstring(&function.body) else {
+    let statements = skip_docstring(&function.body);
+    // Splitting independent checks away from a row of plain field copies
+    // conceals the argument rules and leaves no higher-level operation.
+    if op.checks
+        && op.inputs.len() > 1
+        && statements
+            .first()
+            .is_some_and(|s| s.start() == range.start())
+    {
+        let after = &statements[statements.partition_point(|s| s.end() <= range.end())..];
+        if !after.is_empty() && after.iter().all(|s| matches!(s, Stmt::Assign(a)
+            if matches!(a.targets.as_slice(), [Expr::Attribute(field)] if field.value.is_name_expr())
+                && a.value.is_name_expr())) {
+            return true;
+        }
+    }
+    let [body @ .., Stmt::Return(ret)] = statements else {
         return false;
     };
     let Some(value) = ret.value.as_deref() else {

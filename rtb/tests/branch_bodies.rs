@@ -135,6 +135,44 @@ fn the_probe_and_all_loops_need_independent_bindings() {
 }
 
 #[test]
+fn a_helper_cannot_read_a_type_parameter_as_a_global() {
+    let generic = PAGES.replace("def pages(", "def pages[T](");
+    assert_eq!(analyze(&generic, 1).unwrap().len(), 1);
+    let probe = generic.replace("canonical(raw_category)", "(T, raw_category)");
+    assert!(analyze(&probe, 1).unwrap().is_empty());
+
+    let method = PAGES
+        .replace("def pages(", "def pages(self, ")
+        .replace("yield page, entry", "yield page, entry, T")
+        .replace('\n', "\n    ");
+    let class = format!("class Pages[T]:\n    {method}");
+    assert!(analyze(&class, 1).unwrap().is_empty());
+}
+
+#[test]
+fn a_comprehension_target_may_write_to_another_argument() {
+    let source = PAGES.replace("def pages(", "def pages(stats, ");
+    for target in ["stats.last", "stats[0]", "first, stats.last"] {
+        let sample = source.replace(
+            "yield page, entry",
+            &format!("yield page, entry, [entry for {target} in ((page, entry),)]"),
+        );
+        assert!(analyze(&sample, 1).unwrap().is_empty(), "{sample}");
+    }
+    let local = source.replace(
+        "yield page, entry",
+        "yield page, entry, [value for [key, value] in ((page, entry),)]",
+    );
+    assert_eq!(analyze(&local, 1).unwrap().len(), 1);
+}
+
+#[test]
+fn a_yielded_value_can_hide_a_change_to_an_input() {
+    let source = PAGES.replace("yield page, entry", "yield page, entry, category.pop()");
+    assert!(analyze(&source, 1).unwrap().is_empty());
+}
+
+#[test]
 fn the_ordinary_planner_and_reading_time_analysis_still_reject_yield_ranges() {
     let unrelated = r#"def stream(path):
     text = path.read_text()
@@ -254,6 +292,15 @@ fn unrelated_effects_unsafe_bindings_and_incomplete_alternatives_stay_inline() {
         ("shipment.message =", "return"),
         ("shipment.serial()", "review(shipment, policy)"),
         ("shipment.serial()", "locals()"),
+        ("shipment.serial()", "shipment.labels.pop()"),
+        (
+            "policy.days[shipment.tracking]",
+            "policy.pop(shipment.tracking)",
+        ),
+        (
+            "return route, label",
+            "return route, label, shipment.queue.popleft()",
+        ),
         ("if shipment.urgent:", "if (seen := shipment.urgent):"),
         (
             "if shipment.urgent:",

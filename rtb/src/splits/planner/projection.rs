@@ -57,11 +57,15 @@ impl<'a> Stores<'a> {
                 .moved
                 .iter()
                 .any(|n| n == owner || n == index.id.as_str())
+            // The helper keeps the intermediate output. The caller still
+            // needs the object whose indexed element it replaces.
+            || output == owner
             || target.slice.as_name_expr()?.id != index.id
             || !syntax.confined(output, range)
             || !matches!(rhs.arguments.args.as_ref(), [Expr::Name(arg)] if arg.id.as_str()==output)
             || !rhs.arguments.keywords.is_empty()
             || crate::dataflow::has_assignment(&store.value)
+            || syntax.recursive.iter().any(|call| rhs.range().contains_range(*call))
         {
             return None;
         }

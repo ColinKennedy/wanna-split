@@ -1,6 +1,24 @@
 //! A useful helper leaves another meaningful step in its caller.
 use read_that_back::splits::planner::analyze;
 
+#[test]
+fn keep_independent_argument_rules_next_to_plain_field_copies() {
+    let src = r#"def configure(owner, repetitions, **options):
+    if not isinstance(repetitions, int):
+        raise TypeError()
+    if repetitions < 1:
+        raise ValueError()
+    if any(k in options for k in ("name", "id")):
+        raise ValueError()
+    owner.count = repetitions
+    owner.options = options
+"#;
+    assert!(analyze(src, 3).unwrap().is_empty());
+    let workflow = src.replace("owner.options = options", "owner.initialize(options)");
+    let findings = analyze(&workflow, 1).unwrap();
+    assert!(findings[0].plans[0][0].checks);
+}
+
 fn stays_inline(source: &str) {
     let findings = analyze(source, 10).unwrap();
     assert!(findings.is_empty(), "{source}\n{findings:?}");
