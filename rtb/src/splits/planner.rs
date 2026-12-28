@@ -4,6 +4,7 @@ mod branch_operations;
 mod caller;
 mod closure;
 mod collection;
+mod comprehensions;
 mod configuration;
 mod conversion;
 mod dispatch;
@@ -701,6 +702,27 @@ fn candidate(
         branch_operations::candidate(body, syntax, barriers, subject, &split, &hidden, newlines)
     {
         return Some(operation);
+    }
+    if hidden == split.moved && comprehensions::staged(body, &split) {
+        if barriers.excludes(&split) {
+            return None;
+        }
+        let (start, end) = whole_lines(subject.source, range, newlines)?;
+        return Some(Candidate {
+            range,
+            substantive: Some(range),
+            size: siblings(body, range)?.len(),
+            value: 4,
+            op: Operation {
+                start,
+                end,
+                inputs: split.inputs,
+                outputs: split.outputs,
+                hidden,
+                returns_branch: split.returns == Returns::Always,
+                ..Operation::default()
+            },
+        });
     }
     let (returns, converts) = match split.returns {
         Returns::Never => (None, None),
