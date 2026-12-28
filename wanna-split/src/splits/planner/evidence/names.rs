@@ -146,8 +146,7 @@ pub fn survey(source: &str) -> Result<Vec<Range>, ruff_python_parser::ParseError
         syntax.results.visit_body(&function.node.body);
         let flow = dataflow::trace(function.node);
         let enclosing = scopes.enter(function.node, &flow);
-        let mut subject = Subject::new(source, &flow, &[]);
-        subject.planning = true;
+        let subject = Subject::new(source, &flow);
         let Some(safety) = Safety::new(function.node, &subject, &enclosing) else {
             continue;
         };

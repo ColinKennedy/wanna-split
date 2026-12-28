@@ -383,8 +383,8 @@ exits, a lookup, a checked fallback and a final projection can use
 `success_flag`. The helper returns `False, None` on either stop and
 `True, base_info` on success. The caller tests the flag before continuing.
 This preserves even a successful read of `None`. The flag name avoids
-parameters, existing reads, bindings and protected names. Evidence and the
-reading-time model exclude this mixed exit.
+parameters, existing reads, bindings and protected names. Only the dedicated
+recognizer can admit this mixed exit.
 
 An entire branch that streams results can use `yield_from`. The caller
 keeps the version tests in [the platform tag generator](../../experiments/results/colin-kennedy/index.html?set=fresh#091177/caller).
@@ -421,8 +421,7 @@ Each site passes its own dataflow checks. A plan groups all matching
 sites with the same `reuse` value, the first site's starting line. The
 `returns` field records each original return expression. The calls stay
 in their respective branches. This comparison is limited to a single
-function and at most sixteen candidate endings. Reading time supplies
-no evidence of equivalence.
+function and at most sixteen candidate endings.
 
 Repeated updates use the same `reuse` identifier without a return.
 In [minimum branching](../../experiments/results/colin-kennedy/index.html?set=second#049a09/caller)
@@ -798,23 +797,24 @@ packages connects these two steps. The merge only needs the links.
 This distinction lets an editor consider more detail inside collection
 without requiring the original caller to manage dependency resolution.
 
-## Reading-time comparison model
+## How cleanly a boundary separates variables
 
-The `score_source` library function retains a separate scoring model for
-comparing recommendations on long functions. The confidence, codes and
-word-based ranking below describe that model. Its control-flow checks
-also supply candidate interfaces to the planner.
+The CLI and the evaluation runner share [one planner](../../wanna-split/src/splits/planner.rs).
+Each candidate describes an interface. Its inputs, outputs, shared
+mutations and control flow determine what the caller must do after
+extraction. The [candidate tests](../../wanna-split/src/splits/tests.rs)
+check these obligations before ranking can hide a rejected boundary.
 
 ### Confidence
 
-Confidence says how cleanly the variables separate. It does not say how useful
-the split is and it is not a probability.
+Confidence measures how cleanly variables separate for an ordinary
+value-producing helper. The planner uses it to classify the boundary.
+It does not estimate the probability of improving a function.
 
-- Clean (0.75 and up): few values go in, at most a few come out, and several
-  variables move away. This is a good opportunity for a new function.
-- Shares variables (0.5 and up): possible, but check each value.
-- Tangled: many values cross, or a shared value changes along the way. Moving
-  the code could change behavior.
+- **Clean** starts at 0.75. Few values cross and several can stay private.
+- **Shares variables** spans 0.5 to just below 0.75. Check each shared value.
+- **Tangled** falls below 0.5. Many values cross or a shared value changes
+  along the way.
 
 A run of statements loses confidence for every input past three, every output
 past one, every group of statements that shares no variables with the rest, and
@@ -825,9 +825,10 @@ up for values that cross, and never for unrelated groups of statements.
 Otherwise the longest mixture would win. An input never counts as moved away. Statements that only check something and
 then return or raise count as one group, because they do one thing together.
 
-A variable that has no value on some paths is never part of a clean split. The
-report lists it, because passing or returning it can fail where the original did
-not.
+The candidate records names that may be unset on some paths. Passing an
+unbound local as an argument can raise before the original conditional read.
+The planner also checks the reverse case. Moving an assignment can turn a
+read left in the caller into a global lookup.
 
 ## Following every path
 
@@ -850,10 +851,10 @@ except KeyError:
   run, the run cannot move.
 - A `finally` is followed once for each way to get there, because it then goes
   on in that direction.
-- `with` is assumed to let errors through. The exceptions are a name with
-  `suppress` or `raises` in it, and a body that never gets to its end while more
-  code follows it. The planner is more careful and expects
-  [any `with` to hide an error](#ranges-that-can-move).
+- Recognizers trace the possibility that any `with` can suppress a failure
+  before an input is bound. The evidence pass uses a separate trace that
+  recognizes `suppress` and `raises` in context manager names. It also
+  checks [which ranges can move](#ranges-that-can-move) before ranking.
 - `while True` only ends with `break`. A `match` can match nothing unless its
   last case takes everything.
 
@@ -879,9 +880,10 @@ a variable from it.
 ## What can move
 
 Neighboring statements in the same block can move together. A `break` or
-`continue` can only move with its loop. A run with `yield`, `global` or
-`nonlocal` never moves, and neither does one that writes a variable declared
-that way.
+`continue` can only move with its loop. Declarations of `global` or
+`nonlocal` and writes to those shared bindings stay in place. Ordinary
+extractions exclude `yield`. A dedicated rule can delegate a complete
+generator branch with `yield from`.
 
 A nested function sees every later change to the variables that it uses. A run
 cannot move if it would leave the nested function and a new value on different
@@ -895,7 +897,6 @@ change its variable. These are not noticed:
 
 - Two variables that refer to the same object.
 - A generator which outlives the call that it was given to.
-- Any other `with` that hides errors, in the reading-time model.
 - A call that never returns, such as `sys.exit()`. The code after it is assumed
   to run, which can only lower the confidence.
 
@@ -903,13 +904,11 @@ change its variable. These are not noticed:
 
 The CLI identifies each suggested helper with a WS2xx code before the line
 range and in the JSON `code` field. The [CLI guide](cli.md) explains how to
-select or ignore these rules. WS1xx belongs to the separate reading-time
-library.
+select or ignore these rules. WS101 and WS102 are permanently reserved.
+They cannot be selected or suppressed.
 
 | Code | Finding | What the reader does |
 |---|---|---|
-| WS101 | Over the soft limit | Considers splitting |
-| WS102 | Over the hard limit | Splits |
 | WS201 | Clean | Moves the lines |
 | WS202 | Shares variables | Checks each value first |
 | WS203 | Tangled | Leaves it or untangles it first |
@@ -935,21 +934,5 @@ helper at one site removes its other calls from the same plan.
 A code never changes its meaning once it is assigned. A finding that goes away
 retires its code. A new kind of finding gets the next free number.
 
-The report library explains only the codes and labels that were reported. It describes
-the findings of this program and never the code that was checked.
-
-## Choosing between splits in the reading-time model
-
-A run never holds more than three quarters of the words of its function. Moving
-the whole body always looks clean, because there is nothing left to share
-variables with, but it only leaves a wrapper behind. Above 65% a split counts
-for half.
-
-The recommendations are the set of runs that is worth the most in total without
-any overlaps. Worth grows more slowly than length, so two clean ideas beat one
-long mixture. Every split has a fixed cost, because each new function is another
-name to learn. Without that cost, every two-line guard becomes a recommendation.
-An early return also costs the words that the caller needs to check for it.
-
-The program never suggests a name. It only knows how values move, not what they
-mean.
+Run `wanna-split --rules` to list the active codes and their titles.
+The editor chooses each helper's name from the intended operation.

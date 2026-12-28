@@ -1,4 +1,4 @@
-//! Exercise the new planner independently of reading-time scores and model calls.
+//! Check the split planner without calling a model.
 use wanna_split::splits::planner::evidence::names::survey;
 use wanna_split::splits::planner::{analyze, render, Operation, Style};
 

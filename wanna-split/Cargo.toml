@@ -1,8 +1,8 @@
 [package]
 name = "wanna-split"
-version = "0.1.2"
+version = "0.1.3"
 edition = "2021"
-description = "Estimate how long a person takes to read each Python function, and where to split the long ones."
+description = "Find groups of Python statements worth extracting into private helpers."
 repository = "https://github.com/ColinKennedy/wanna-split"
 publish = false
 

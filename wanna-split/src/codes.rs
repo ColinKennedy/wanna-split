@@ -5,10 +5,6 @@ use crate::splits::{CAREFUL_CONFIDENCE, CLEAN_CONFIDENCE};
 /// A kind of finding. The meaning of a code never changes once it is assigned.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Code {
-    /// The function takes longer to read than the soft limit.
-    OverSoftLimit,
-    /// The function takes longer to read than the hard limit.
-    OverHardLimit,
     /// Few values cross.
     #[default]
     Clean,
@@ -52,10 +48,8 @@ struct Rule {
 }
 
 impl Code {
-    /// Every code, in order.
-    pub const ALL: [Self; 15] = [
-        Self::OverSoftLimit,
-        Self::OverHardLimit,
+    /// Every active code, in order. WS101 and WS102 are permanently retired.
+    pub const ALL: [Self; 13] = [
         Self::Clean,
         Self::SharesVariables,
         Self::Tangled,
@@ -71,12 +65,10 @@ impl Code {
         Self::MultipleOutputs,
     ];
 
-    /// Get the text to search for, such as `WS101`.
+    /// Get the text to search for, such as `WS201`.
     #[must_use]
     pub fn name(self) -> &'static str {
         match self {
-            Self::OverSoftLimit => "WS101",
-            Self::OverHardLimit => "WS102",
             Self::Clean => "WS201",
             Self::SharesVariables => "WS202",
             Self::Tangled => "WS203",
@@ -95,9 +87,7 @@ impl Code {
 
     /// Only split recommendations are emitted by the planner CLI.
     pub fn split_rules() -> impl Iterator<Item = Self> {
-        Self::ALL
-            .into_iter()
-            .filter(|code| code.name().starts_with("WS2"))
+        Self::ALL.into_iter()
     }
 
     #[must_use]
@@ -156,26 +146,11 @@ impl Code {
 
     fn rule(self) -> Rule {
         match self {
-            Self::OverSoftLimit => Rule {
-                title: "The function is over the soft limit",
-                why: LONG,
-                fix: "Consider moving whole ideas into functions of their own, starting with \
-                      the WS2xx suggestions below it. Leave the function alone if it is one \
-                      idea that reads well from top to bottom.",
-            },
-            Self::OverHardLimit => Rule {
-                title: "The function is over the hard limit",
-                why: LONG,
-                fix: "Move whole ideas into functions of their own until it is under the limit, \
-                      starting with the WS2xx suggestions below it. Merging lines or \
-                      shortening names does not help the reader.",
-            },
             Self::Clean => Rule {
                 title: "Lines that separate cleanly",
                 why: "Few values go in, at most a few come out, and the reader of the original \
                       function no longer needs to follow what happens in between.",
-                fix: "Move the lines into a new function that takes `needs` and returns `gives \
-                      back`.",
+                fix: "Use the inputs as parameters and return the outputs to the caller.",
             },
             Self::SharesVariables => Rule {
                 title: "Lines that share some variables with the code around them",
@@ -195,9 +170,8 @@ impl Code {
                 title: "Checks that only raise errors",
                 why: "The checks give nothing back, so the reader can skip them and get to what \
                       the function does.",
-                fix: "Move the checks into a new function that takes `needs`, and call it as a \
-                      statement of its own. Keep the call where the checks were so that errors \
-                      still happen first.",
+                fix: "Pass the inputs to a helper that performs the checks in order. Call it \
+                      where the checks were so that errors still happen first.",
             },
             Self::ReturnsAlways => Rule {
                 title: "Lines that finish the function",
@@ -256,10 +230,6 @@ impl Code {
         }
     }
 }
-
-const LONG: &str = "A reader has to keep a long function in their head to change any part of it \
-                    safely. The time is an estimate from the words a person would say if they \
-                    read the code out loud.";
 
 /// Explain what the confidence of a split means.
 #[must_use]

@@ -141,8 +141,7 @@ pub(in crate::splits::planner) fn plan(
     let mut flow = trace(function);
     flow.anchors.retain(|a| !syntax.yields.contains(&a.offset));
     let barriers = scopes.barriers(function, &flow, syntax);
-    let mut subject = Subject::new(source, &flow, &[]);
-    subject.planning = true;
+    let subject = Subject::new(source, &flow);
     let mut plan = Vec::new();
     for (index, branch) in branches.into_iter().enumerate() {
         let mut op = operation(&branch.body, &subject, &barriers, newlines)?;

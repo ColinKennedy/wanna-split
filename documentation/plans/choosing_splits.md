@@ -31,7 +31,7 @@ For each useful split, include a near miss that should stay together.
 | --- | --- |
 | [Writing settings](../../experiments/results/colin-kennedy/index.html#a0b392) | Move 132–137. Keeping load, update and save visible justifies moving most of the method. Keep the mapping assignment in the caller and restore the lock on exactly the original path. |
 | [Collecting test names](../../experiments/results/colin-kennedy/index.html#d23de9) | Move 73–81. Keep dispatch by node type in the caller. The helper owns both the direct lookup and the fallback. An unrelated nested function should not veto this range. |
-| [Parsing block order](../../experiments/results/colin-kennedy/index.html#9f5a91) | Show 100–106 and 112–118 as two calls to one helper. Compare the operations and binding roles across both sites. Reading time alone cannot establish equivalence. |
+| [Parsing block order](../../experiments/results/colin-kennedy/index.html#9f5a91) | Show 100–106 and 112–118 as two calls to one helper. Compare the operations and binding roles across both sites. |
 | [Downloading repositories](../../experiments/results/colin-kennedy/index.html#0a2b0a) | Move 900–924 together. Keep the root and rejected list in the caller. Show explicitly that the helper appends to that list while returning the downloaded repositories. |
 | [Choosing an environment](../../experiments/results/colin-kennedy/index.html#ea742b) | Move 415–435 with one input, the original version setting. Preserve the warning, cache key and cache update. |
 | [Configuring dynamic modules](../../experiments/results/colin-kennedy/index.html#0acac3) | Isolate 445–449. The detailed filtering in this single statement interrupts the higher-level steps around it. |
@@ -350,8 +350,8 @@ if the planner or list changes.
 - Reconsider the [existing split rules](../designs/splits.md), weights,
   thresholds and codes as needed. Keep old results reproducible and avoid
   silently assigning new meanings to old diagnostics.
-- Keep planner output stable through the [removal of the unused
-  reading-time estimator](reading_time_and_splits.md).
+- Use [the report comparison](../../experiments/results/reading_time.md#checking-the-replacement)
+  to catch unintended changes in plan order, interfaces and suppressions.
 
 ## Work backward from the caller
 
@@ -473,7 +473,7 @@ reduce the information crossing the boundary.
 | Huge clean suffix | Check whether the caller becomes a wrapper or loses a key decision, as in the [package bump example](../designs/wanna_split.md). |
 | Many tiny helpers | Charge for every new name, navigation step, argument, unpacking operation and early-return check. |
 | Large mixed helper | Compare the resulting helper with several smaller operations. Test the existing 65% penalty and 75% cutoff against adding unrelated lines. |
-| Long identifiers | Repeat analysis after consistent, scope-aware renaming of locals. Compare boundaries separately from changes to reading time. |
+| Long identifiers | Repeat analysis after consistent, scope-aware renaming of locals. Check whether the same boundaries still win. |
 | Repeated lint runs | Check whether following the first recommendation causes further unnecessary fragmentation. |
 
 ### Behavioral checks
@@ -552,7 +552,7 @@ ignore useful advice or follow poor advice too literally.
 
 ## What the comparisons support
 
-The [inlining exercise](reading_time_and_splits.md) asks whether wanna-split can
+The [inlining exercise](../../experiments/results/reading_time.md#hand-inlined-functions) asks whether wanna-split can
 recover recognizable steps after their bodies replace their calls. The
 [control flow checks](returns_raises_and_codes.md) ask whether moving those
 steps preserves behavior. Neither compares two plausible ways to organize
@@ -575,16 +575,11 @@ how often an editor improves code after receiving wanna-split output. The six ca
 give little support for letting a score choose a single best rewrite. Further
 experiments on those same cases count as tuning.
 
-One revealing example is a 52-second argument parser. A reader looking for
-an option can scan a single list of declarations. Splitting creation,
-optional flags and validation across helpers adds places to search. Reducing
-the longest reading time rewards that change even when graders prefer the
-list together.
-
-The [inlining exercise](reading_time_and_splits.md) recovered 19 of 21
-boundaries at half overlap and 13 nearly exactly on eight tuning functions.
-Use that as a development check. The 22-second `_bump` and 52-second parser
-are useful opposing cases for the time gate.
+Use the [historical inlining results](../../experiments/results/reading_time.md)
+as a development check. Keep the short `_bump` workflow and the long
+argument parser as opposing cases. A useful recommendation can hide
+mechanics in the first. In the second, a single list lets a reader find
+an option without searching several helpers.
 
 ## Run a controlled Claude comparison
 
@@ -622,14 +617,12 @@ python -I -B experiments/cases/shipping/check.py runs/shipping-haiku/review
 
 ### Shipping pilot
 
-The [fixture](../../experiments/cases/shipping/source.py) has 78 words and
-takes 23.4 seconds under the existing wanna-split estimate. The default skips it.
-With `--soft-limit 1` the neighboring checkout's release binary recommends
-lines 2–9 and 11–21. The latter includes the minimum charge. The hand-written
+The [fixture](../../experiments/cases/shipping/source.py) tests whether
+the minimum charge remains visible in the caller. The [pilot](../../experiments/results/reading_time.md#shipping-pilot)
+used hand-written
 [first-level](../../experiments/cases/shipping/first.txt) and
-[nested](../../experiments/cases/shipping/deep.txt) guidance instead end
-the weight calculation at line 18. These are reference inputs, independent
-of any future algorithm.
+[nested](../../experiments/cases/shipping/deep.txt) guidance. Both end
+the weight calculation at line 18. Keep them as fixed reference inputs.
 
 In one trial with `claude-haiku-5-5`, the unaided rewrite made four helpers
 and left destination and postal-code lookup in the caller. First-level
@@ -659,11 +652,9 @@ blind preference vote and one example cannot establish which display wins.
    operation together, splitting inside it, promoting its steps to the
    caller and ignoring the suggestion. A judge's preference alone cannot
    tell which instruction the editor followed.
-4. Test the time gate independently. Compare unrestricted discovery with
-   30/45-second gating, time used only for priority, and no time signal.
-   Include functions where wanna-split stays silent. Track missed useful clusters,
-   needless edits and hard failures with no actionable split. Decide whether
-   time deserves an independent warning or CI failure from these results.
+4. Include functions where wanna-split stays silent. Measure useful clusters
+   missed in mixed workflows and unnecessary suggestions in coherent ones.
+   Stratify by function size to expose any bias toward long ranges.
 5. Freeze the [rubric](../../experiments/judge-v2.md) and the displays before
    using untouched functions. Exclude the seven pilot functions, their
    [alert](../../experiments/results/batching.md) and

@@ -9,30 +9,14 @@ use crate::dataflow::{Block, Dataflow, Statement};
 use crate::graph::{
     find_needed, find_rewritten, follow, Event, Known, NameSet, Route, Step, Value,
 };
-use crate::speech::SpokenWord;
-
-/// Reading a call to the new function costs about this much, besides its values.
-const CALL_WORDS: usize = 3;
-/// The caller also has to read "result", "if result is not none" and "return result".
-const EARLY_RETURN_WORDS: usize = 8;
-/// A split which saves the reader less than this is not worth making.
-const MINIMUM_WORDS_SAVED: usize = 8;
-/// Every new function is one more name to learn, so a small split must earn it.
-const SPLIT_COST: f64 = 2.0;
 /// At or above this, only a few values cross between the two functions.
 pub const CLEAN_CONFIDENCE: f64 = 0.75;
 /// Below this, too many values cross between the two functions to move code safely.
 pub const CAREFUL_CONFIDENCE: f64 = 0.5;
-/// Below this, there is no separation to speak of.
-const MINIMUM_CONFIDENCE: f64 = 0.3;
 /// A variable that might not have a value yet always needs a closer look.
 const UNSET_CONFIDENCE: f64 = 0.7;
 /// Telling the caller whether to stop is a second result, and an easy one to get wrong.
 const SIGNAL_PENALTY: f64 = 0.35;
-/// Moving more of the function than this mostly moves the problem.
-const LARGE_SHARE: f64 = 0.65;
-/// Moving more of the function than this leaves little more than a wrapper behind.
-const LARGEST_SHARE: f64 = 0.75;
 /// Moving this many variables away is enough for the full reward.
 const FULL_REWARD: usize = 3;
 
@@ -58,8 +42,6 @@ pub struct Split {
     pub code: Code,
     /// How cleanly the variables separate, from 0 to 1. It is not a probability.
     pub confidence: f64,
-    /// The words that the reader no longer needs to read in the original function.
-    pub words_saved: usize,
     /// The values that the new function needs.
     pub inputs: Vec<String>,
     /// The values that the original function needs back.
@@ -76,80 +58,15 @@ pub struct Split {
     pub raises: bool,
     /// Whether the new function has to be `async`.
     pub awaits: bool,
-    has_little_benefit: bool,
-}
-
-/// Find the best parts to split out of a function, in source code order.
-///
-/// Recommendations never overlap one another.
-#[must_use]
-pub fn recommend(source: &str, flow: &Dataflow, spoken: &[SpokenWord]) -> Vec<Split> {
-    let subject = Subject::new(source, flow, spoken);
-    let candidates = flow
-        .blocks
-        .iter()
-        .flat_map(|block| subject.find_candidates(block))
-        .filter(|split| split.confidence >= MINIMUM_CONFIDENCE)
-        .collect();
-
-    choose_best_together(candidates)
-}
-
-/// Choose the splits which are worth the most in total, without any overlaps.
-///
-/// Taking the single best split first would favor one large split over several
-/// smaller ones that each hold one idea.
-fn choose_best_together(mut candidates: Vec<Split>) -> Vec<Split> {
-    candidates.sort_by_key(|split| split.range.end());
-
-    // `best[count]` is the most that the first `count` candidates can be worth.
-    let mut best = vec![0.0];
-
-    for (index, split) in candidates.iter().enumerate() {
-        let with_split = worth(split) + best[count_before(&candidates, split)];
-        best.push(with_split.max(best[index]));
-    }
-
-    let mut chosen = Vec::new();
-    let mut count = candidates.len();
-
-    while count > 0 {
-        if best[count] > best[count - 1] {
-            let split = &candidates[count - 1];
-            chosen.push(split.clone());
-            count = count_before(&candidates, split);
-        } else {
-            count -= 1;
-        }
-    }
-
-    chosen.reverse();
-
-    chosen
-}
-
-/// Count the candidates that end before `split` starts. They must be in order.
-fn count_before(candidates: &[Split], split: &Split) -> usize {
-    candidates.partition_point(|other| other.range.end() <= split.range.start())
-}
-
-/// Prefer confident splits first and then larger ones.
-#[allow(clippy::cast_precision_loss)]
-fn worth(split: &Split) -> f64 {
-    let benefit = if split.has_little_benefit { 0.5 } else { 1.0 };
-
-    benefit * split.confidence.powi(2) * (split.words_saved as f64).sqrt() - SPLIT_COST
 }
 
 /// A function and everything that is known about it.
 struct Subject<'a> {
-    planning: bool,
     /// A verified group of bare exits and a final binding can return an
     /// explicit success flag alongside that value in an outline.
     guarded_result: Option<TextRange>,
     source: &'a str,
     flow: &'a Dataflow,
-    spoken: &'a [SpokenWord],
     /// What is known before each step. It is empty for steps that never run.
     known: Vec<Option<Rc<Known>>>,
     /// The variables whose value may still be read, before each step.
@@ -161,7 +78,7 @@ struct Subject<'a> {
 }
 
 impl<'a> Subject<'a> {
-    fn new(source: &'a str, flow: &'a Dataflow, spoken: &'a [SpokenWord]) -> Self {
+    fn new(source: &'a str, flow: &'a Dataflow) -> Self {
         let start = Known {
             maybe_written: flow.parameters.clone(),
             written: flow.parameters.clone(),
@@ -169,11 +86,9 @@ impl<'a> Subject<'a> {
         };
 
         Self {
-            planning: false,
             guarded_result: None,
             source,
             flow,
-            spoken,
             known: follow(&flow.steps, &(0..flow.steps.len()), start),
             needed: find_needed(&flow.steps),
             rewritten: find_rewritten(&flow.steps),
@@ -239,13 +154,6 @@ impl<'a> Subject<'a> {
         names.sort();
 
         names
-    }
-
-    fn count_words(&self, range: TextRange) -> usize {
-        let start = |word: &SpokenWord| word.range.start() < range.start();
-        let end = |word: &SpokenWord| word.range.end() <= range.end();
-
-        self.spoken.partition_point(end) - self.spoken.partition_point(start)
     }
 }
 
@@ -364,14 +272,7 @@ impl Run<'_> {
     }
 
     fn to_split(&self, traces: &[Trace]) -> Option<Split> {
-        let words = self.subject.count_words(self.range);
-
-        let share = share(words, self.subject.spoken.len());
-
-        if (!self.subject.planning
-            && (words < CALL_WORDS + MINIMUM_WORDS_SAVED || share > LARGEST_SHARE))
-            || !self.can_move()
-        {
+        if !self.can_move() {
             return None;
         }
 
@@ -394,37 +295,16 @@ impl Run<'_> {
         let written = self.join(|uses| &uses.written);
         // A definitely unbound local cannot be passed. Its binding must move
         // with the read, or the helper would look it up as a global instead.
-        if self.subject.planning
-            && !crossing
-                .read
-                .without(&crossing.maybe_ready)
-                .without(&written)
-                .is_empty()
+        if !crossing
+            .read
+            .without(&crossing.maybe_ready)
+            .without(&written)
+            .is_empty()
         {
             return None;
         }
-        let mut inputs = inputs.and(&crossing.maybe_ready);
+        let inputs = inputs.and(&crossing.maybe_ready);
         let unset = Self::find_unset(&crossing, &inputs);
-
-        for name in inputs.clone().iter() {
-            if !self.subject.planning
-                && matches!(self.subject.flow.names[name].as_str(), "self" | "cls")
-            {
-                inputs.remove(name);
-            }
-        }
-
-        let mut caller_words = CALL_WORDS + inputs.iter().count() + outputs.iter().count();
-
-        if matches!(returns, Returns::IfNotNone | Returns::WithSignal) {
-            caller_words += EARLY_RETURN_WORDS;
-        }
-
-        let words_saved = words.saturating_sub(caller_words);
-
-        if !self.subject.planning && words_saved < MINIMUM_WORDS_SAVED {
-            return None;
-        }
 
         // An input that changes, or is replaced, is shared with the code after it.
         let mut updated = self.join(|uses| &uses.changed).and(&crossing.needed);
@@ -432,7 +312,7 @@ impl Run<'_> {
         let updated = updated.and(&inputs);
         // The caller still mentions an input, even if it gets another value here.
         let moved = written.without(outputs).without(&inputs);
-        if self.subject.planning && self.leaves_unbound_read(&moved, traces) {
+        if self.leaves_unbound_read(&moved, traces) {
             return None;
         }
         let confidence = self.rate(&inputs, outputs, &updated, &unset, &moved, returns);
@@ -441,7 +321,6 @@ impl Run<'_> {
             range: self.range,
             code: self.choose_code(&crossing, &updated, returns, confidence),
             confidence,
-            words_saved,
             inputs: self.subject.to_strings(&inputs),
             outputs: self.subject.to_strings(outputs),
             updated: self.subject.to_strings(&updated),
@@ -450,7 +329,6 @@ impl Run<'_> {
             returns,
             raises: self.uses.iter().any(|uses| uses.raises),
             awaits: self.uses.iter().any(|uses| uses.awaits),
-            has_little_benefit: self.has_little_benefit(share),
         })
     }
 
@@ -619,13 +497,6 @@ impl Run<'_> {
         confidence.clamp(0.05, 0.95)
     }
 
-    /// Check if a split would mostly move the problem, or rename a single step.
-    fn has_little_benefit(&self, share: f64) -> bool {
-        let is_single_step = matches!(self.statements, [only] if !only.is_compound);
-
-        is_single_step || share > LARGE_SHARE
-    }
-
     /// Count the groups of statements that share no variables that they write or change.
     fn count_ideas(&self, outputs: &NameSet) -> usize {
         let mut shared = self.join(|uses| &uses.written);
@@ -744,11 +615,6 @@ impl Crossing {
     }
 }
 
-#[allow(clippy::cast_precision_loss)]
-fn share(part: usize, whole: usize) -> f64 {
-    part as f64 / whole.max(1) as f64
-}
-
 /// Check if the line above `offset` is blank, a comment or opens an indented body.
 fn starts_paragraph(source: &str, offset: TextSize) -> bool {
     let above = source[..offset.to_usize()].lines().rev().nth(1);
@@ -769,3 +635,5 @@ fn ends_paragraph(source: &str, offset: TextSize) -> bool {
 
 pub mod planner;
 mod safety;
+#[cfg(test)]
+mod tests;

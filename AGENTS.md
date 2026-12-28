@@ -1,7 +1,7 @@
 # Repository Guidelines
 
-`wanna-split` estimates how long a person takes to read each Python
-function and recommends where to split the long ones.
+`wanna-split` recommends groups of Python statements that could become
+private helpers. The CLI and the evaluation runner use the same planner.
 
 Whenever you write a new feature, look at `documentation/` first.
 

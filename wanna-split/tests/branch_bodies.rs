@@ -1,5 +1,4 @@
 //! The caller retains every decision. A plan covers all corresponding bodies.
-use wanna_split::score::{score_source, Settings};
 use wanna_split::splits::planner::{analyze, render, Style};
 
 const STYLES: [Style; 5] = [
@@ -173,7 +172,7 @@ fn a_yielded_value_can_hide_a_change_to_an_input() {
 }
 
 #[test]
-fn the_ordinary_planner_and_reading_time_analysis_still_reject_yield_ranges() {
+fn only_delegated_generator_bodies_can_include_yields() {
     let unrelated = r#"def stream(path):
     text = path.read_text()
     records = text.splitlines()
@@ -182,15 +181,16 @@ fn the_ordinary_planner_and_reading_time_analysis_still_reject_yield_ranges() {
         yield entries
 "#;
     assert!(analyze(unrelated, 3).unwrap().is_empty());
-    let settings = Settings {
-        soft_limit: 0.0,
-        ..Settings::default()
-    };
-    let scores = score_source(PAGES, &settings).unwrap();
-    assert!(scores[0]
-        .splits
-        .iter()
-        .all(|s| !PAGES[s.range].contains("yield")));
+
+    let findings = analyze(PAGES, 3).unwrap();
+    for op in findings[0].plans.iter().flatten() {
+        let contains_yield = PAGES
+            .lines()
+            .take(op.end)
+            .skip(op.start - 1)
+            .any(|line| line.trim_start().starts_with("yield "));
+        assert_eq!(op.yield_from, contains_yield, "{op:?}");
+    }
 }
 
 const SHIPPING: &str = r#"def review(shipment, policy):
