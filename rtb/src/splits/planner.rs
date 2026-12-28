@@ -20,6 +20,7 @@ mod sections;
 mod strategies;
 mod terminal;
 mod traversal;
+mod validated_record;
 mod writeback;
 
 use super::*;
@@ -478,6 +479,9 @@ pub struct Operation {
     /// The final RHS belongs to the helper. The indexed store stays in the loop.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub assignment: Option<IndexedAssignment>,
+    /// Evaluate this append receiver in the caller after constructing the record.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub caller_append: Option<String>,
     /// Delegate to a generator in the original branch without collecting it.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub yield_from: bool,
@@ -713,6 +717,18 @@ fn candidate(
     };
     if barriers.excludes_except(&split, ownership) {
         return None;
+    }
+    if size == 2 && split.raises && split.outputs.is_empty() {
+        if let Some(op) = validated_record::operation(body, &split, &hidden, syntax, source) {
+            let (start, end) = whole_lines(source, range, newlines)?;
+            return Some(Candidate {
+                range,
+                substantive: Some(range),
+                size,
+                value: 4 * op.hidden.len() - op.inputs.len(),
+                op: Operation { start, end, ..op },
+            });
+        }
     }
     let setup = size == 1 && configuration::setup(body, &split);
     let scoped_effect = !checks
@@ -1162,6 +1178,13 @@ fn describe(text: &mut String, op: &Operation, style: Style, depth: usize) {
         op.inputs.join(", ")
     )
     .unwrap();
+    if let (Some(target), [record]) = (&op.caller_append, op.outputs.as_slice()) {
+        writeln!(
+            text,
+            "{indent}  Keep repeated lookups in their original branches and preserve the := test for the optional field. Return {record} on success. Only then evaluate {target}.append({record}) in the caller at the same indentation as the helper call."
+        )
+        .unwrap();
+    }
     if let Some(call) = &op.repeated_call {
         writeln!(
             text,
