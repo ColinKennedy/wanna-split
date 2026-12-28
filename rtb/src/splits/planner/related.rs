@@ -1,5 +1,8 @@
 //! Evidence that multiple outputs belong to one operation.
-use super::{assignment, inputs, sections::append_receiver, Split, Statement, Syntax, Uses};
+use super::{
+    assignment, inputs, mutation::has_write, sections::append_receiver, Split, Statement, Syntax,
+    Uses,
+};
 use crate::dataflow::has_assignment;
 use ruff_python_ast::{
     comparable::ComparableStmt, CmpOp, ExceptHandler, Expr, ExprCall, Operator, Stmt, StmtIf,
@@ -292,7 +295,7 @@ fn repeated_flush(
         return None;
     }
     for step in extra {
-        if has_assignment(appended(step, items)?) {
+        if has_write(appended(step, items)?) {
             return None;
         }
     }
@@ -337,8 +340,8 @@ pub(super) fn flushed_cursor(body: &[Stmt], split: &Split, hidden: &[String]) ->
     if !scan.orelse.is_empty()
         || !reads(&scan.test, observed)
         || !reads(&branch.test, observed)
-        || has_assignment(&scan.test)
-        || has_assignment(&branch.test)
+        || has_write(&scan.test)
+        || has_write(&branch.test)
         || ComparableStmt::from(read) != ComparableStmt::from(next)
         || otherwise.test.is_some()
         || increment.target.as_name_expr()?.id.as_str() != count

@@ -55,6 +55,7 @@ fn changing_a_captured_binding_can_change_what_the_wrapper_calls() {
             "@track\n        def wrap(value: Item)",
         ),
         ADAPTER.replace("decorate(value, mode)", "decorate(value, rows)"),
+        ADAPTER.replace("if mode in", "if mode.history.pop() in"),
         ADAPTER.replace("send(item)", "wrap(item)"),
         ADAPTER.replace("    def save(item):", "    del mode\n    def save(item):"),
         ADAPTER.replace(
@@ -98,6 +99,12 @@ fn do_not_move_an_unrelated_final_lookup_or_a_simple_return() {
     for source in [
         ADAPTER.replace("in results]", "in rows]"),
         ADAPTER.replace("self.load(self.label)", "load(rows)"),
+        ADAPTER.replace("self.load(self.label)", "self.pop(self.label)"),
+        ADAPTER.replace("if self.label:", "if self.labels.pop():"),
+        ADAPTER.replace(
+            "decorate(value, theme)",
+            "decorate(value, theme, self.labels.pop())",
+        ),
         ADAPTER.replace("decorate(value, theme)", "decorate(value, mode)"),
         ADAPTER.replace("return results", "return rows"),
         ADAPTER.replace("in results]", "in results if valid(value)]"),

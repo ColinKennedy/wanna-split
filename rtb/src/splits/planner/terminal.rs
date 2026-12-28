@@ -1,6 +1,6 @@
 //! A checked lookup and the construction of its successful result are
 //! separate jobs. The caller can return the builder call directly.
-use super::{assignment, inputs, Split, Syntax};
+use super::{assignment, inputs, mutation::has_write, Split, Syntax};
 use crate::dataflow::has_assignment;
 use ruff_python_ast::{Expr, Stmt};
 use ruff_text_size::Ranged;
@@ -92,7 +92,7 @@ pub(super) fn optional_map(body: &[Stmt], syntax: &Syntax, split: &Split) -> Opt
     let [setup, transform] = branch.body.as_slice() else {
         return None;
     };
-    let (temp, Expr::Call(call)) = assignment(setup)? else {
+    let (temp, source @ Expr::Call(call)) = assignment(setup)? else {
         return None;
     };
     let (collection, Expr::ListComp(map)) = assignment(transform)? else {
@@ -114,7 +114,9 @@ pub(super) fn optional_map(body: &[Stmt], syntax: &Syntax, split: &Split) -> Opt
         && inputs(&call.func).any(|n| n == config)
         && derives(&map.elt, item)
         && derives(&map.elt, temp)
-        && !has_assignment(&branch.test))
+        && !has_write(&branch.test)
+        && !has_write(source)
+        && !has_write(&map.elt))
     .then(|| collection.to_owned())
 }
 

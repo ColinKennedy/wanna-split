@@ -93,6 +93,12 @@ fn require_one_private_lookup_a_raising_miss_and_one_unconditional_publication()
         ),
         ("else:", "elif self.enabled:"),
         ("PATTERN.parse(self.source)", "PATTERN.parse(data)"),
+        ("PATTERN.parse", "self.cache.pop"),
+        ("parts.read", "parts.pop"),
+        (
+            "bad source {self.source}",
+            "bad source {self.sources.pop()}",
+        ),
         ("parts.read(\"location\")", "another.read(\"location\")"),
         ("parts.read(\"location\")", "parts.read(\"title\")"),
         ("entry[\"region\"]", "entry[\"title\"]"),

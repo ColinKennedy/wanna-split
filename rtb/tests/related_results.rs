@@ -252,6 +252,9 @@ fn an_incomplete_or_different_flush_cannot_hide_the_counter() {
         COLLECT.replacen("device.consume(pending)", "device.consume(1)", 1),
         COLLECT.replace("if pending:", "if channel:"),
         COLLECT.replace("if sample.tagged:", "if device.active:"),
+        COLLECT.replace("sample is not None", "sample is not None and channel.pop()"),
+        COLLECT.replace("sample.tagged", "sample.tagged and channel.flags.pop()"),
+        COLLECT.replace("decode(channel)", "decode(channel.pop())"),
         COLLECT.replace("pending += 1", "pending = 1"),
         COLLECT.replace("events = []", "events = device.events"),
         COLLECT.replace(

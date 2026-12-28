@@ -53,6 +53,24 @@ fn emit_the_selected_value_and_the_continuation_with_distinct_interfaces() {
 }
 
 #[test]
+fn an_emission_cannot_also_consume_an_input() {
+    for (from, to, start) in [
+        ("replace(symbol)", "replace(symbol.pop())", 4),
+        ("items[cursor:i]", "items.pop(cursor)", 16),
+    ] {
+        let source = STREAM.replace(from, to);
+        let findings = analyze(&source, 3).unwrap();
+        assert!(
+            findings
+                .iter()
+                .flat_map(|f| f.plans.iter().flatten())
+                .all(|op| op.start != start),
+            "{source}"
+        );
+    }
+}
+
+#[test]
 fn exclude_unrelated_effects_foreign_receivers_and_repeated_partial_writes() {
     for source in [
         STREAM.replace("out.indent()", "audit(items)"),

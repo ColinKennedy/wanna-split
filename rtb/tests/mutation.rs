@@ -57,9 +57,15 @@ fn move_validation_and_rewrites_instead_of_just_the_error_text() {
 fn keep_unrelated_work_and_escaping_or_replaced_bindings_out_of_mapping_updates() {
     for source in [
         OPTIONS.replace("entry.hex()", "default()"),
+        OPTIONS.replace("entry.hex()", "convert(entry, defaults.pop())"),
+        OPTIONS.replace(
+            "raise LookupError(field)",
+            "raise LookupError(field, errors.pop())",
+        ),
         OPTIONS.replace("settings[field] =", "registry[field] ="),
         OPTIONS.replace("settings.pop('token')", "settings.pop('port')"),
         OPTIONS.replace("encode(token)", "encode(field)"),
+        OPTIONS.replace("encode(token)", "encode(token, keys.popitem())"),
         OPTIONS.replace("token = ", "audit()\n            token = "),
         OPTIONS.replace(
             "token = ",
@@ -121,6 +127,9 @@ fn one_append_must_receive_the_dependent_results_of_the_same_read() {
         ENTRIES.replace("table, column", "registry, column"),
         ENTRIES.replace("table, column", "table, transform(column)"),
         ENTRIES.replace("reader.done", "foreign.done"),
+        ENTRIES.replace("reader.done(Stop)", "reader.done(reader.flags.popleft())"),
+        ENTRIES.replace("table, None", "table, reader.defaults.pop()"),
+        ENTRIES.replace("table, column)", "table, column, key=reader.keys.pop())"),
         ENTRIES.replace("reader.parse(table, column)", "other.parse(table, column)"),
         ENTRIES.replace("column, cell", "column, column"),
         ENTRIES.replace("table.entries.append", "registry.entries.append"),
@@ -182,6 +191,7 @@ fn direct_removal_needs_neither_an_alias_nor_a_final_transition() {
 fn preserve_the_context_barrier_for_unrelated_or_escaping_work() {
     for source in [
         HISTORY.replace("samples.popleft", "stream.other.popleft"),
+        HISTORY.replace("meter.read()", "meter.pop()"),
         HISTORY.replace("samples.append", "meter.samples.append"),
         HISTORY.replace("stream.done =", "meter.done ="),
         HISTORY.replace("stream.done =", "stream.other ="),

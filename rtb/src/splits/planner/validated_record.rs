@@ -1,7 +1,10 @@
 //! A failed lookup raises. On success, build one record before evaluating
 //! the destination of the final append, which still belongs to the caller.
-use super::{assignment, Operation, Split, Syntax};
-use crate::dataflow::has_assignment;
+use super::{
+    assignment,
+    mutation::{changes_container, has_write},
+    Operation, Split, Syntax,
+};
 use ruff_python_ast::{CmpOp, Expr, Stmt, StmtIf};
 use ruff_text_size::Ranged;
 
@@ -12,8 +15,10 @@ fn field<'a>(value: &'a Expr, parsed: &str) -> Option<(&'a str, &'a str)> {
     let [Expr::StringLiteral(key)] = call.arguments.args.as_ref() else {
         return None;
     };
-    (method.value.as_name_expr()?.id == parsed && call.arguments.keywords.is_empty())
-        .then_some((method.attr.as_str(), key.value.to_str()))
+    (method.value.as_name_expr()?.id == parsed
+        && call.arguments.keywords.is_empty()
+        && !changes_container(value))
+    .then_some((method.attr.as_str(), key.value.to_str()))
 }
 
 /// The optional field must extend the fresh dictionary with the tested value.
@@ -122,8 +127,8 @@ pub(super) fn operation(
     if receiver == input
         || early_read(receiver)
         || hidden.iter().any(|name| early_read(name))
-        || has_assignment(value)
-        || has_assignment(failure.exc.as_deref()?)
+        || has_write(value)
+        || has_write(failure.exc.as_deref()?)
         || ![input, receiver]
             .iter()
             .all(|&n| split.inputs.iter().any(|s| s == n))

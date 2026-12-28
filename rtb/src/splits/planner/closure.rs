@@ -1,6 +1,6 @@
 //! A helper can own a terminal rewrite when the local function, its
 //! captured alias and every eager use move together.
-use super::{assignment, Dataflow, Event, OwnedClosure, Split, Syntax};
+use super::{assignment, mutation::has_write, Dataflow, Event, OwnedClosure, Split, Syntax};
 use ruff_python_ast::{Expr, Stmt, StmtFunctionDef};
 use ruff_text_size::Ranged;
 use std::collections::HashSet;
@@ -44,7 +44,7 @@ pub(super) fn adapter(body: &[Stmt], flow: &Dataflow, split: &Split) -> Option<O
     if original.start() != split.range.start()
         || choice.end() != split.range.end()
         || !choice.elif_else_clauses.is_empty()
-        || crate::dataflow::has_assignment(&choice.test)
+        || has_write(&choice.test)
     {
         return None;
     }

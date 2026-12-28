@@ -4,12 +4,54 @@
 mod history;
 
 use super::{assignment, inputs, Dataflow, Returns, Split, Uses};
-use crate::dataflow::has_assignment;
 use ruff_python_ast::{
-    comparable::ComparableExpr, Arguments, CmpOp, Expr, Stmt, StmtIf, StmtWhile, UnaryOp,
+    comparable::ComparableExpr, helpers::any_over_expr, Arguments, CmpOp, Expr, Stmt, StmtIf,
+    StmtWhile, UnaryOp,
 };
 use ruff_text_size::Ranged;
 use std::collections::HashSet;
+
+/// A call used as a value may also change a container, even through a
+/// field or alias. Calls on the intended receiver are checked separately.
+pub(super) fn changes_container(expr: &Expr) -> bool {
+    let Some(method) = expr
+        .as_call_expr()
+        .and_then(|call| call.func.as_attribute_expr())
+    else {
+        return false;
+    };
+    matches!(
+        method.attr.as_str(),
+        "add"
+            | "append"
+            | "appendleft"
+            | "clear"
+            | "difference_update"
+            | "discard"
+            | "extend"
+            | "extendleft"
+            | "insert"
+            | "intersection_update"
+            | "pop"
+            | "popitem"
+            | "popleft"
+            | "remove"
+            | "reverse"
+            | "rotate"
+            | "setdefault"
+            | "sort"
+            | "symmetric_difference_update"
+            | "update"
+            | "__delitem__"
+            | "__setitem__"
+    )
+}
+
+/// Check a value or condition that must not perform another write.
+/// Include nested calls, such as a default popped inside a reader call.
+pub(super) fn has_write(expr: &Expr) -> bool {
+    any_over_expr(expr, |e| e.is_named_expr() || changes_container(e))
+}
 
 pub(super) fn target(
     body: &[Stmt],
@@ -98,7 +140,7 @@ fn method(value: &Expr) -> Option<(&str, &str, &Arguments)> {
 
 fn branch(stmt: &Stmt) -> Option<&StmtIf> {
     let node = stmt.as_if_stmt()?;
-    (node.elif_else_clauses.is_empty() && !has_assignment(&node.test)).then_some(node)
+    (node.elif_else_clauses.is_empty() && !has_write(&node.test)).then_some(node)
 }
 
 fn append(stmt: &Stmt) -> Option<(&Expr, &Expr)> {
@@ -110,7 +152,7 @@ fn append(stmt: &Stmt) -> Option<(&Expr, &Expr)> {
     (method.attr.as_str() == "append"
         && call.arguments.keywords.is_empty()
         && !value.is_starred_expr()
-        && !has_assignment(value))
+        && !has_write(value))
     .then_some((&method.value, value))
 }
 
@@ -125,7 +167,7 @@ fn entries(step: &StmtWhile, reader: &str, owner: &str, hidden: &[String]) -> Op
     let (field, record) = append(store)?;
     let parts = &record.as_tuple_expr()?.elts;
     if !step.orelse.is_empty()
-        || has_assignment(test)
+        || has_write(test)
         || method(test)?.0 != reader
         || attribute(field)?.0 != owner
         || parts.len() != hidden.len()
@@ -143,7 +185,7 @@ fn entries(step: &StmtWhile, reader: &str, owner: &str, hidden: &[String]) -> Op
                 .any(|arg| matches!(arg, Expr::Name(n) if n.id == input))
         };
         if object != reader
-            || has_assignment(value)
+            || has_write(value)
             || !takes(owner)
             || prior.is_some_and(|previous| !takes(previous))
             || part.as_name_expr()?.id != name
@@ -161,7 +203,7 @@ fn keyed_store<'a>(stmt: &'a Stmt, owner: &str) -> Option<(&'a Expr, &'a Expr)> 
         return None;
     };
     (target.value.as_name_expr()?.id == owner
-        && !has_assignment(&assign.value)
+        && !has_write(&assign.value)
         && !reads(&assign.value, owner))
     .then_some((&target.slice, &assign.value))
 }
@@ -180,12 +222,12 @@ fn validation(stmt: &Stmt, schema: &str, key: &str, owner: &str) -> Option<()> {
     let mut needed: HashSet<_> = inputs(exception).collect();
     for stmt in details.iter().rev() {
         let (name, value) = assignment(stmt)?;
-        if !needed.remove(name) || has_assignment(value) {
+        if !needed.remove(name) || has_write(value) {
             return None;
         }
         needed.extend(inputs(value));
     }
-    (!needed.contains(owner) && !has_assignment(exception) && failure.cause.is_none()).then_some(())
+    (!needed.contains(owner) && !has_write(exception) && failure.cause.is_none()).then_some(())
 }
 
 /// A table checks each key before its value is converted in place. Then
@@ -202,7 +244,7 @@ fn normalize(body: &[Stmt], owner: &str) -> Option<()> {
     let (last, checks) = step.body.split_last()?;
     if !table.is_dict_expr()
         || reads(table, owner)
-        || has_assignment(table)
+        || has_write(table)
         || step.is_async
         || !step.orelse.is_empty()
         || !args.is_empty()

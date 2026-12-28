@@ -1,6 +1,6 @@
 //! A bounded history belongs to its owner even when the local reference
 //! and the removal method are the only names used to update it.
-use super::{append, assignment, attribute, branch, method};
+use super::{append, assignment, attribute, branch, changes_container, method};
 use ruff_python_ast::{BoolOp, Expr, Stmt, StmtWhile};
 
 /// The measurement supplies both a cutoff for older entries and part of
@@ -17,6 +17,7 @@ pub(super) fn owner<'a>(body: &'a [Stmt], arguments: &[String]) -> Option<&'a st
     let (collection, field) = assignment(lookup)?;
     let (owner, _) = attribute(field)?;
     if !args.is_empty()
+        || changes_container(source)
         || !arguments.iter().any(|n| n == clock)
         || cutoff.left.as_name_expr()?.id != now
         || attribute(&cutoff.right)?.0 != clock

@@ -1,7 +1,6 @@
 //! A repeated write protocol can end several different guarded operations.
 //! Keep its bookkeeping, optional preparation and final write together.
-use super::{assignment, inputs, Split};
-use crate::dataflow::has_assignment;
+use super::{assignment, inputs, mutation::has_write, Split};
 use ruff_python_ast::{comparable::ComparableStmt, Expr, Stmt};
 use ruff_text_size::{Ranged, TextSize};
 use std::collections::HashMap;
@@ -12,7 +11,7 @@ pub(super) struct Branches<'a> {
 }
 
 fn reads(value: &Expr, name: &str) -> bool {
-    !has_assignment(value) && inputs(value).any(|n| n == name)
+    !has_write(value) && inputs(value).any(|n| n == name)
 }
 
 fn on_receiver(mut expr: &Expr, name: &str) -> bool {
