@@ -32,8 +32,8 @@ the explanation and the return value. The row lookup, code constructor
 and text lookup stay in their original order. A call between two
 related statements may have effects or raise an exception.
 
-Each producer
-must contribute to the result through internal dependencies. The planner
+Each producer must contribute to the result through internal dependencies.
+The planner
 distinguishes assignments to the same name. Rebuilding two unrelated
 collections with the same scratch names gives them no common producers.
 A literal default can move with its result even if the following branches
@@ -248,7 +248,7 @@ The JSON field `converts` names the single input. The caller returns
 the helper's result directly. A bare guard and a simple projection
 do not supply this evidence.
 
-### Sharing work across exits
+### Reusing a helper at multiple sites
 
 In [the block parser](../../experiments/results/colin-kennedy/index.html#9f5a91/caller)
 two branches select different inputs for one computation. RTB compares
@@ -286,19 +286,15 @@ single attribute expression. Each call completes the conversion before
 the next initializer runs. Both loops must match after normalizing the
 source and accumulator roles.
 
-A separate pattern groups repeated report sections. Each `print_section`
+### Repeated sections
+
+The planner groups repeated report sections. Each `print_section`
 owns an empty message, heading and formatted row loop. Templates, sort
 keys and option reads stay under their original branch. The
 [report caller](../../experiments/results/colin-kennedy/index.html?set=rematch#report)
 retains the literal separators. The planner also recognizes repeated
 configuration calls on sibling receivers, keeping each receiver's action
 registration with its settings.
-
-In [version editing](../../experiments/results/colin-kennedy/index.html?set=rematch#bumpversion)
-`edits_replacement` marks a top-level call that replaces a local followed
-by conditional edits to the result. Its caller assigns back on success.
-The result may share state with the argument. Changing the call, copying
-the object or moving a write could change what other references observe.
 
 ### Building a result after a checked lookup
 
@@ -469,6 +465,12 @@ binding intact. Earlier assignments to inputs, augmented assignment,
 tracked mutation, deletion and direct method calls on the replaced
 variable rule out this case. An unbound local read needs its binding
 inside the helper or the name could resolve to a global.
+
+In [version editing](../../experiments/results/colin-kennedy/index.html?set=rematch#bumpversion)
+`edits_replacement` marks a top-level call that replaces a local followed
+by conditional edits to the result. Its caller assigns back on success.
+The result may share state with the argument. Changing the call, copying
+the object or moving a write could change what other references observe.
 
 RTB reasons about whole statements. It keeps nested calls such as
 `normpath(join(...))` intact. It cannot establish the purity of arbitrary

@@ -120,8 +120,13 @@ These targeted checks stay separate from the independent sample.
 ## 2. Does RTB find the boundaries of readable functions?
 
 The recovery cases take a readable function, replace each call to a helper
-with the helper's body and ask RTB for the original boundaries. The tests are
-offline and need no neighboring checkout.
+with the helper's body and ask RTB for the original boundaries. The
+[19-pair gallery](../../experiments/results/colin-kennedy/rematch.md)
+includes saved modules and hand-mapped ranges. Run
+`python -B -m unittest experiments.test_gallery_refresh` to check them.
+The separate, extended recovery suite uses 37 pairs and mechanically
+generated ranges. The following commands require that fixture set and
+its test harness in the checkout.
 
 ```powershell
 cargo test -p read-that-back --test recovery
@@ -129,9 +134,11 @@ python -B experiments/test_recovery.py
 python -B experiments/test_inline.py
 ```
 
-RTB gets every boundary of a function right in 6 of 37 cases and finds 12 of
-75 boundaries. Four of those six cases informed its rules. Of the 33 others,
-which were chosen without running RTB, it solves two.
+RTB gets every boundary of a function right in 7 of 37 cases and finds 16 of
+75 boundaries. Thirteen inlined functions get no suggestion. The cases
+overlap with examples used in development. The
+[independent sample](../../experiments/results/colin-kennedy/detection.md)
+measures detection outside these fixtures.
 
 The first line of each `reference.py` names its origin. Most cases come from
 `rez_developer_packages` at commit `33d13d42`, seven from Rez and one from
@@ -175,7 +182,7 @@ through the command line.
 
 The [Rust test](../../rtb/tests/recovery.rs) compares the first plan with the
 expected lines. An extra suggestion counts as a miss. It also expects silence
-on the original caller, which RTB gives in 29 of 37 cases. A miss needs a
+on the original caller, which RTB gives in 28 of 37 cases. A miss needs a
 `gap.json`. The test fails if RTB suggests anything other than what that file
 says, including the right answer. **A passing run means that nothing changed.
 It does not mean that every boundary is found.** The

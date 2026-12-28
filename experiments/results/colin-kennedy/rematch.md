@@ -16,6 +16,7 @@ replaces the package stays in the caller.
 | --- | ---: | ---: | ---: | ---: |
 | First run, `693ca0f` | 8/19 | 3/19 | 5/53 | 5/19 |
 | Planner at `3d257cd` | 19/19 | 13/19 | 17/53 | 8/19 |
+| Planner at `d23b8d2` | 19/19 | 15/19 | 22/53 | 6/19 |
 
 **Results & method** in the viewer computes the current row from the
 embedded plans. The counts above refer to the named builds. Select
@@ -54,16 +55,37 @@ a particular extraction preserves behavior.
 - [Version editing](index.html?set=rematch#bumpversion) keeps the
   replacement call and its conditional edits together. The return value
   can share state with the input.
+- [The duplicate warning](index.html?set=rematch#duplicates) hides
+  `beginning` in a separate summary calculation on lines 18–22. This
+  overlaps the longer diagnostic helper. The code constructor on 29
+  remains between the row and text lookups. If the constructor raises,
+  the text lookup must never run.
+- [Namespace setup](index.html?set=rematch#shared) includes the checks,
+  marker-file writes and selected path on lines 30–46. The complete
+  copy operation still stays inline.
 - [Dependency levels](index.html?set=rematch#levels) finds the context
   lookup but combines attribute selection and tree traversal.
 - [Plugin registration](index.html?set=rematch#plugins) groups the two
   interface tests. Both scans still have to run to completion in order.
-- [The report](index.html?set=rematch#report) tests whether RTB can find
-  several distinct operations in one long function.
+- [The report](index.html?set=rematch#report) recovers all four display
+  sections. RTB recognizes only the first part of data gathering.
+- [Expanding requirements](index.html?set=rematch#moverequirements)
+  shares a helper between two loops. The caller creates each accumulator
+  before reading the source attribute. Both suggestions begin one line
+  inside the annotated region and therefore count as overlaps.
 - [The original install command](index.html?set=rematch#pipinstall-original)
   already expands the destination, checks the directory and optionally
   creates it. Outlining that work may be useful, but it earns no credit
   for recovering an inlined function.
+
+The four functions with overlap alone are
+[the build workflow](index.html?set=rematch#bumpresults),
+[import changes](index.html?set=rematch#moveimports),
+[installation](index.html?set=rematch#pipinstall) and
+[plugin registration](index.html?set=rematch#plugins).
+The original callers newly flagged since the first run are the build
+workflow and installation. The version check in the original bump
+function now stays inline.
 
 These examples guided the changes. The [independent sample](detection.md)
 measures how often RTB flags unrelated functions that readers would split

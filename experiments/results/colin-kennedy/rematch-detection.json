@@ -1,0 +1,3355 @@
+{
+  "before": {
+    "commit": "693ca0f",
+    "sha256": "f77ea5b9edaa72a575d09b0cb32adbc68264a7bf47900cfed89e6c021d9d7691"
+  },
+  "after": {
+    "commit": "d23b8d2",
+    "sha256": "514278cb7f679665ef465d44047160a04458c8284e453ba73e2f2e6143f21184"
+  },
+  "eligible": 3910,
+  "changes": [
+    {
+      "id": "fd0693",
+      "project": "PyCQA/astroid",
+      "function": "infer_special_alias",
+      "path": "astroid/brain/brain_typing.py",
+      "first": 381,
+      "last": 415,
+      "commit": "9cf1f2d5672b4a6f52fbf283c7d367fe3ef07447",
+      "url": "https://github.com/PyCQA/astroid/blob/9cf1f2d5672b4a6f52fbf283c7d367fe3ef07447/astroid/brain/brain_typing.py#L381-L415",
+      "sample": false,
+      "before": [],
+      "after": [
+        {
+          "checks": false,
+          "children": [],
+          "end": 399,
+          "hidden": [
+            "e"
+          ],
+          "inputs": [
+            "ctx",
+            "node"
+          ],
+          "outputs": [
+            "res"
+          ],
+          "start": 391
+        }
+      ],
+      "readers": [
+        {
+          "id": "fd0693",
+          "verdict": "split",
+          "start": 401,
+          "end": 412,
+          "reason": "Building the alias class separately hides source location copying and template installation while inference and caching remain visible."
+        },
+        {
+          "id": "fd0693",
+          "verdict": "split",
+          "start": 401,
+          "end": 412,
+          "reason": "Building the alias class separately keeps source offsets and subscription setup out of the inference and caching decisions."
+        }
+      ],
+      "review": {
+        "id": "fd0693",
+        "verdict": "use",
+        "reason": "Base inference handles exhaustion and non-class results before the caller constructs and caches the alias."
+      }
+    },
+    {
+      "id": "a514c9",
+      "project": "python-babel/babel",
+      "function": "parse_date",
+      "path": "babel/dates.py",
+      "first": 1366,
+      "last": 1451,
+      "commit": "9406446c506924122ae8766e2ae891bb671a8e97",
+      "url": "https://github.com/python-babel/babel/blob/9406446c506924122ae8766e2ae891bb671a8e97/babel/dates.py#L1366-L1451",
+      "sample": false,
+      "before": [
+        {
+          "checks": false,
+          "children": [],
+          "end": 1407,
+          "hidden": [],
+          "inputs": [
+            "string"
+          ],
+          "outputs": [
+            "numbers"
+          ],
+          "start": 1405
+        },
+        {
+          "checks": false,
+          "children": [],
+          "end": 1435,
+          "hidden": [
+            "day_idx",
+            "format_str",
+            "month_idx",
+            "year_idx"
+          ],
+          "inputs": [
+            "fmt"
+          ],
+          "outputs": [
+            "indexes"
+          ],
+          "start": 1427
+        }
+      ],
+      "after": [
+        {
+          "checks": false,
+          "children": [],
+          "end": 1435,
+          "hidden": [
+            "day_idx",
+            "format_str",
+            "month_idx",
+            "year_idx"
+          ],
+          "inputs": [
+            "fmt"
+          ],
+          "outputs": [
+            "indexes"
+          ],
+          "start": 1427
+        }
+      ]
+    },
+    {
+      "id": "c77dcb",
+      "project": "python-babel/babel",
+      "function": "parse_time",
+      "path": "babel/dates.py",
+      "first": 1454,
+      "last": 1525,
+      "commit": "9406446c506924122ae8766e2ae891bb671a8e97",
+      "url": "https://github.com/python-babel/babel/blob/9406446c506924122ae8766e2ae891bb671a8e97/babel/dates.py#L1454-L1525",
+      "sample": false,
+      "before": [
+        {
+          "checks": false,
+          "children": [],
+          "end": 1482,
+          "hidden": [],
+          "inputs": [
+            "string"
+          ],
+          "outputs": [
+            "numbers"
+          ],
+          "start": 1480
+        },
+        {
+          "checks": false,
+          "children": [],
+          "end": 1499,
+          "hidden": [
+            "hour_idx",
+            "min_idx",
+            "sec_idx"
+          ],
+          "inputs": [
+            "format_str"
+          ],
+          "outputs": [
+            "indexes"
+          ],
+          "start": 1490
+        }
+      ],
+      "after": [
+        {
+          "checks": false,
+          "children": [],
+          "end": 1499,
+          "hidden": [
+            "hour_idx",
+            "min_idx",
+            "sec_idx"
+          ],
+          "inputs": [
+            "format_str"
+          ],
+          "outputs": [
+            "indexes"
+          ],
+          "start": 1490
+        }
+      ]
+    },
+    {
+      "id": "20a014",
+      "project": "python-babel/babel",
+      "function": "get_official_languages",
+      "path": "babel/languages.py",
+      "first": 6,
+      "last": 43,
+      "commit": "9406446c506924122ae8766e2ae891bb671a8e97",
+      "url": "https://github.com/python-babel/babel/blob/9406446c506924122ae8766e2ae891bb671a8e97/babel/languages.py#L6-L43",
+      "sample": false,
+      "before": [],
+      "after": [
+        {
+          "checks": false,
+          "children": [],
+          "end": 41,
+          "hidden": [
+            "allowed_stati",
+            "languages"
+          ],
+          "inputs": [
+            "de_facto",
+            "regional",
+            "territory"
+          ],
+          "outputs": [
+            "pairs"
+          ],
+          "start": 29
+        }
+      ],
+      "readers": [
+        {
+          "id": "20a014",
+          "verdict": "clear",
+          "start": 0,
+          "end": 0,
+          "reason": "Each flag adds one visible status before a short filter and descending popularity sort."
+        },
+        {
+          "id": "20a014",
+          "verdict": "clear",
+          "start": 0,
+          "end": 0,
+          "reason": "The flags extend a visible set of allowed statuses before a single population ranking determines the result."
+        }
+      ],
+      "review": {
+        "id": "20a014",
+        "verdict": "revise",
+        "reason": "Extract just the allowed statuses so the caller can see why sorting the pairs ranks languages by population."
+      }
+    },
+    {
+      "id": "7bc5f5",
+      "project": "python-babel/babel",
+      "function": "load",
+      "path": "babel/localedata.py",
+      "first": 122,
+      "last": 175,
+      "commit": "9406446c506924122ae8766e2ae891bb671a8e97",
+      "url": "https://github.com/python-babel/babel/blob/9406446c506924122ae8766e2ae891bb671a8e97/babel/localedata.py#L122-L175",
+      "sample": false,
+      "before": [],
+      "after": [
+        {
+          "checks": false,
+          "children": [],
+          "end": 164,
+          "hidden": [
+            "get_global",
+            "parts"
+          ],
+          "inputs": [
+            "name"
+          ],
+          "outputs": [
+            "parent"
+          ],
+          "start": 156
+        }
+      ],
+      "readers": [
+        {
+          "id": "7bc5f5",
+          "verdict": "split",
+          "start": 156,
+          "end": 164,
+          "reason": "Resolving the parent locale separately hides exceptions, script rules and underscore slicing while keeping recursive loading and copying visible."
+        },
+        {
+          "id": "7bc5f5",
+          "verdict": "split",
+          "start": 156,
+          "end": 164,
+          "reason": "A parent resolver keeps locale exceptions and script fallback together while recursive loading stays visibly inside the cache lock."
+        }
+      ],
+      "review": {
+        "id": "7bc5f5",
+        "verdict": "use",
+        "reason": "Locale exceptions and script fallbacks determine one parent while recursion, copying and cache locking remain visible."
+      }
+    },
+    {
+      "id": "7a7efa",
+      "project": "python-babel/babel",
+      "function": "CompileCatalog._run_domain",
+      "path": "babel/messages/frontend.py",
+      "first": 364,
+      "last": 405,
+      "commit": "9406446c506924122ae8766e2ae891bb671a8e97",
+      "url": "https://github.com/python-babel/babel/blob/9406446c506924122ae8766e2ae891bb671a8e97/babel/messages/frontend.py#L364-L405",
+      "sample": false,
+      "before": [],
+      "after": [
+        {
+          "checks": false,
+          "children": [],
+          "end": 367,
+          "hidden": [],
+          "inputs": [
+            "domain",
+            "self"
+          ],
+          "outputs": [
+            "locale_po_mo_triples"
+          ],
+          "start": 365
+        }
+      ],
+      "readers": [
+        {
+          "id": "7a7efa",
+          "verdict": "split",
+          "start": 376,
+          "end": 389,
+          "reason": "A catalog statistics logger can own the header skip, empty catalog case and percentage calculation before fuzzy filtering."
+        },
+        {
+          "id": "7a7efa",
+          "verdict": "split",
+          "start": 376,
+          "end": 389,
+          "reason": "A statistics helper keeps header exclusion and percentage arithmetic out of the catalog compilation loop."
+        }
+      ],
+      "review": {
+        "id": "7a7efa",
+        "verdict": "skip",
+        "reason": "Wrapping the existing catalog lookup only hides the domain's missing-catalog error before the loop."
+      }
+    },
+    {
+      "id": "4a2844",
+      "project": "python-babel/babel",
+      "function": "ExtractMessages._get_mappings",
+      "path": "babel/messages/frontend.py",
+      "first": 684,
+      "last": 725,
+      "commit": "9406446c506924122ae8766e2ae891bb671a8e97",
+      "url": "https://github.com/python-babel/babel/blob/9406446c506924122ae8766e2ae891bb671a8e97/babel/messages/frontend.py#L684-L725",
+      "sample": false,
+      "before": [],
+      "after": [
+        {
+          "checks": false,
+          "children": [],
+          "end": 718,
+          "hidden": [
+            "method",
+            "options",
+            "pattern"
+          ],
+          "inputs": [
+            "mapping"
+          ],
+          "outputs": [
+            "method_map",
+            "options_map"
+          ],
+          "start": 715
+        }
+      ],
+      "readers": [
+        {
+          "id": "4a2844",
+          "verdict": "split",
+          "start": 688,
+          "end": 705,
+          "reason": "Loading a mapping file can own file modes and TOML style detection while the caller shows mapping source precedence and path assignment."
+        },
+        {
+          "id": "4a2844",
+          "verdict": "split",
+          "start": 688,
+          "end": 705,
+          "reason": "A file reader returning both maps keeps TOML style detection and file modes separate from source precedence."
+        }
+      ],
+      "review": {
+        "id": "4a2844",
+        "verdict": "use",
+        "reason": "The pattern loop returns the same two maps as the adjacent string parser, making both branches easy to compare."
+      }
+    },
+    {
+      "id": "2d3f3e",
+      "project": "psf/black",
+      "function": "parse_pyproject_toml",
+      "path": "src/black/files.py",
+      "first": 154,
+      "last": 174,
+      "commit": "f958484d6643629abad0bed06a971d19e323ad3e",
+      "url": "https://github.com/psf/black/blob/f958484d6643629abad0bed06a971d19e323ad3e/src/black/files.py#L154-L174",
+      "sample": false,
+      "before": [],
+      "after": [
+        {
+          "checks": false,
+          "children": [],
+          "end": 166,
+          "hidden": [],
+          "inputs": [
+            "tool"
+          ],
+          "outputs": [
+            "config"
+          ],
+          "start": 164
+        }
+      ],
+      "readers": [
+        {
+          "id": "2d3f3e",
+          "verdict": "clear",
+          "start": 0,
+          "end": 0,
+          "reason": "Both nested table checks sit beside their lookups and the fallback for a missing target version is explicit."
+        },
+        {
+          "id": "2d3f3e",
+          "verdict": "clear",
+          "start": 0,
+          "end": 0,
+          "reason": "The two table checks follow the TOML nesting directly and the final guard makes explicit target versions take precedence."
+        }
+      ],
+      "review": {
+        "id": "2d3f3e",
+        "verdict": "revise",
+        "reason": "Include both table checks and key normalization so the caller can check for a target version in normalized settings."
+      }
+    },
+    {
+      "id": "72abc7",
+      "project": "psf/black",
+      "function": "Line.__str__",
+      "path": "src/black/lines.py",
+      "first": 548,
+      "last": 576,
+      "commit": "f958484d6643629abad0bed06a971d19e323ad3e",
+      "url": "https://github.com/psf/black/blob/f958484d6643629abad0bed06a971d19e323ad3e/src/black/lines.py#L548-L576",
+      "sample": false,
+      "before": [],
+      "after": [
+        {
+          "checks": false,
+          "children": [],
+          "end": 561,
+          "hidden": [
+            "first",
+            "leaf",
+            "prefix"
+          ],
+          "inputs": [
+            "indent",
+            "leaves"
+          ],
+          "outputs": [
+            "parts"
+          ],
+          "start": 555
+        }
+      ],
+      "readers": [
+        {
+          "id": "72abc7",
+          "verdict": "split",
+          "start": 563,
+          "end": 572,
+          "reason": "Ordering comments separately hides flattening and the type-ignore priority rule while the renderer still appends each comment in order."
+        },
+        {
+          "id": "72abc7",
+          "verdict": "split",
+          "start": 562,
+          "end": 574,
+          "reason": "A comment renderer keeps flattening and type-ignore priority out of the line assembly loop."
+        }
+      ],
+      "review": {
+        "id": "72abc7",
+        "verdict": "revise",
+        "reason": "Move iterator creation into the helper so it owns the first-leaf handling from the start of iteration."
+      }
+    },
+    {
+      "id": "9f9e75",
+      "project": "psf/black",
+      "function": "lib2to3_parse",
+      "path": "src/black/parsing.py",
+      "first": 78,
+      "last": 146,
+      "commit": "f958484d6643629abad0bed06a971d19e323ad3e",
+      "url": "https://github.com/psf/black/blob/f958484d6643629abad0bed06a971d19e323ad3e/src/black/parsing.py#L78-L146",
+      "sample": false,
+      "before": [],
+      "after": [
+        {
+          "checks": false,
+          "children": [],
+          "end": 142,
+          "hidden": [
+            "column",
+            "context",
+            "details",
+            "drv",
+            "error_msg",
+            "errors",
+            "exc",
+            "faulty_line",
+            "grammar",
+            "lineno",
+            "lines",
+            "pe",
+            "te"
+          ],
+          "inputs": [
+            "grammars",
+            "src_txt",
+            "tv_str"
+          ],
+          "outputs": [
+            "result"
+          ],
+          "start": 92
+        }
+      ],
+      "readers": [
+        {
+          "id": "9f9e75",
+          "verdict": "split",
+          "start": 100,
+          "end": 117,
+          "reason": "Recording the parse failure separately hides source lookup and caret formatting while the caller retains grammar retries and final error selection."
+        },
+        {
+          "id": "9f9e75",
+          "verdict": "split",
+          "start": 100,
+          "end": 117,
+          "reason": "Building a parse diagnostic separately keeps source lookup and caret placement out of the grammar retry loop."
+        }
+      ],
+      "review": {
+        "id": "9f9e75",
+        "verdict": "revise",
+        "reason": "Narrow the extraction to constructing diagnostics so the caller still shows grammar retries and which failure wins."
+      }
+    },
+    {
+      "id": "1f672b",
+      "project": "pypa/hatch",
+      "function": "show_sources",
+      "path": "src/hatch/cli/dep/__init__.py",
+      "first": 168,
+      "last": 207,
+      "commit": "8ba1ac26edf0f088dc5d4efd69d8c70cd33c1737",
+      "url": "https://github.com/pypa/hatch/blob/8ba1ac26edf0f088dc5d4efd69d8c70cd33c1737/src/hatch/cli/dep/__init__.py#L168-L207",
+      "sample": false,
+      "before": [],
+      "after": [
+        {
+          "checks": false,
+          "children": [],
+          "end": 198,
+          "hidden": [
+            "i",
+            "source",
+            "source_type",
+            "target"
+          ],
+          "inputs": [
+            "configured",
+            "describe_source",
+            "matched"
+          ],
+          "outputs": [
+            "columns"
+          ],
+          "start": 192
+        }
+      ],
+      "readers": [
+        {
+          "id": "1f672b",
+          "verdict": "split",
+          "start": 184,
+          "end": 190,
+          "reason": "Matching dependencies to sources separately hides normalization and workspace checks while giving the table and unused warning one shared mapping."
+        },
+        {
+          "id": "1f672b",
+          "verdict": "split",
+          "start": 184,
+          "end": 190,
+          "reason": "Both the table and the unused-source warning need the same mapping of sources to matching dependencies."
+        }
+      ],
+      "review": {
+        "id": "1f672b",
+        "verdict": "use",
+        "reason": "The column builder hides row numbering and cell formatting while matching and unused-source warnings stay together."
+      }
+    },
+    {
+      "id": "f5c1b7",
+      "project": "pypa/hatch",
+      "function": "remove",
+      "path": "src/hatch/cli/env/remove.py",
+      "first": 14,
+      "last": 34,
+      "commit": "8ba1ac26edf0f088dc5d4efd69d8c70cd33c1737",
+      "url": "https://github.com/pypa/hatch/blob/8ba1ac26edf0f088dc5d4efd69d8c70cd33c1737/src/hatch/cli/env/remove.py#L14-L34",
+      "sample": false,
+      "before": [],
+      "after": [
+        {
+          "checks": false,
+          "children": [],
+          "end": 24,
+          "forwarded": [
+            "ctx"
+          ],
+          "hidden": [
+            "parameter_source"
+          ],
+          "inputs": [
+            "ctx",
+            "env_name"
+          ],
+          "outputs": [
+            "app",
+            "environments"
+          ],
+          "start": 16
+        }
+      ],
+      "readers": [
+        {
+          "id": "f5c1b7",
+          "verdict": "clear",
+          "start": 0,
+          "end": 0,
+          "reason": "The two loops make it clear that every environment passes the active check before any removal starts."
+        },
+        {
+          "id": "f5c1b7",
+          "verdict": "clear",
+          "start": 0,
+          "end": 0,
+          "reason": "The two passes show that every environment is checked for active status before the first removal."
+        }
+      ],
+      "review": {
+        "id": "f5c1b7",
+        "verdict": "revise",
+        "reason": "Keep app setup and Click defaults in the command, then pass the app and resolved name to the environment lookup."
+      }
+    },
+    {
+      "id": "123354",
+      "project": "pypa/hatch",
+      "function": "install",
+      "path": "src/hatch/cli/python/install.py",
+      "first": 29,
+      "last": 107,
+      "commit": "8ba1ac26edf0f088dc5d4efd69d8c70cd33c1737",
+      "url": "https://github.com/pypa/hatch/blob/8ba1ac26edf0f088dc5d4efd69d8c70cd33c1737/src/hatch/cli/python/install.py#L29-L107",
+      "sample": false,
+      "before": [],
+      "after": [
+        {
+          "checks": false,
+          "children": [],
+          "end": 51,
+          "hidden": [
+            "_",
+            "shell_name"
+          ],
+          "inputs": [
+            "app",
+            "private"
+          ],
+          "outputs": [
+            "shells"
+          ],
+          "start": 48
+        }
+      ],
+      "readers": [
+        {
+          "id": "123354",
+          "verdict": "split",
+          "start": 55,
+          "end": 76,
+          "reason": "Resolving the requested installations into one compatible list hides distribution classification and the special abort rules for selecting all."
+        },
+        {
+          "id": "123354",
+          "verdict": "split",
+          "start": 55,
+          "end": 76,
+          "reason": "A selection helper can return installable names after classifying resolution failures and applying the special rules for \"all\"."
+        }
+      ],
+      "review": {
+        "id": "123354",
+        "verdict": "skip",
+        "reason": "A helper would hide the Windows and privacy conditions just to wrap a shell name in a list."
+      }
+    },
+    {
+      "id": "c2b1fb",
+      "project": "pypa/hatch",
+      "function": "version",
+      "path": "src/hatch/cli/version/__init__.py",
+      "first": 20,
+      "last": 81,
+      "commit": "8ba1ac26edf0f088dc5d4efd69d8c70cd33c1737",
+      "url": "https://github.com/pypa/hatch/blob/8ba1ac26edf0f088dc5d4efd69d8c70cd33c1737/src/hatch/cli/version/__init__.py#L20-L81",
+      "sample": false,
+      "before": [],
+      "after": [
+        {
+          "checks": false,
+          "children": [],
+          "end": 40,
+          "hidden": [
+            "StandardScheme",
+            "scheme_config"
+          ],
+          "inputs": [
+            "app",
+            "force"
+          ],
+          "outputs": [
+            "scheme"
+          ],
+          "start": 37
+        }
+      ],
+      "readers": [
+        {
+          "id": "c2b1fb",
+          "verdict": "split",
+          "start": 29,
+          "end": 49,
+          "reason": "A static version handler can own the TOML round trip and bump validation while the command keeps the choice between metadata and build backends."
+        },
+        {
+          "id": "c2b1fb",
+          "verdict": "split",
+          "start": 29,
+          "end": 49,
+          "reason": "A static-version handler can read, update and report TOML versions before the command reaches its build-backend branches."
+        }
+      ],
+      "review": {
+        "id": "c2b1fb",
+        "verdict": "revise",
+        "reason": "Include the scheme update so the helper returns a version and the caller retains the file write and reporting."
+      }
+    },
+    {
+      "id": "379e5f",
+      "project": "pypa/hatch",
+      "function": "UvLocker._compile",
+      "path": "src/hatch/env/lockers/uv.py",
+      "first": 67,
+      "last": 115,
+      "commit": "8ba1ac26edf0f088dc5d4efd69d8c70cd33c1737",
+      "url": "https://github.com/pypa/hatch/blob/8ba1ac26edf0f088dc5d4efd69d8c70cd33c1737/src/hatch/env/lockers/uv.py#L67-L115",
+      "sample": false,
+      "before": [],
+      "after": [
+        {
+          "checks": false,
+          "children": [],
+          "end": 85,
+          "hidden": [
+            "pyproject"
+          ],
+          "inputs": [
+            "environment",
+            "layered",
+            "requirements_file"
+          ],
+          "outputs": [
+            "command"
+          ],
+          "start": 79
+        }
+      ],
+      "readers": [
+        {
+          "id": "379e5f",
+          "verdict": "clear",
+          "start": 0,
+          "end": 0,
+          "reason": "The flag construction keeps each option beside its condition and preserves the command order in one place."
+        },
+        {
+          "id": "379e5f",
+          "verdict": "clear",
+          "start": 0,
+          "end": 0,
+          "reason": "Each option maps directly to its command arguments and the final context shows exactly where execution occurs."
+        }
+      ],
+      "review": {
+        "id": "379e5f",
+        "verdict": "skip",
+        "reason": "The call returns a partial command and separates the input flags from the rest of the same argument list."
+      }
+    },
+    {
+      "id": "2a0ed9",
+      "project": "pypa/hatch",
+      "function": "VirtualEnvironment.uv_path",
+      "path": "src/hatch/env/virtual.py",
+      "first": 110,
+      "last": 133,
+      "commit": "8ba1ac26edf0f088dc5d4efd69d8c70cd33c1737",
+      "url": "https://github.com/pypa/hatch/blob/8ba1ac26edf0f088dc5d4efd69d8c70cd33c1737/src/hatch/env/virtual.py#L110-L133",
+      "sample": false,
+      "before": [],
+      "after": [
+        {
+          "checks": false,
+          "children": [],
+          "end": 132,
+          "hidden": [
+            "old_path",
+            "scripts_dir",
+            "sysconfig"
+          ],
+          "inputs": [],
+          "outputs": [
+            "new_path"
+          ],
+          "start": 128
+        }
+      ],
+      "readers": [
+        {
+          "id": "2a0ed9",
+          "verdict": "other",
+          "start": 0,
+          "end": 0,
+          "reason": "Express the custom environment case as two direct requirements so the recursion guard and default environment exclusion are easier to verify."
+        },
+        {
+          "id": "2a0ed9",
+          "verdict": "split",
+          "start": 128,
+          "end": 133,
+          "reason": "Naming the fallback lookup keeps the scripts directory and PATH manipulation out of the search order."
+        }
+      ],
+      "review": {
+        "id": "2a0ed9",
+        "verdict": "use",
+        "reason": "The helper builds the scripts-first search path without obscuring when the fallback lookup runs."
+      }
+    },
+    {
+      "id": "f06c31",
+      "project": "pypa/hatch",
+      "function": "main",
+      "path": "src/hatch/project/frontend/scripts/build_deps.py",
+      "first": 13,
+      "last": 36,
+      "commit": "8ba1ac26edf0f088dc5d4efd69d8c70cd33c1737",
+      "url": "https://github.com/pypa/hatch/blob/8ba1ac26edf0f088dc5d4efd69d8c70cd33c1737/src/hatch/project/frontend/scripts/build_deps.py#L13-L36",
+      "sample": false,
+      "before": [
+        {
+          "checks": false,
+          "children": [],
+          "end": 34,
+          "hidden": [
+            "app",
+            "builder",
+            "builder_class",
+            "dependencies",
+            "dependency",
+            "metadata",
+            "plugin_manager",
+            "target_name",
+            "targets"
+          ],
+          "inputs": [
+            "project_root"
+          ],
+          "outputs": [
+            "output"
+          ],
+          "start": 16
+        }
+      ],
+      "after": [
+        {
+          "checks": false,
+          "children": [
+            {
+              "checks": false,
+              "children": [],
+              "end": 32,
+              "hidden": [
+                "app",
+                "builder",
+                "builder_class",
+                "dependency",
+                "metadata",
+                "plugin_manager",
+                "target_name"
+              ],
+              "inputs": [
+                "project_root",
+                "targets"
+              ],
+              "outputs": [
+                "dependencies"
+              ],
+              "start": 18
+            }
+          ],
+          "end": 34,
+          "hidden": [
+            "app",
+            "builder",
+            "builder_class",
+            "dependencies",
+            "dependency",
+            "metadata",
+            "plugin_manager",
+            "target_name",
+            "targets"
+          ],
+          "inputs": [
+            "project_root"
+          ],
+          "outputs": [
+            "output"
+          ],
+          "start": 16
+        }
+      ]
+    },
+    {
+      "id": "6176d6",
+      "project": "pypa/hatch",
+      "function": "PythonManager.get_installed",
+      "path": "src/hatch/python/core.py",
+      "first": 56,
+      "last": 79,
+      "commit": "8ba1ac26edf0f088dc5d4efd69d8c70cd33c1737",
+      "url": "https://github.com/pypa/hatch/blob/8ba1ac26edf0f088dc5d4efd69d8c70cd33c1737/src/hatch/python/core.py#L56-L79",
+      "sample": false,
+      "before": [],
+      "after": [
+        {
+          "checks": false,
+          "children": [],
+          "end": 76,
+          "hidden": [
+            "distribution",
+            "json",
+            "metadata",
+            "metadata_file",
+            "path"
+          ],
+          "inputs": [
+            "self"
+          ],
+          "outputs": [
+            "installed_distributions"
+          ],
+          "start": 60
+        }
+      ],
+      "readers": [
+        {
+          "id": "6176d6",
+          "verdict": "clear",
+          "start": 0,
+          "end": 0,
+          "reason": "Early skips show each requirement for accepting an installation before the final sort and lookup construction."
+        },
+        {
+          "id": "6176d6",
+          "verdict": "clear",
+          "start": 0,
+          "end": 0,
+          "reason": "The guards show the exact order of directory, metadata and executable checks before a distribution enters the sorted result."
+        }
+      ],
+      "review": {
+        "id": "6176d6",
+        "verdict": "use",
+        "reason": "Directory scanning and metadata checks yield installed distributions while the caller still handles missing directories, ordering and lookup keys."
+      }
+    },
+    {
+      "id": "ecd8cd",
+      "project": "pallets/jinja",
+      "function": "_FilterTestCommon.as_const",
+      "path": "src/jinja2/nodes.py",
+      "first": 746,
+      "last": 780,
+      "commit": "b09c8735acaa4c2672efd24a254c417c161c0ded",
+      "url": "https://github.com/pallets/jinja/blob/b09c8735acaa4c2672efd24a254c417c161c0ded/src/jinja2/nodes.py#L746-L780",
+      "sample": false,
+      "before": [
+        {
+          "checks": false,
+          "children": [],
+          "end": 761,
+          "hidden": [],
+          "inputs": [
+            "func"
+          ],
+          "outputs": [
+            "pass_arg"
+          ],
+          "start": 758
+        }
+      ],
+      "after": [
+        {
+          "checks": false,
+          "children": [],
+          "end": 757,
+          "hidden": [
+            "env_map"
+          ],
+          "inputs": [
+            "eval_ctx",
+            "self"
+          ],
+          "outputs": [
+            "func"
+          ],
+          "start": 752
+        },
+        {
+          "checks": false,
+          "children": [],
+          "end": 761,
+          "hidden": [],
+          "inputs": [
+            "func"
+          ],
+          "outputs": [
+            "pass_arg"
+          ],
+          "start": 758
+        }
+      ]
+    },
+    {
+      "id": "23c139",
+      "project": "mkdocs/mkdocs",
+      "function": "gh_deploy",
+      "path": "mkdocs/commands/gh_deploy.py",
+      "first": 100,
+      "last": 169,
+      "commit": "2862536793b3c67d9d83c33e0dd6d50a791928f8",
+      "url": "https://github.com/mkdocs/mkdocs/blob/2862536793b3c67d9d83c33e0dd6d50a791928f8/mkdocs/commands/gh_deploy.py#L100-L169",
+      "sample": false,
+      "before": [],
+      "after": [
+        {
+          "checks": false,
+          "children": [],
+          "end": 168,
+          "hidden": [
+            "repo",
+            "username"
+          ],
+          "inputs": [
+            "path"
+          ],
+          "outputs": [
+            "url"
+          ],
+          "start": 165
+        }
+      ],
+      "readers": [
+        {
+          "id": "23c139",
+          "verdict": "split",
+          "start": 144,
+          "end": 169,
+          "reason": "A final reporting helper can own the CNAME preference, unknown host fallback and repository URL formatting after a successful push."
+        },
+        {
+          "id": "23c139",
+          "verdict": "split",
+          "start": 144,
+          "end": 169,
+          "reason": "Reporting the published URL is a separate operation with its own CNAME precedence, remote parsing and fallback messages."
+        }
+      ],
+      "review": {
+        "id": "23c139",
+        "verdict": "use",
+        "reason": "The helper turns a repository path into a Pages URL while the caller retains the CNAME and missing-host branches."
+      }
+    },
+    {
+      "id": "42241e",
+      "project": "mkdocs/mkdocs",
+      "function": "yaml_load",
+      "path": "mkdocs/utils/yaml.py",
+      "first": 128,
+      "last": 150,
+      "commit": "2862536793b3c67d9d83c33e0dd6d50a791928f8",
+      "url": "https://github.com/mkdocs/mkdocs/blob/2862536793b3c67d9d83c33e0dd6d50a791928f8/mkdocs/utils/yaml.py#L128-L150",
+      "sample": false,
+      "before": [],
+      "after": [
+        {
+          "checks": false,
+          "children": [],
+          "end": 145,
+          "hidden": [],
+          "inputs": [
+            "relpath",
+            "source"
+          ],
+          "outputs": [
+            "abspath"
+          ],
+          "start": 141
+        }
+      ],
+      "readers": [
+        {
+          "id": "42241e",
+          "verdict": "clear",
+          "start": 0,
+          "end": 0,
+          "reason": "The single inheritance branch makes relative path resolution, recursive loading and parent-first merge order straightforward to trace."
+        },
+        {
+          "id": "42241e",
+          "verdict": "split",
+          "start": 141,
+          "end": 148,
+          "reason": "Loading the parent separately hides path checks and file handling while keeping the merge order explicit."
+        }
+      ],
+      "review": {
+        "id": "42241e",
+        "verdict": "use",
+        "reason": "Resolving and checking the parent path leaves recursive loading and merge precedence visible."
+      }
+    },
+    {
+      "id": "a36b80",
+      "project": "python-pillow/Pillow",
+      "function": "IcoFile.__init__",
+      "path": "src/PIL/IcoImagePlugin.py",
+      "first": 175,
+      "last": 223,
+      "commit": "41b6b009beb5864cb0fb09611bde7618fb63657d",
+      "url": "https://github.com/python-pillow/Pillow/blob/41b6b009beb5864cb0fb09611bde7618fb63657d/src/PIL/IcoImagePlugin.py#L175-L223",
+      "sample": false,
+      "before": [],
+      "after": [
+        {
+          "checks": false,
+          "children": [],
+          "end": 217,
+          "hidden": [
+            "bpp",
+            "height",
+            "nb_color",
+            "width"
+          ],
+          "inputs": [
+            "buf"
+          ],
+          "outputs": [
+            "icon_header"
+          ],
+          "start": 194
+        }
+      ],
+      "readers": [
+        {
+          "id": "a36b80",
+          "verdict": "split",
+          "start": 194,
+          "end": 217,
+          "reason": "Reading one icon header can own byte offsets, encoded dimensions and color depth fallbacks while the constructor collects and orders entries."
+        },
+        {
+          "id": "a36b80",
+          "verdict": "split",
+          "start": 194,
+          "end": 217,
+          "reason": "Reading one icon header can hide byte offsets, dimension defaults and color depth arithmetic from the entry loop."
+        }
+      ],
+      "review": {
+        "id": "a36b80",
+        "verdict": "use",
+        "reason": "Reading one complete icon header hides byte offsets and color-depth arithmetic while the constructor controls count and sorting."
+      }
+    },
+    {
+      "id": "a01b65",
+      "project": "python-pillow/Pillow",
+      "function": "ImageFile.get_child_images",
+      "path": "src/PIL/ImageFile.py",
+      "first": 241,
+      "last": 292,
+      "commit": "41b6b009beb5864cb0fb09611bde7618fb63657d",
+      "url": "https://github.com/python-pillow/Pillow/blob/41b6b009beb5864cb0fb09611bde7618fb63657d/src/PIL/ImageFile.py#L241-L292",
+      "sample": false,
+      "before": [],
+      "after": [
+        {
+          "checks": false,
+          "children": [],
+          "end": 257,
+          "hidden": [
+            "exif",
+            "ifd1",
+            "subifd_offsets"
+          ],
+          "inputs": [
+            "self"
+          ],
+          "outputs": [
+            "ifds"
+          ],
+          "start": 243
+        }
+      ],
+      "readers": [
+        {
+          "id": "a01b65",
+          "verdict": "split",
+          "start": 243,
+          "end": 257,
+          "reason": "Collecting child directory entries separately hides offset normalization, duplicate removal and the special thumbnail entry from the image loading loop."
+        },
+        {
+          "id": "a01b65",
+          "verdict": "split",
+          "start": 243,
+          "end": 257,
+          "reason": "Collecting EXIF directories and offsets separately keeps thumbnail discovery out of the file positioning and image loading loop."
+        }
+      ],
+      "review": {
+        "id": "a01b65",
+        "verdict": "use",
+        "reason": "Collecting child directories and offsets hides EXIF layout details while the caller still owns file seeks and image loading."
+      }
+    },
+    {
+      "id": "bb8e3c",
+      "project": "python-pillow/Pillow",
+      "function": "_toqclass_helper",
+      "path": "src/PIL/ImageQt.py",
+      "first": 136,
+      "last": 195,
+      "commit": "41b6b009beb5864cb0fb09611bde7618fb63657d",
+      "url": "https://github.com/python-pillow/Pillow/blob/41b6b009beb5864cb0fb09611bde7618fb63657d/src/PIL/ImageQt.py#L136-L195",
+      "sample": false,
+      "before": [],
+      "after": [
+        {
+          "checks": false,
+          "children": [],
+          "end": 192,
+          "hidden": [
+            "bpp",
+            "stride"
+          ],
+          "inputs": [
+            "im",
+            "size"
+          ],
+          "outputs": [
+            "data"
+          ],
+          "start": 189
+        }
+      ],
+      "readers": [
+        {
+          "id": "bb8e3c",
+          "verdict": "split",
+          "start": 158,
+          "end": 165,
+          "reason": "Preparing a palette color table can own transparency application, loading and byte slicing while the mode branch still chooses its Qt format."
+        },
+        {
+          "id": "bb8e3c",
+          "verdict": "split",
+          "start": 158,
+          "end": 165,
+          "reason": "Extracting palette loading and color slicing makes the indexed case as easy to follow as the other mode choices."
+        }
+      ],
+      "review": {
+        "id": "bb8e3c",
+        "verdict": "use",
+        "reason": "The helper owns bit depths, scanline alignment and byte extraction while the caller keeps mode selection and image cleanup."
+      }
+    },
+    {
+      "id": "7d01a1",
+      "project": "pygments/pygments",
+      "function": "regex_opt_inner",
+      "path": "pygments/regexopt.py",
+      "first": 39,
+      "last": 103,
+      "commit": "20a546bcd3567d637bac057203fc156a9e5823a6",
+      "url": "https://github.com/pygments/pygments/blob/20a546bcd3567d637bac057203fc156a9e5823a6/pygments/regexopt.py#L39-L103",
+      "sample": false,
+      "before": [],
+      "after": [
+        {
+          "checks": false,
+          "children": [],
+          "end": 99,
+          "hidden": [
+            "c0",
+            "n"
+          ],
+          "inputs": [
+            "first",
+            "strings"
+          ],
+          "outputs": [
+            "split"
+          ],
+          "start": 95
+        }
+      ],
+      "readers": [
+        {
+          "id": "7d01a1",
+          "verdict": "split",
+          "start": 95,
+          "end": 99,
+          "reason": "Finding the boundary of strings sharing an initial character hides the scan while leaving both recursive alternatives visible."
+        },
+        {
+          "id": "7d01a1",
+          "verdict": "split",
+          "start": 95,
+          "end": 99,
+          "reason": "A helper finding the first change in initial character keeps the scan out of the recursive regex construction."
+        }
+      ],
+      "review": {
+        "id": "7d01a1",
+        "verdict": "use",
+        "reason": "The helper finds where the shared initial character changes and leaves both recursive slices side by side."
+      }
+    },
+    {
+      "id": "fa4214",
+      "project": "py-pdf/pypdf",
+      "function": "extract_inline__run_length_decode",
+      "path": "pypdf/generic/_image_inline.py",
+      "first": 127,
+      "last": 163,
+      "commit": "94bc845ca04d1cf417a27fecad2a6352a4d71d2a",
+      "url": "https://github.com/py-pdf/pypdf/blob/94bc845ca04d1cf417a27fecad2a6352a4d71d2a/pypdf/generic/_image_inline.py#L127-L163",
+      "sample": false,
+      "before": [
+        {
+          "checks": false,
+          "children": [],
+          "end": 137,
+          "hidden": [],
+          "inputs": [
+            "stream"
+          ],
+          "outputs": [
+            "data_buffered"
+          ],
+          "start": 135
+        }
+      ],
+      "after": []
+    },
+    {
+      "id": "739c97",
+      "project": "py-pdf/pypdf",
+      "function": "extract_inline_default",
+      "path": "pypdf/generic/_image_inline.py",
+      "first": 254,
+      "last": 312,
+      "commit": "94bc845ca04d1cf417a27fecad2a6352a4d71d2a",
+      "url": "https://github.com/py-pdf/pypdf/blob/94bc845ca04d1cf417a27fecad2a6352a4d71d2a/pypdf/generic/_image_inline.py#L254-L312",
+      "sample": false,
+      "before": [
+        {
+          "checks": false,
+          "children": [],
+          "end": 261,
+          "hidden": [],
+          "inputs": [
+            "stream"
+          ],
+          "outputs": [
+            "data_buffered"
+          ],
+          "start": 259
+        }
+      ],
+      "after": []
+    },
+    {
+      "id": "b15c47",
+      "project": "py-pdf/pypdf",
+      "function": "_read_settings_dictionary",
+      "path": "pypdf/generic/_image_inline.py",
+      "first": 372,
+      "last": 399,
+      "commit": "94bc845ca04d1cf417a27fecad2a6352a4d71d2a",
+      "url": "https://github.com/py-pdf/pypdf/blob/94bc845ca04d1cf417a27fecad2a6352a4d71d2a/pypdf/generic/_image_inline.py#L372-L399",
+      "sample": false,
+      "before": [
+        {
+          "checks": false,
+          "children": [],
+          "end": 384,
+          "hidden": [],
+          "inputs": [
+            "stream"
+          ],
+          "outputs": [
+            "tok"
+          ],
+          "start": 382
+        }
+      ],
+      "after": []
+    },
+    {
+      "id": "0c002c",
+      "project": "py-pdf/pypdf",
+      "function": "read_string_from_stream",
+      "path": "pypdf/generic/_utils.py",
+      "first": 76,
+      "last": 137,
+      "commit": "94bc845ca04d1cf417a27fecad2a6352a4d71d2a",
+      "url": "https://github.com/py-pdf/pypdf/blob/94bc845ca04d1cf417a27fecad2a6352a4d71d2a/pypdf/generic/_utils.py#L76-L137",
+      "sample": false,
+      "before": [
+        {
+          "checks": false,
+          "children": [],
+          "end": 86,
+          "hidden": [],
+          "inputs": [
+            "stream"
+          ],
+          "outputs": [
+            "tok"
+          ],
+          "start": 84
+        }
+      ],
+      "after": []
+    },
+    {
+      "id": "897fd1",
+      "project": "py-pdf/pypdf",
+      "function": "XmpInformation._set_single_value",
+      "path": "pypdf/xmp.py",
+      "first": 705,
+      "last": 727,
+      "commit": "94bc845ca04d1cf417a27fecad2a6352a4d71d2a",
+      "url": "https://github.com/py-pdf/pypdf/blob/94bc845ca04d1cf417a27fecad2a6352a4d71d2a/pypdf/xmp.py#L705-L727",
+      "sample": false,
+      "before": [
+        {
+          "checks": false,
+          "children": [],
+          "end": 715,
+          "hidden": [
+            "existing_attr",
+            "existing_elements"
+          ],
+          "inputs": [
+            "name",
+            "namespace",
+            "self"
+          ],
+          "outputs": [
+            "desc"
+          ],
+          "start": 708
+        },
+        {
+          "checks": false,
+          "children": [],
+          "end": 720,
+          "hidden": [],
+          "inputs": [
+            "self"
+          ],
+          "outputs": [
+            "doc"
+          ],
+          "start": 718
+        }
+      ],
+      "after": [
+        {
+          "checks": false,
+          "children": [],
+          "end": 715,
+          "hidden": [
+            "existing_attr",
+            "existing_elements"
+          ],
+          "inputs": [
+            "name",
+            "namespace",
+            "self"
+          ],
+          "outputs": [
+            "desc"
+          ],
+          "start": 708
+        }
+      ]
+    },
+    {
+      "id": "079b39",
+      "project": "py-pdf/pypdf",
+      "function": "XmpInformation._set_bag_values",
+      "path": "pypdf/xmp.py",
+      "first": 729,
+      "last": 755,
+      "commit": "94bc845ca04d1cf417a27fecad2a6352a4d71d2a",
+      "url": "https://github.com/py-pdf/pypdf/blob/94bc845ca04d1cf417a27fecad2a6352a4d71d2a/pypdf/xmp.py#L729-L755",
+      "sample": true,
+      "before": [
+        {
+          "checks": false,
+          "children": [],
+          "end": 741,
+          "hidden": [],
+          "inputs": [
+            "self"
+          ],
+          "outputs": [
+            "doc"
+          ],
+          "start": 739
+        }
+      ],
+      "after": []
+    },
+    {
+      "id": "8964fd",
+      "project": "py-pdf/pypdf",
+      "function": "XmpInformation._set_seq_values",
+      "path": "pypdf/xmp.py",
+      "first": 757,
+      "last": 783,
+      "commit": "94bc845ca04d1cf417a27fecad2a6352a4d71d2a",
+      "url": "https://github.com/py-pdf/pypdf/blob/94bc845ca04d1cf417a27fecad2a6352a4d71d2a/pypdf/xmp.py#L757-L783",
+      "sample": false,
+      "before": [
+        {
+          "checks": false,
+          "children": [],
+          "end": 769,
+          "hidden": [],
+          "inputs": [
+            "self"
+          ],
+          "outputs": [
+            "doc"
+          ],
+          "start": 767
+        }
+      ],
+      "after": []
+    },
+    {
+      "id": "d3746c",
+      "project": "py-pdf/pypdf",
+      "function": "XmpInformation._set_langalt_values",
+      "path": "pypdf/xmp.py",
+      "first": 785,
+      "last": 812,
+      "commit": "94bc845ca04d1cf417a27fecad2a6352a4d71d2a",
+      "url": "https://github.com/py-pdf/pypdf/blob/94bc845ca04d1cf417a27fecad2a6352a4d71d2a/pypdf/xmp.py#L785-L812",
+      "sample": false,
+      "before": [
+        {
+          "checks": false,
+          "children": [],
+          "end": 797,
+          "hidden": [],
+          "inputs": [
+            "self"
+          ],
+          "outputs": [
+            "doc"
+          ],
+          "start": 795
+        }
+      ],
+      "after": []
+    },
+    {
+      "id": "657619",
+      "project": "py-pdf/pypdf",
+      "function": "XmpInformation._update_stream",
+      "path": "pypdf/xmp.py",
+      "first": 818,
+      "last": 837,
+      "commit": "94bc845ca04d1cf417a27fecad2a6352a4d71d2a",
+      "url": "https://github.com/py-pdf/pypdf/blob/94bc845ca04d1cf417a27fecad2a6352a4d71d2a/pypdf/xmp.py#L818-L837",
+      "sample": false,
+      "before": [
+        {
+          "checks": false,
+          "children": [],
+          "end": 822,
+          "hidden": [],
+          "inputs": [
+            "self"
+          ],
+          "outputs": [
+            "doc"
+          ],
+          "start": 820
+        }
+      ],
+      "after": []
+    },
+    {
+      "id": "cfc91f",
+      "project": "scrapy/scrapy",
+      "function": "PeriodicLog.from_crawler",
+      "path": "scrapy/extensions/periodic_log.py",
+      "first": 77,
+      "last": 118,
+      "commit": "7fe6b3c90a273d1a749fbb363731e9c9361d17bc",
+      "url": "https://github.com/scrapy/scrapy/blob/7fe6b3c90a273d1a749fbb363731e9c9361d17bc/scrapy/extensions/periodic_log.py#L77-L118",
+      "sample": false,
+      "before": [
+        {
+          "checks": false,
+          "children": [],
+          "end": 80,
+          "hidden": [],
+          "inputs": [
+            "crawler"
+          ],
+          "outputs": [
+            "interval"
+          ],
+          "start": 78
+        },
+        {
+          "checks": true,
+          "children": [],
+          "end": 108,
+          "hidden": [],
+          "inputs": [
+            "ext_delta",
+            "ext_stats",
+            "ext_timing_enabled"
+          ],
+          "outputs": [],
+          "start": 105
+        }
+      ],
+      "after": [
+        {
+          "checks": true,
+          "children": [],
+          "end": 108,
+          "hidden": [],
+          "inputs": [
+            "ext_delta",
+            "ext_stats",
+            "ext_timing_enabled"
+          ],
+          "outputs": [],
+          "start": 105
+        }
+      ]
+    },
+    {
+      "id": "87cb6a",
+      "project": "scrapy/scrapy",
+      "function": "_url_from_selector",
+      "path": "scrapy/http/response/text.py",
+      "first": 411,
+      "last": 424,
+      "commit": "7fe6b3c90a273d1a749fbb363731e9c9361d17bc",
+      "url": "https://github.com/scrapy/scrapy/blob/7fe6b3c90a273d1a749fbb363731e9c9361d17bc/scrapy/http/response/text.py#L411-L424",
+      "sample": false,
+      "before": [
+        {
+          "checks": false,
+          "children": [],
+          "end": 423,
+          "hidden": [],
+          "inputs": [
+            "sel"
+          ],
+          "outputs": [
+            "href"
+          ],
+          "start": 421
+        }
+      ],
+      "after": []
+    },
+    {
+      "id": "60beba",
+      "project": "scrapy/scrapy",
+      "function": "_install_reactor",
+      "path": "scrapy/utils/reactor.py",
+      "first": 153,
+      "last": 165,
+      "commit": "7fe6b3c90a273d1a749fbb363731e9c9361d17bc",
+      "url": "https://github.com/scrapy/scrapy/blob/7fe6b3c90a273d1a749fbb363731e9c9361d17bc/scrapy/utils/reactor.py#L153-L165",
+      "sample": false,
+      "before": [],
+      "after": [
+        {
+          "checks": false,
+          "children": [],
+          "end": 163,
+          "hidden": [
+            "_",
+            "installer_path",
+            "module"
+          ],
+          "inputs": [
+            "reactor_path"
+          ],
+          "outputs": [
+            "installer"
+          ],
+          "start": 161
+        }
+      ],
+      "readers": [
+        {
+          "id": "60beba",
+          "verdict": "clear",
+          "start": 0,
+          "end": 0,
+          "reason": "The two installation paths make the asyncio setup and the precise scope of each suppressed error easy to compare."
+        },
+        {
+          "id": "60beba",
+          "verdict": "clear",
+          "start": 0,
+          "end": 0,
+          "reason": "The two short installation paths keep event loop setup and the exact scope of each suppressed exception visible."
+        }
+      ],
+      "review": {
+        "id": "60beba",
+        "verdict": "use",
+        "reason": "Resolving the installer hides dotted-path manipulation while keeping installation inside the exception guard."
+      }
+    },
+    {
+      "id": "66a46f",
+      "project": "sqlfluff/sqlfluff",
+      "function": "load_ini_string",
+      "path": "src/sqlfluff/core/config/ini.py",
+      "first": 37,
+      "last": 113,
+      "commit": "21d6547ddf0b1088584e4384cc12b79184a96187",
+      "url": "https://github.com/sqlfluff/sqlfluff/blob/21d6547ddf0b1088584e4384cc12b79184a96187/src/sqlfluff/core/config/ini.py#L37-L113",
+      "sample": false,
+      "before": [],
+      "after": [
+        {
+          "checks": false,
+          "children": [],
+          "end": 110,
+          "hidden": [
+            "k",
+            "key",
+            "name",
+            "name_parts",
+            "v",
+            "val"
+          ],
+          "inputs": [
+            "config"
+          ],
+          "outputs": [
+            "config_buffer"
+          ],
+          "start": 84
+        }
+      ],
+      "readers": [
+        {
+          "id": "66a46f",
+          "verdict": "split",
+          "start": 68,
+          "end": 81,
+          "reason": "A helper returning the parsed configuration can own interpolation, case preservation and syntax error reporting before section conversion begins."
+        },
+        {
+          "id": "66a46f",
+          "verdict": "split",
+          "start": 68,
+          "end": 81,
+          "reason": "A case-sensitive INI reader can handle interpolation settings and parser errors before the caller maps sections and dotted names."
+        }
+      ],
+      "review": {
+        "id": "66a46f",
+        "verdict": "use",
+        "reason": "The helper converts sections and dotted names to records, separating SQLFluff conventions from INI parsing and error reporting."
+      }
+    },
+    {
+      "id": "8fc259",
+      "project": "sqlfluff/sqlfluff",
+      "function": "SQLLintError.source_signature",
+      "path": "src/sqlfluff/core/errors.py",
+      "first": 385,
+      "last": 411,
+      "commit": "21d6547ddf0b1088584e4384cc12b79184a96187",
+      "url": "https://github.com/sqlfluff/sqlfluff/blob/21d6547ddf0b1088584e4384cc12b79184a96187/src/sqlfluff/core/errors.py#L385-L411",
+      "sample": false,
+      "before": [],
+      "after": [
+        {
+          "checks": false,
+          "children": [],
+          "end": 410,
+          "hidden": [
+            "edit",
+            "fix",
+            "source_edit"
+          ],
+          "inputs": [
+            "self"
+          ],
+          "outputs": [
+            "_source_fixes"
+          ],
+          "start": 395
+        }
+      ],
+      "readers": [
+        {
+          "id": "8fc259",
+          "verdict": "split",
+          "start": 395,
+          "end": 410,
+          "reason": "Collecting original source edits separately hides three levels of traversal and the deliberate choice of source offsets from signature assembly."
+        },
+        {
+          "id": "8fc259",
+          "verdict": "split",
+          "start": 395,
+          "end": 410,
+          "reason": "Collecting source edits separately keeps nested traversal and offset selection out of the list of signature fields."
+        }
+      ],
+      "review": {
+        "id": "8fc259",
+        "verdict": "use",
+        "reason": "The helper collects source edits and their exact spans while the caller shows how they combine with templated edits for deduplication."
+      }
+    },
+    {
+      "id": "9529f1",
+      "project": "sqlfluff/sqlfluff",
+      "function": "paths_from_path",
+      "path": "src/sqlfluff/core/linter/discovery.py",
+      "first": 254,
+      "last": 313,
+      "commit": "21d6547ddf0b1088584e4384cc12b79184a96187",
+      "url": "https://github.com/sqlfluff/sqlfluff/blob/21d6547ddf0b1088584e4384cc12b79184a96187/src/sqlfluff/core/linter/discovery.py#L254-L313",
+      "sample": false,
+      "before": [],
+      "after": [
+        {
+          "checks": false,
+          "children": [],
+          "end": 301,
+          "hidden": [
+            "ignore_file",
+            "ignore_path",
+            "ignore_spec"
+          ],
+          "inputs": [
+            "ignore_files",
+            "path",
+            "working_path"
+          ],
+          "outputs": [
+            "outer_ignore_specs"
+          ],
+          "start": 290
+        }
+      ],
+      "readers": [
+        {
+          "id": "9529f1",
+          "verdict": "split",
+          "start": 290,
+          "end": 301,
+          "reason": "Collecting outer ignore rules separately hides path conversion and loader selection before the exact file and directory paths diverge."
+        },
+        {
+          "id": "9529f1",
+          "verdict": "split",
+          "start": 290,
+          "end": 301,
+          "reason": "Collecting the outer ignore rules separately hides path normalization and loader selection from the file and directory branches."
+        }
+      ],
+      "review": {
+        "id": "9529f1",
+        "verdict": "use",
+        "reason": "Loading ancestor ignore rules once leaves their shared use by the exact-file and directory paths clear."
+      }
+    },
+    {
+      "id": "ccdbbd",
+      "project": "sqlfluff/sqlfluff",
+      "function": "BaseSegment.validate_segment_with_reparse",
+      "path": "src/sqlfluff/core/parser/segments/base.py",
+      "first": 1675,
+      "last": 1751,
+      "commit": "21d6547ddf0b1088584e4384cc12b79184a96187",
+      "url": "https://github.com/sqlfluff/sqlfluff/blob/21d6547ddf0b1088584e4384cc12b79184a96187/src/sqlfluff/core/parser/segments/base.py#L1675-L1751",
+      "sample": false,
+      "before": [],
+      "after": [
+        {
+          "checks": false,
+          "children": [],
+          "end": 1738,
+          "hidden": [
+            "new_segments",
+            "seg"
+          ],
+          "inputs": [
+            "ctx",
+            "rematch",
+            "trimmed_content"
+          ],
+          "outputs": [
+            "closing_unparsables"
+          ],
+          "start": 1735
+        }
+      ],
+      "readers": [
+        {
+          "id": "ccdbbd",
+          "verdict": "split",
+          "start": 1720,
+          "end": 1751,
+          "reason": "A Python validation fallback can own parse context setup, full matching and unparsable comparisons while the caller controls when to trust Rust."
+        },
+        {
+          "id": "ccdbbd",
+          "verdict": "split",
+          "start": 1720,
+          "end": 1751,
+          "reason": "A Python validation helper can own the parse context, full-match check and comparison of unparsable segments after the Rust fallback decision."
+        }
+      ],
+      "review": {
+        "id": "ccdbbd",
+        "verdict": "use",
+        "reason": "Collecting unparsable segments from the rematch hides traversal and leaves the before-and-after comparison visible."
+      }
+    },
+    {
+      "id": "a809b5",
+      "project": "sqlfluff/sqlfluff",
+      "function": "RuleMetaclass._populate_code_and_description",
+      "path": "src/sqlfluff/core/rules/base.py",
+      "first": 192,
+      "last": 227,
+      "commit": "21d6547ddf0b1088584e4384cc12b79184a96187",
+      "url": "https://github.com/sqlfluff/sqlfluff/blob/21d6547ddf0b1088584e4384cc12b79184a96187/src/sqlfluff/core/rules/base.py#L192-L227",
+      "sample": false,
+      "before": [
+        {
+          "checks": false,
+          "children": [],
+          "end": 216,
+          "hidden": [],
+          "inputs": [
+            "name"
+          ],
+          "outputs": [
+            "rule_name_match"
+          ],
+          "start": 208
+        }
+      ],
+      "after": []
+    },
+    {
+      "id": "66ee36",
+      "project": "sqlfluff/sqlfluff",
+      "function": "IgnoreMask._parse_noqa",
+      "path": "src/sqlfluff/core/rules/noqa.py",
+      "first": 72,
+      "last": 150,
+      "commit": "21d6547ddf0b1088584e4384cc12b79184a96187",
+      "url": "https://github.com/sqlfluff/sqlfluff/blob/21d6547ddf0b1088584e4384cc12b79184a96187/src/sqlfluff/core/rules/noqa.py#L72-L150",
+      "sample": false,
+      "before": [],
+      "after": [
+        {
+          "checks": false,
+          "children": [],
+          "end": 145,
+          "hidden": [
+            "expanded",
+            "expanded_rules",
+            "k",
+            "matched",
+            "r_lower",
+            "r_upper"
+          ],
+          "inputs": [
+            "reference_map",
+            "unexpanded_rules"
+          ],
+          "outputs": [
+            "rules"
+          ],
+          "start": 126
+        }
+      ],
+      "readers": [
+        {
+          "id": "66ee36",
+          "verdict": "split",
+          "start": 117,
+          "end": 147,
+          "reason": "Parsing the rule list separately keeps glob matching, deduplication and special error names out of the directive grammar."
+        },
+        {
+          "id": "66ee36",
+          "verdict": "split",
+          "start": 117,
+          "end": 147,
+          "reason": "Resolving \"all\", globs and unmatched special codes together leaves the parser to check directive syntax."
+        }
+      ],
+      "review": {
+        "id": "66ee36",
+        "verdict": "use",
+        "reason": "The helper owns glob expansion, unmatched special codes and deduplication while the parser still handles the all-rules case."
+      }
+    },
+    {
+      "id": "c020a9",
+      "project": "sqlfluff/sqlfluff",
+      "function": "JinjaTemplater._extract_libraries_from_config",
+      "path": "src/sqlfluff/core/templaters/jinja.py",
+      "first": 410,
+      "last": 491,
+      "commit": "21d6547ddf0b1088584e4384cc12b79184a96187",
+      "url": "https://github.com/sqlfluff/sqlfluff/blob/21d6547ddf0b1088584e4384cc12b79184a96187/src/sqlfluff/core/templaters/jinja.py#L410-L491",
+      "sample": false,
+      "before": [],
+      "after": [
+        {
+          "checks": false,
+          "children": [],
+          "end": 437,
+          "forwarded": [
+            "config"
+          ],
+          "hidden": [
+            "_unset",
+            "global_library_path"
+          ],
+          "inputs": [
+            "config",
+            "self"
+          ],
+          "outputs": [
+            "library_path"
+          ],
+          "start": 430
+        }
+      ],
+      "readers": [
+        {
+          "id": "c020a9",
+          "verdict": "split",
+          "start": 441,
+          "end": 488,
+          "reason": "Loading the library namespace from one path can own module traversal, registration and parent attachment while the caller resolves configuration and filters exports."
+        },
+        {
+          "id": "c020a9",
+          "verdict": "split",
+          "start": 441,
+          "end": 488,
+          "reason": "A library loader can handle package discovery, registration and nesting between configuration lookup and export filtering."
+        }
+      ],
+      "review": {
+        "id": "c020a9",
+        "verdict": "use",
+        "reason": "Resolving the effective library path hides sentinel handling while the disabled-loading exit remains visible."
+      }
+    },
+    {
+      "id": "ce5708",
+      "project": "sqlfluff/sqlfluff",
+      "function": "SQLFluffViolationReporter._run_sqlfluff",
+      "path": "src/sqlfluff/diff_quality_plugin.py",
+      "first": 81,
+      "last": 125,
+      "commit": "21d6547ddf0b1088584e4384cc12b79184a96187",
+      "url": "https://github.com/sqlfluff/sqlfluff/blob/21d6547ddf0b1088584e4384cc12b79184a96187/src/sqlfluff/diff_quality_plugin.py#L81-L125",
+      "sample": false,
+      "before": [],
+      "after": [
+        {
+          "checks": false,
+          "children": [],
+          "end": 98,
+          "hidden": [
+            "arg",
+            "src_path"
+          ],
+          "inputs": [
+            "self",
+            "src_paths"
+          ],
+          "outputs": [
+            "command"
+          ],
+          "start": 93
+        }
+      ],
+      "readers": [
+        {
+          "id": "ce5708",
+          "verdict": "split",
+          "start": 111,
+          "end": 121,
+          "reason": "A command logging helper can decode mixed byte and string arguments while the caller keeps execution and temporary file cleanup together."
+        },
+        {
+          "id": "ce5708",
+          "verdict": "split",
+          "start": 100,
+          "end": 125,
+          "reason": "The runner can capture JSON and clean up its temporary file without exposing that file to the command builder."
+        }
+      ],
+      "review": {
+        "id": "ce5708",
+        "verdict": "use",
+        "reason": "Preparing options and encoded paths separately leaves the temporary output flag, execution and cleanup together."
+      }
+    },
+    {
+      "id": "bd5b8a",
+      "project": "sqlfluff/sqlfluff",
+      "function": "_revise_loop_repeated_lines",
+      "path": "src/sqlfluff/utils/reflow/reindent.py",
+      "first": 647,
+      "last": 688,
+      "commit": "21d6547ddf0b1088584e4384cc12b79184a96187",
+      "url": "https://github.com/sqlfluff/sqlfluff/blob/21d6547ddf0b1088584e4384cc12b79184a96187/src/sqlfluff/utils/reflow/reindent.py#L647-L688",
+      "sample": false,
+      "before": [],
+      "after": [
+        {
+          "checks": false,
+          "children": [],
+          "end": 668,
+          "hidden": [
+            "first_block",
+            "line",
+            "pos_marker",
+            "source_slice"
+          ],
+          "inputs": [
+            "elements",
+            "lines"
+          ],
+          "outputs": [
+            "groups"
+          ],
+          "start": 659
+        }
+      ],
+      "readers": [
+        {
+          "id": "bd5b8a",
+          "verdict": "split",
+          "start": 659,
+          "end": 668,
+          "reason": "Grouping lines by source slice separately keeps first-block and position-marker lookup out of the indentation voting rule."
+        },
+        {
+          "id": "bd5b8a",
+          "verdict": "split",
+          "start": 659,
+          "end": 668,
+          "reason": "Grouping lines by source slice can hide the first-block and position checks from the indentation reconciliation rule."
+        }
+      ],
+      "review": {
+        "id": "bd5b8a",
+        "verdict": "use",
+        "reason": "Grouping by source span hides marker traversal while the caller still chooses the target balance and updates suppressed lines."
+      }
+    },
+    {
+      "id": "ae4ac1",
+      "project": "sqlfluff/sqlfluff",
+      "function": "invoke_assert_code",
+      "path": "src/sqlfluff/utils/testing/cli.py",
+      "first": 9,
+      "last": 43,
+      "commit": "21d6547ddf0b1088584e4384cc12b79184a96187",
+      "url": "https://github.com/sqlfluff/sqlfluff/blob/21d6547ddf0b1088584e4384cc12b79184a96187/src/sqlfluff/utils/testing/cli.py#L9-L43",
+      "sample": false,
+      "before": [],
+      "after": [
+        {
+          "checks": false,
+          "children": [],
+          "end": 27,
+          "hidden": [
+            "runner"
+          ],
+          "inputs": [
+            "args",
+            "kwargs"
+          ],
+          "outputs": [
+            "result"
+          ],
+          "start": 23
+        }
+      ]
+    },
+    {
+      "id": "f77c3d",
+      "project": "pallets/werkzeug",
+      "function": "DebugTraceback.render_traceback_html",
+      "path": "src/werkzeug/debug/tbtools.py",
+      "first": 272,
+      "last": 322,
+      "commit": "48d43973bb934b4dd918a071f88c59deea84fdf0",
+      "url": "https://github.com/pallets/werkzeug/blob/48d43973bb934b4dd918a071f88c59deea84fdf0/src/werkzeug/debug/tbtools.py#L272-L322",
+      "sample": false,
+      "before": [
+        {
+          "checks": false,
+          "children": [],
+          "end": 291,
+          "hidden": [
+            "frame",
+            "info"
+          ],
+          "inputs": [
+            "current",
+            "mark_library",
+            "msg"
+          ],
+          "outputs": [
+            "row_parts"
+          ],
+          "start": 283
+        },
+        {
+          "checks": false,
+          "children": [],
+          "end": 315,
+          "hidden": [
+            "exc_full",
+            "exc_type_str",
+            "is_syntax_error"
+          ],
+          "inputs": [
+            "include_title",
+            "self"
+          ],
+          "outputs": [
+            "description",
+            "title"
+          ],
+          "start": 295
+        }
+      ],
+      "after": [
+        {
+          "checks": false,
+          "children": [],
+          "end": 291,
+          "hidden": [
+            "frame",
+            "info"
+          ],
+          "inputs": [
+            "current",
+            "mark_library",
+            "msg"
+          ],
+          "outputs": [
+            "row_parts"
+          ],
+          "start": 283
+        },
+        {
+          "checks": false,
+          "children": [
+            {
+              "checks": false,
+              "children": [],
+              "end": 300,
+              "hidden": [
+                "exc_type_str"
+              ],
+              "inputs": [
+                "self"
+              ],
+              "outputs": [
+                "is_syntax_error"
+              ],
+              "start": 295
+            }
+          ],
+          "end": 315,
+          "hidden": [
+            "exc_full",
+            "exc_type_str",
+            "is_syntax_error"
+          ],
+          "inputs": [
+            "include_title",
+            "self"
+          ],
+          "outputs": [
+            "description",
+            "title"
+          ],
+          "start": 295
+        }
+      ]
+    },
+    {
+      "id": "53a1cc",
+      "project": "pallets/werkzeug",
+      "function": "_FormDataParser._parse_multipart",
+      "path": "src/werkzeug/formparser.py",
+      "first": 284,
+      "last": 308,
+      "commit": "48d43973bb934b4dd918a071f88c59deea84fdf0",
+      "url": "https://github.com/pallets/werkzeug/blob/48d43973bb934b4dd918a071f88c59deea84fdf0/src/werkzeug/formparser.py#L284-L308",
+      "sample": false,
+      "before": [],
+      "after": [
+        {
+          "checks": false,
+          "children": [],
+          "end": 294,
+          "hidden": [],
+          "inputs": [
+            "options"
+          ],
+          "outputs": [
+            "boundary"
+          ],
+          "start": 291
+        }
+      ],
+      "readers": [
+        {
+          "id": "53a1cc",
+          "verdict": "clear",
+          "start": 0,
+          "end": 0,
+          "reason": "Boundary validation, parser options and the context-managed parse already form a direct sequence."
+        },
+        {
+          "id": "53a1cc",
+          "verdict": "clear",
+          "start": 0,
+          "end": 0,
+          "reason": "Boundary validation, parser options and the scoped parse call form a short path to the form and files."
+        }
+      ],
+      "review": {
+        "id": "53a1cc",
+        "verdict": "skip",
+        "reason": "The lookup and empty-boundary guard already explain the parser's one required option directly."
+      }
+    },
+    {
+      "id": "5c4afe",
+      "project": "pallets/werkzeug",
+      "function": "test_app",
+      "path": "src/werkzeug/testapp.py",
+      "first": 125,
+      "last": 188,
+      "commit": "48d43973bb934b4dd918a071f88c59deea84fdf0",
+      "url": "https://github.com/pallets/werkzeug/blob/48d43973bb934b4dd918a071f88c59deea84fdf0/src/werkzeug/testapp.py#L125-L188",
+      "sample": false,
+      "before": [],
+      "after": [
+        {
+          "checks": false,
+          "children": [],
+          "end": 159,
+          "hidden": [
+            "egg",
+            "version"
+          ],
+          "inputs": [
+            "eggs"
+          ],
+          "outputs": [
+            "python_eggs"
+          ],
+          "start": 151
+        },
+        {
+          "checks": false,
+          "children": [],
+          "end": 174,
+          "hidden": [
+            "css"
+          ],
+          "inputs": [
+            "expanded",
+            "virtual"
+          ],
+          "outputs": [
+            "class_str"
+          ],
+          "start": 169
+        }
+      ],
+      "readers": [
+        {
+          "id": "5c4afe",
+          "verdict": "split",
+          "start": 142,
+          "end": 159,
+          "reason": "Rendering installed packages separately keeps the optional import, sorting and unknown version fallback out of the response assembly."
+        },
+        {
+          "id": "5c4afe",
+          "verdict": "split",
+          "start": 142,
+          "end": 159,
+          "reason": "The response builder only needs rendered package entries, so package discovery and missing-version handling can stay together."
+        }
+      ],
+      "review": {
+        "id": "5c4afe",
+        "verdict": "revise",
+        "reason": "Keep the egg renderer and expand the CSS helper to render the complete path list, including escaping and item markup."
+      }
+    },
+    {
+      "id": "fe0362",
+      "project": "pydata/xarray",
+      "function": "remove_duplicates",
+      "path": "xarray/backends/plugins.py",
+      "first": 24,
+      "last": 44,
+      "commit": "f1c1ba772c82b8568e7ab07a59c4dbd95bab60df",
+      "url": "https://github.com/pydata/xarray/blob/f1c1ba772c82b8568e7ab07a59c4dbd95bab60df/xarray/backends/plugins.py#L24-L44",
+      "sample": false,
+      "before": [],
+      "after": [
+        {
+          "checks": false,
+          "children": [],
+          "end": 43,
+          "hidden": [
+            "_matches",
+            "all_module_names",
+            "matches",
+            "matches_len",
+            "name",
+            "selected_module_name"
+          ],
+          "inputs": [
+            "entrypoints_grouped"
+          ],
+          "outputs": [
+            "unique_entrypoints"
+          ],
+          "start": 29
+        }
+      ],
+      "readers": [
+        {
+          "id": "fe0362",
+          "verdict": "other",
+          "start": 0,
+          "end": 0,
+          "reason": "Make the selection rule explicit because taking the first item from a set gives competing entry points no predictable priority."
+        },
+        {
+          "id": "fe0362",
+          "verdict": "split",
+          "start": 34,
+          "end": 43,
+          "reason": "The loop can select one entry per name without also parsing module names and formatting conflict warnings."
+        }
+      ],
+      "review": {
+        "id": "fe0362",
+        "verdict": "skip",
+        "reason": "The caller would only group entries while the helper hides both winner selection and the warning about that choice."
+      }
+    },
+    {
+      "id": "b9f2f8",
+      "project": "pydata/xarray",
+      "function": "extract_zarr_variable_encoding",
+      "path": "xarray/backends/zarr.py",
+      "first": 516,
+      "last": 594,
+      "commit": "f1c1ba772c82b8568e7ab07a59c4dbd95bab60df",
+      "url": "https://github.com/pydata/xarray/blob/f1c1ba772c82b8568e7ab07a59c4dbd95bab60df/xarray/backends/zarr.py#L516-L594",
+      "sample": false,
+      "before": [],
+      "after": [
+        {
+          "checks": false,
+          "children": [],
+          "end": 571,
+          "forwarded": [
+            "zarr_format"
+          ],
+          "hidden": [
+            "invalid",
+            "k",
+            "msg",
+            "safe_to_drop",
+            "valid_encodings"
+          ],
+          "inputs": [
+            "raise_on_invalid",
+            "variable",
+            "zarr_format"
+          ],
+          "outputs": [
+            "encoding"
+          ],
+          "start": 537
+        }
+      ],
+      "readers": [
+        {
+          "id": "b9f2f8",
+          "verdict": "split",
+          "start": 537,
+          "end": 571,
+          "reason": "Returning a filtered encoding copy isolates the version-specific key rules and strict error path from chunk and shard normalization."
+        },
+        {
+          "id": "b9f2f8",
+          "verdict": "split",
+          "start": 537,
+          "end": 571,
+          "reason": "A helper can return a filtered encoding copy after applying version rules and strict validation, leaving chunk and shard handling together."
+        }
+      ],
+      "review": {
+        "id": "b9f2f8",
+        "verdict": "use",
+        "reason": "The helper returns a filtered encoding copy and isolates version-specific key validation from chunk and shard handling."
+      }
+    },
+    {
+      "id": "ce31fd",
+      "project": "pydata/xarray",
+      "function": "ZarrStore.open_store_variable",
+      "path": "xarray/backends/zarr.py",
+      "first": 950,
+      "last": 1014,
+      "commit": "f1c1ba772c82b8568e7ab07a59c4dbd95bab60df",
+      "url": "https://github.com/pydata/xarray/blob/f1c1ba772c82b8568e7ab07a59c4dbd95bab60df/xarray/backends/zarr.py#L950-L1014",
+      "sample": false,
+      "before": [],
+      "after": [
+        {
+          "checks": false,
+          "children": [],
+          "end": 988,
+          "hidden": [
+            "outer_chunks",
+            "preferred_chunks",
+            "shards"
+          ],
+          "inputs": [
+            "chunks",
+            "dimensions",
+            "zarr_array"
+          ],
+          "outputs": [
+            "encoding"
+          ],
+          "start": 972
+        }
+      ],
+      "readers": [
+        {
+          "id": "ce31fd",
+          "verdict": "split",
+          "start": 960,
+          "end": 994,
+          "reason": "A helper returning the storage encoding can own chunk and shard fallbacks, preferred dimensions and format options before fill values are handled."
+        },
+        {
+          "id": "ce31fd",
+          "verdict": "split",
+          "start": 960,
+          "end": 994,
+          "reason": "Building the base encoding separately hides chunk and shard compatibility rules while the caller still shows how fill values affect attributes."
+        }
+      ],
+      "review": {
+        "id": "ce31fd",
+        "verdict": "revise",
+        "reason": "Start with chunk lookup so both rectilinear fallbacks and the choice of preferred chunks belong to the same helper."
+      }
+    },
+    {
+      "id": "2a9478",
+      "project": "pydata/xarray",
+      "function": "to_offset",
+      "path": "xarray/coding/cftime_offsets.py",
+      "first": 775,
+      "last": 794,
+      "commit": "f1c1ba772c82b8568e7ab07a59c4dbd95bab60df",
+      "url": "https://github.com/pydata/xarray/blob/f1c1ba772c82b8568e7ab07a59c4dbd95bab60df/xarray/coding/cftime_offsets.py#L775-L794",
+      "sample": false,
+      "before": [
+        {
+          "checks": false,
+          "children": [],
+          "end": 788,
+          "hidden": [],
+          "inputs": [
+            "freq"
+          ],
+          "outputs": [
+            "match"
+          ],
+          "start": 786
+        }
+      ],
+      "after": []
+    },
+    {
+      "id": "bec20a",
+      "project": "pydata/xarray",
+      "function": "_numbers_to_timedelta",
+      "path": "xarray/coding/times.py",
+      "first": 675,
+      "last": 734,
+      "commit": "f1c1ba772c82b8568e7ab07a59c4dbd95bab60df",
+      "url": "https://github.com/pydata/xarray/blob/f1c1ba772c82b8568e7ab07a59c4dbd95bab60df/xarray/coding/times.py#L675-L734",
+      "sample": false,
+      "before": [],
+      "after": [
+        {
+          "checks": false,
+          "children": [],
+          "end": 721,
+          "forwarded": [
+            "datatype"
+          ],
+          "hidden": [
+            "coder",
+            "formatted_kwarg",
+            "kwarg"
+          ],
+          "inputs": [
+            "datatype",
+            "new_time_unit",
+            "time_unit"
+          ],
+          "outputs": [
+            "message"
+          ],
+          "start": 709
+        }
+      ],
+      "readers": [
+        {
+          "id": "bec20a",
+          "verdict": "split",
+          "start": 709,
+          "end": 722,
+          "reason": "A precision warning helper can choose the coder and format the advice while the conversion still shows when resolution changes trigger warnings."
+        },
+        {
+          "id": "bec20a",
+          "verdict": "split",
+          "start": 706,
+          "end": 722,
+          "reason": "A warning helper can check the requested precision and suggest the right coder while the conversion updates its working unit."
+        }
+      ],
+      "review": {
+        "id": "bec20a",
+        "verdict": "use",
+        "reason": "The helper formats the appropriate decoder advice while the conversion still decides when to warn and change units."
+      }
+    },
+    {
+      "id": "66d523",
+      "project": "pydata/xarray",
+      "function": "apply_dataset_vfunc",
+      "path": "xarray/computation/apply_ufunc.py",
+      "first": 485,
+      "last": 557,
+      "commit": "f1c1ba772c82b8568e7ab07a59c4dbd95bab60df",
+      "url": "https://github.com/pydata/xarray/blob/f1c1ba772c82b8568e7ab07a59c4dbd95bab60df/xarray/computation/apply_ufunc.py#L485-L557",
+      "sample": false,
+      "before": [],
+      "after": [
+        {
+          "checks": false,
+          "children": [],
+          "end": 548,
+          "hidden": [
+            "coord_vars",
+            "indexes"
+          ],
+          "inputs": [
+            "list_of_coords",
+            "list_of_indexes",
+            "result_vars"
+          ],
+          "outputs": [
+            "out"
+          ],
+          "start": 546
+        }
+      ],
+      "readers": [
+        {
+          "id": "66d523",
+          "verdict": "split",
+          "start": 537,
+          "end": 548,
+          "reason": "Building the output datasets separately hides strict coordinate pairing and singleton unpacking between variable computation and attribute merging."
+        },
+        {
+          "id": "66d523",
+          "verdict": "split",
+          "start": 537,
+          "end": 548,
+          "reason": "A dataset builder can pair results with their coordinates and indexes for both single and multiple outputs."
+        }
+      ],
+      "review": {
+        "id": "66d523",
+        "verdict": "revise",
+        "reason": "Include both output branches so the helper handles dataset assembly for single and multiple results consistently."
+      }
+    },
+    {
+      "id": "083173",
+      "project": "pydata/xarray",
+      "function": "Coarsen.construct",
+      "path": "xarray/computation/rolling.py",
+      "first": 1247,
+      "last": 1349,
+      "commit": "f1c1ba772c82b8568e7ab07a59c4dbd95bab60df",
+      "url": "https://github.com/pydata/xarray/blob/f1c1ba772c82b8568e7ab07a59c4dbd95bab60df/xarray/computation/rolling.py#L1247-L1349",
+      "sample": false,
+      "before": [],
+      "after": [
+        {
+          "checks": false,
+          "children": [],
+          "end": 1335,
+          "hidden": [
+            "_",
+            "windows"
+          ],
+          "inputs": [
+            "self",
+            "var",
+            "window_dim"
+          ],
+          "outputs": [
+            "reshaped_var"
+          ],
+          "start": 1334
+        }
+      ],
+      "readers": [
+        {
+          "id": "083173",
+          "verdict": "split",
+          "start": 1289,
+          "end": 1305,
+          "reason": "Normalizing and checking the paired dimension names together produces one mapping for the later window checks and reshaping."
+        },
+        {
+          "id": "083173",
+          "verdict": "other",
+          "start": 0,
+          "end": 0,
+          "reason": "The two set differences report missing and extra window dimensions backwards, so correcting the diagnostics takes priority."
+        }
+      ],
+      "review": {
+        "id": "083173",
+        "verdict": "revise",
+        "reason": "Include dimension expansion and attribute selection so one call returns the complete replacement for each variable."
+      }
+    },
+    {
+      "id": "c30796",
+      "project": "pydata/xarray",
+      "function": "DataArray.to_pandas",
+      "path": "xarray/core/dataarray.py",
+      "first": 4230,
+      "last": 4271,
+      "commit": "f1c1ba772c82b8568e7ab07a59c4dbd95bab60df",
+      "url": "https://github.com/pydata/xarray/blob/f1c1ba772c82b8568e7ab07a59c4dbd95bab60df/xarray/core/dataarray.py#L4230-L4271",
+      "sample": false,
+      "before": [],
+      "after": [
+        {
+          "checks": false,
+          "children": [],
+          "end": 4270,
+          "forwarded": [
+            "self"
+          ],
+          "hidden": [
+            "constructor",
+            "err",
+            "indexes",
+            "values"
+          ],
+          "inputs": [
+            "constructors",
+            "self"
+          ],
+          "outputs": [
+            "pandas_object"
+          ],
+          "start": 4256
+        }
+      ],
+      "readers": [
+        {
+          "id": "c30796",
+          "verdict": "other",
+          "start": 0,
+          "end": 0,
+          "reason": "Clarify the scalar return contract because the identity constructor passes through the extracted values while the docstring promises a DataArray."
+        },
+        {
+          "id": "c30796",
+          "verdict": "other",
+          "start": 0,
+          "end": 0,
+          "reason": "The zero-dimensional branch passes raw values through unchanged despite promising a DataArray."
+        }
+      ],
+      "review": {
+        "id": "c30796",
+        "verdict": "skip",
+        "reason": "The caller only creates a constructor table and passes it straight to a helper that performs the entire conversion."
+      }
+    },
+    {
+      "id": "1b8cc4",
+      "project": "pydata/xarray",
+      "function": "Dataset.from_dataframe",
+      "path": "xarray/core/dataset.py",
+      "first": 8051,
+      "last": 8134,
+      "commit": "f1c1ba772c82b8568e7ab07a59c4dbd95bab60df",
+      "url": "https://github.com/pydata/xarray/blob/f1c1ba772c82b8568e7ab07a59c4dbd95bab60df/xarray/core/dataset.py#L8051-L8134",
+      "sample": false,
+      "before": [],
+      "after": [
+        {
+          "checks": false,
+          "children": [],
+          "end": 8093,
+          "hidden": [],
+          "inputs": [
+            "dataframe"
+          ],
+          "outputs": [
+            "idx"
+          ],
+          "start": 8088
+        }
+      ],
+      "readers": [
+        {
+          "id": "1b8cc4",
+          "verdict": "split",
+          "start": 8095,
+          "end": 8103,
+          "reason": "Partitioning columns into NumPy and supported extension arrays isolates pandas type rules before the index and storage choices."
+        },
+        {
+          "id": "1b8cc4",
+          "verdict": "split",
+          "start": 8095,
+          "end": 8103,
+          "reason": "Partitioning the columns separately hides the extension-type exceptions while preserving the later MultiIndex conversion and storage decisions."
+        }
+      ],
+      "review": {
+        "id": "1b8cc4",
+        "verdict": "use",
+        "reason": "Index cleanup and the MultiIndex uniqueness check together deliver an index ready for conversion."
+      }
+    },
+    {
+      "id": "3e7c9f",
+      "project": "pydata/xarray",
+      "function": "Dataset.shift",
+      "path": "xarray/core/dataset.py",
+      "first": 8576,
+      "last": 8645,
+      "commit": "f1c1ba772c82b8568e7ab07a59c4dbd95bab60df",
+      "url": "https://github.com/pydata/xarray/blob/f1c1ba772c82b8568e7ab07a59c4dbd95bab60df/xarray/core/dataset.py#L8576-L8645",
+      "sample": false,
+      "before": [],
+      "after": [
+        {
+          "checks": false,
+          "children": [],
+          "end": 8643,
+          "hidden": [
+            "fill_value_",
+            "name",
+            "var",
+            "var_shifts"
+          ],
+          "inputs": [
+            "fill_value",
+            "self",
+            "shifts"
+          ],
+          "outputs": [
+            "variables"
+          ],
+          "start": 8631
+        }
+      ],
+      "readers": [
+        {
+          "id": "3e7c9f",
+          "verdict": "clear",
+          "start": 0,
+          "end": 0,
+          "reason": "The one loop makes it easy to see which variables shift, how their fill values are chosen and which coordinates survive unchanged."
+        },
+        {
+          "id": "3e7c9f",
+          "verdict": "clear",
+          "start": 0,
+          "end": 0,
+          "reason": "The single loop shows exactly how each data variable gets its own offsets and fill value while coordinates pass through."
+        }
+      ],
+      "review": {
+        "id": "3e7c9f",
+        "verdict": "use",
+        "reason": "The helper owns per-variable fills, dimension filtering and coordinate preservation while the caller validates shifts and rebuilds the dataset."
+      }
+    },
+    {
+      "id": "211093",
+      "project": "pydata/xarray",
+      "function": "should_promote_to_object",
+      "path": "xarray/core/dtypes.py",
+      "first": 268,
+      "last": 300,
+      "commit": "f1c1ba772c82b8568e7ab07a59c4dbd95bab60df",
+      "url": "https://github.com/pydata/xarray/blob/f1c1ba772c82b8568e7ab07a59c4dbd95bab60df/xarray/core/dtypes.py#L268-L300",
+      "sample": false,
+      "before": [],
+      "after": [
+        {
+          "checks": false,
+          "children": [],
+          "end": 291,
+          "hidden": [
+            "arr_or_dtype",
+            "result_type"
+          ],
+          "inputs": [
+            "arrays_and_dtypes",
+            "xp"
+          ],
+          "outputs": [
+            "np_result_types"
+          ],
+          "start": 279
+        }
+      ],
+      "readers": [
+        {
+          "id": "211093",
+          "verdict": "split",
+          "start": 279,
+          "end": 291,
+          "reason": "Collecting NumPy result types separately isolates individual conversion failures from the promotion rule comparisons."
+        },
+        {
+          "id": "211093",
+          "verdict": "split",
+          "start": 279,
+          "end": 291,
+          "reason": "Collecting the usable NumPy types separately isolates unsupported inputs from the pairwise promotion rules."
+        }
+      ],
+      "review": {
+        "id": "211093",
+        "verdict": "use",
+        "reason": "Collecting NumPy dtypes isolates the TypeError fallback and leaves the promotion rules easy to inspect."
+      }
+    },
+    {
+      "id": "ad9de7",
+      "project": "pydata/xarray",
+      "function": "_parse_group_and_groupers",
+      "path": "xarray/core/groupby.py",
+      "first": 396,
+      "last": 454,
+      "commit": "f1c1ba772c82b8568e7ab07a59c4dbd95bab60df",
+      "url": "https://github.com/pydata/xarray/blob/f1c1ba772c82b8568e7ab07a59c4dbd95bab60df/xarray/core/groupby.py#L396-L454",
+      "sample": false,
+      "before": [],
+      "after": [
+        {
+          "checks": true,
+          "children": [],
+          "end": 417,
+          "hidden": [],
+          "inputs": [
+            "group",
+            "groupers"
+          ],
+          "outputs": [],
+          "start": 406
+        }
+      ],
+      "readers": [
+        {
+          "id": "ad9de7",
+          "verdict": "other",
+          "start": 0,
+          "end": 0,
+          "reason": "Make the mapping cases mutually exclusive so a reader can see where grouper_mapping comes from without tracking the reassignment of group to None."
+        },
+        {
+          "id": "ad9de7",
+          "verdict": "split",
+          "start": 406,
+          "end": 424,
+          "reason": "Checking argument combinations and invalid group types separately makes it easier to follow how valid groups are resolved."
+        }
+      ],
+      "review": {
+        "id": "ad9de7",
+        "verdict": "revise",
+        "reason": "Pass Grouper and include its adjacent rejection so the validator covers all disallowed group types."
+      }
+    },
+    {
+      "id": "aec249",
+      "project": "pydata/xarray",
+      "function": "parse_ordered_dims",
+      "path": "xarray/core/utils.py",
+      "first": 1111,
+      "last": 1163,
+      "commit": "f1c1ba772c82b8568e7ab07a59c4dbd95bab60df",
+      "url": "https://github.com/pydata/xarray/blob/f1c1ba772c82b8568e7ab07a59c4dbd95bab60df/xarray/core/utils.py#L1111-L1163",
+      "sample": false,
+      "before": [],
+      "after": [
+        {
+          "checks": false,
+          "children": [],
+          "end": 1152,
+          "hidden": [],
+          "inputs": [
+            "dim"
+          ],
+          "outputs": [
+            "dims"
+          ],
+          "start": 1150
+        }
+      ],
+      "readers": [
+        {
+          "id": "aec249",
+          "verdict": "clear",
+          "start": 0,
+          "end": 0,
+          "reason": "The duplicate checks and ordered splice explain the one special case before ordinary dimensions go to the existing parser."
+        },
+        {
+          "id": "aec249",
+          "verdict": "split",
+          "start": 1144,
+          "end": 1155,
+          "reason": "A dedicated ellipsis expander can check repeated dimensions and insert the remaining names in order."
+        }
+      ],
+      "review": {
+        "id": "aec249",
+        "verdict": "skip",
+        "reason": "Moving only the tuple conversion and ellipsis count separates the guard from the index lookup it protects."
+      }
+    },
+    {
+      "id": "35c7a6",
+      "project": "pydata/xarray",
+      "function": "Variable.coarsen",
+      "path": "xarray/core/variable.py",
+      "first": 2521,
+      "last": 2545,
+      "commit": "f1c1ba772c82b8568e7ab07a59c4dbd95bab60df",
+      "url": "https://github.com/pydata/xarray/blob/f1c1ba772c82b8568e7ab07a59c4dbd95bab60df/xarray/core/variable.py#L2521-L2545",
+      "sample": false,
+      "before": [
+        {
+          "checks": false,
+          "children": [],
+          "end": 2543,
+          "hidden": [],
+          "inputs": [
+            "name"
+          ],
+          "outputs": [
+            "func"
+          ],
+          "start": 2541
+        }
+      ],
+      "after": []
+    },
+    {
+      "id": "f52cec",
+      "project": "pydata/xarray",
+      "function": "Variable._binary_op",
+      "path": "xarray/core/variable.py",
+      "first": 2724,
+      "last": 2752,
+      "commit": "f1c1ba772c82b8568e7ab07a59c4dbd95bab60df",
+      "url": "https://github.com/pydata/xarray/blob/f1c1ba772c82b8568e7ab07a59c4dbd95bab60df/xarray/core/variable.py#L2724-L2752",
+      "sample": false,
+      "before": [],
+      "after": [
+        {
+          "checks": false,
+          "children": [],
+          "end": 2746,
+          "hidden": [
+            "keep_attrs",
+            "merge_attrs",
+            "other_attrs",
+            "self_attrs"
+          ],
+          "inputs": [
+            "other",
+            "self"
+          ],
+          "outputs": [
+            "attrs"
+          ],
+          "start": 2736
+        }
+      ],
+      "readers": [
+        {
+          "id": "f52cec",
+          "verdict": "split",
+          "start": 2736,
+          "end": 2746,
+          "reason": "A helper returning result attributes can own the conditional import, property side effects and conflict policy without interrupting operand ordering."
+        },
+        {
+          "id": "f52cec",
+          "verdict": "split",
+          "start": 2736,
+          "end": 2746,
+          "reason": "A helper returning merged attributes can keep the retention policy, property access and conflict handling together."
+        }
+      ],
+      "review": {
+        "id": "f52cec",
+        "verdict": "use",
+        "reason": "The helper owns conditional attribute access and conflict handling while the caller preserves operand order and error handling."
+      }
+    },
+    {
+      "id": "25e72c",
+      "project": "pydata/xarray",
+      "function": "Variable._unravel_argminmax",
+      "path": "xarray/core/variable.py",
+      "first": 2779,
+      "last": 2848,
+      "commit": "f1c1ba772c82b8568e7ab07a59c4dbd95bab60df",
+      "url": "https://github.com/pydata/xarray/blob/f1c1ba772c82b8568e7ab07a59c4dbd95bab60df/xarray/core/variable.py#L2779-L2848",
+      "sample": false,
+      "before": [],
+      "after": [
+        {
+          "checks": false,
+          "children": [],
+          "end": 2826,
+          "hidden": [
+            "count",
+            "newdimname"
+          ],
+          "inputs": [
+            "dim",
+            "self"
+          ],
+          "outputs": [
+            "stacked"
+          ],
+          "start": 2820
+        }
+      ],
+      "readers": [
+        {
+          "id": "25e72c",
+          "verdict": "split",
+          "start": 2820,
+          "end": 2840,
+          "reason": "A helper returning the per-dimension indices can own temporary naming, stacking and unravelling while the caller chooses the reduction path and attribute policy."
+        },
+        {
+          "id": "25e72c",
+          "verdict": "split",
+          "start": 2820,
+          "end": 2840,
+          "reason": "A helper returning per-dimension indices keeps temporary naming, stacking and unraveling out of the reduction dispatch."
+        }
+      ],
+      "review": {
+        "id": "25e72c",
+        "verdict": "use",
+        "reason": "Stacking owns the temporary dimension and collision loop, leaving the reduction and unravelling together."
+      }
+    },
+    {
+      "id": "37f8a6",
+      "project": "pydata/xarray",
+      "function": "vectorized_indexers",
+      "path": "xarray/testing/strategies.py",
+      "first": 690,
+      "last": 785,
+      "commit": "f1c1ba772c82b8568e7ab07a59c4dbd95bab60df",
+      "url": "https://github.com/pydata/xarray/blob/f1c1ba772c82b8568e7ab07a59c4dbd95bab60df/xarray/testing/strategies.py#L690-L785",
+      "sample": false,
+      "before": [],
+      "after": [
+        {
+          "checks": false,
+          "children": [],
+          "end": 774,
+          "hidden": [
+            "aligned_dims",
+            "aligned_result",
+            "keep_mask"
+          ],
+          "inputs": [
+            "array_shape",
+            "result_shape",
+            "vec_dims"
+          ],
+          "outputs": [
+            "filtered_dims",
+            "filtered_shape"
+          ],
+          "start": 770
+        }
+      ],
+      "readers": [
+        {
+          "id": "37f8a6",
+          "verdict": "split",
+          "start": 770,
+          "end": 774,
+          "reason": "A shape alignment helper can return matching sizes and names while hiding the right alignment and shared mask required by xarray."
+        },
+        {
+          "id": "37f8a6",
+          "verdict": "split",
+          "start": 770,
+          "end": 774,
+          "reason": "A shape adapter can right-align the dimensions and return matching sizes and names for the index draw."
+        }
+      ],
+      "review": {
+        "id": "37f8a6",
+        "verdict": "use",
+        "reason": "One mask determines both the retained sizes and their names, keeping xarray alignment details out of index generation."
+      }
+    }
+  ]
+}

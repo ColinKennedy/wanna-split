@@ -6,11 +6,11 @@
 [Possible false alarms](index.html?set=third&review=excess)
 
 The main problem is missed opportunities. In the independent sample both
-readers wanted to split 39 functions. The build that entered the rematch
-flagged 10 of those. It left 38 of the 42 functions that both readers
-considered clear alone. The earliest build found the same ten and
-flagged one more clear function. The sample shows little improvement
-from the earlier rounds of feedback.
+readers wanted to split 39 functions. RTB at `d23b8d2` flagged 9 of those.
+It left 38 of the 42 functions that both readers considered clear alone.
+The earliest build found one more split and flagged one more clear
+function. The sample shows little improvement from the earlier rounds
+of feedback.
 
 ## How to read the comparison
 
@@ -33,6 +33,7 @@ one of the two main decisions on 81.
 | --- | ---: | ---: | ---: | ---: |
 | Before the original gallery feedback | 10 | 29 | 5 | 37 |
 | Batch 3 first run, `693ca0f` | 10 | 29 | 4 | 38 |
+| After the inlined examples, `d23b8d2` | 9 | 30 | 4 | 38 |
 
 **Results & method** in the viewer recalculates the current row from the
 embedded CLI plans. The decision measure accepts any first recommendation
@@ -63,6 +64,7 @@ sample supports conclusions about the quality of its decisions.
 | After the original gallery | 534 | 16 |
 | After Fresh 48 | 535 | 16 |
 | After Batch 2 | 538 | 16 |
+| After the inlined examples | 574 | 15 |
 
 The gallery includes 32 additional recommendations, two per project, and
 106 additional comparisons. This covers all 111
@@ -75,6 +77,30 @@ towards the two readers' shared preference and 25 moved away. The other
 [four first plans](index.html?set=third&review=recent) changed after the
 original gallery round. The historical groups stay fixed when the CLI
 changes.
+
+## Did the inlining fixes help on other code?
+
+On the same 96 functions, just [one decision](index.html?set=third&review=primary#079b39/study)
+changed. Both readers wanted a helper to build an RDF bag. The old plan
+only extracted the document lookup and missing-document check, which the
+boundary reviewer rejected. Dropping that weak suggestion costs one hit
+under the yes/no measure. RTB still misses the larger operation. There
+is no demonstrated improvement in recall on the independent sample.
+
+Across all 3,910 eligible functions, `d23b8d2` added a first plan for
+48, withdrew 12 and changed 7 existing first plans relative to
+`693ca0f`. The [67 affected functions](rematch-detection.json) include
+source links, both first plans and the available reviews.
+
+Two readers assessed the 47 additions present in an intermediate build
+without seeing RTB's output. We mixed in 25 other examples. The first
+plans for all 47 are identical in the final comparison. Both readers
+wanted a split in 32, both preferred leaving 8 alone and the other 7
+had mixed decisions or a preference for another edit. An independent
+boundary reviewer would use 29 plans, revise 11 and skip 7. The last
+addition, SQLFluff's `invoke_assert_code`, was outside this review.
+This group was selected because RTB began flagging the function. It
+cannot establish how many opportunities the tool still misses.
 
 ## Reproduce the sample
 

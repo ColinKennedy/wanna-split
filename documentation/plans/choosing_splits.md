@@ -497,28 +497,33 @@ editor's actual rewrite.
 
 ### Boundaries that recovery misses
 
-The [recovery cases](../designs/self_evaluation.md#2-does-rtb-find-the-boundaries-of-readable-functions)
-miss 63 of 75 original boundaries. The current planner recovers argument
-parsing and path resolution in `import-mover` while keeping its nested
-definition in place. The remaining counts group each missed boundary by
-its main obstacle, including obstacles after a scope check.
+Keep the [mechanical recovery cases](../designs/self_evaluation.md#2-does-rtb-find-the-boundaries-of-readable-functions)
+separate from the [rematch pairs](../../experiments/results/colin-kennedy/rematch.md).
+The first set still misses 59 of 75 helper ranges. Thirteen of its 37
+inlined callers have no plan and nine original callers get a suggestion.
+The rematch set has plans for all 19 inlined callers, with 22 of 53
+manually marked ranges recovered. The suites share source material and
+sometimes inline different helpers from the same function.
 
-| Missed | Why the range is not suggested | Example |
-|---:|---|---|
-| 11 | It qualifies, but the function is skipped or another range wins | `cached-root`, `github-pull-request` |
-| 12 | It gives nothing back and is not one of the accepted loops or groups of checks | `intersphinx-mapping`, `batch-report` |
-| 11 | It hides too few names, often because two helpers use the same name | `plugins`, `import-mover` |
-| 8 | One step does not feed the result, such as a check, a log line or a list that is created and filled in one statement | `test-request`, `insert-attribute` |
-| 6 | It contains a `return` of the whole function | `cycles`, `dependencies` |
-| 6 | It changes or conditionally replaces an input | `pip-options`, `version-bump` |
-| 6 | It is a single statement, such as a search with `for` and `else`, or needs four inputs | `help`, `phase-finalise` |
-| 3 | It needs five inputs or gives back more than two values | `shared-namespaces`, `batch-report` |
+| What to check | Example | Review question |
+| --- | --- | --- |
+| Reused temporary names | `import-mover` | Does each expansion overwrite all temporary state before using it? |
+| A final log after a result | `test-request` | Does logging belong to the computation or the caller? |
+| A context that can suppress failure | `bump-results` | Would a failed call leave a previous result in place? |
+| A single checked lookup | `testenv` | Does a new helper hide enough beyond the existing call? |
+| A nested declaration or multiple results | `version-bump`, `batch-report` | Are all captures, writes and results accounted for? |
 
-Reused names deserve a look first. Inlined and hand-written code both repeat
-names such as `name` and `path`, and tracking each value separately is already
-part of the [search](#search-for-related-work). Precision still comes before
-coverage. A rule that recovers more boundaries has to be compared on the
-readable callers too, where 8 of 37 already get a suggestion.
+For [the duplicate diagnostic](../../experiments/results/colin-kennedy/index.html?set=rematch#duplicates)
+the user preferred a separate summary. RTB keeps the choice of phrasing
+and summary construction together at 18–22. Do not join 28 with 30–31
+across the constructor at 29. Moving the constructor into the return
+changes both evaluation order and which exception the caller observes.
+Keep this constraint even when another rewrite scores better.
+
+Compare each change on the readable callers and a sample chosen before
+running RTB. Assess the proposed lines separately from the decision to
+flag the function. Preserve the distinction between a useful overlap and
+an exact recovery.
 
 ## What an editor receives
 
