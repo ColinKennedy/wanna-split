@@ -1,8 +1,11 @@
 //! Rank contiguous producer groups independently of reading time.
 mod caller;
 mod repeated;
+mod resolution;
 mod scope;
 mod sections;
+mod strategies;
+mod terminal;
 mod traversal;
 
 use super::*;
@@ -30,6 +33,9 @@ struct Syntax<'a> {
     mentions: HashMap<&'a str, Vec<TextRange>>,
     // Only plain assignments to one local can replace an incoming binding.
     assignments: HashMap<TextRange, &'a str>,
+    // An alias may start a resolution inside a branch. Only statements in
+    // that same suite can belong to it.
+    aliases: HashMap<TextSize, &'a [Stmt]>,
     literal_defaults: HashMap<TextRange, &'a str>,
     guard_tests: HashMap<TextRange, TextRange>,
     diagnostics: Vec<TextRange>,
@@ -65,6 +71,25 @@ fn prepares_argument(value: &Expr) -> bool {
         }
         _ => false,
     }
+}
+
+fn assignment(stmt: &Stmt) -> Option<(&str, &Expr)> {
+    let (target, value) = match stmt {
+        Stmt::Assign(a) if a.targets.len() == 1 => (&a.targets[0], a.value.as_ref()),
+        Stmt::AnnAssign(a) => (a.target.as_ref(), a.value.as_deref()?),
+        _ => return None,
+    };
+    Some((target.as_name_expr()?.id.as_str(), value))
+}
+
+/// A comprehension variable with the same spelling is not evidence.
+fn inputs(value: &Expr) -> impl Iterator<Item = &str> {
+    let mut syntax = Syntax::default();
+    syntax.visit_expr(value);
+    syntax
+        .mentions
+        .into_keys()
+        .filter(move |&n| !syntax.bound.contains(n))
 }
 
 impl Syntax<'_> {
@@ -266,6 +291,15 @@ impl Syntax<'_> {
 }
 
 impl<'a> Visitor<'a> for Syntax<'a> {
+    fn visit_body(&mut self, body: &'a [Stmt]) {
+        for (index, stmt) in body.iter().enumerate() {
+            if matches!(assignment(stmt), Some((_, Expr::Name(_)))) {
+                self.aliases.insert(stmt.start(), &body[index..]);
+            }
+            self.visit_stmt(stmt);
+        }
+    }
+
     fn visit_stmt(&mut self, stmt: &'a Stmt) {
         if !self.shadows_measurement {
             self.repeated.record(stmt);
@@ -388,6 +422,15 @@ pub struct Operation {
     pub end: usize,
     pub inputs: Vec<String>,
     pub outputs: Vec<String>,
+    /// The helper returns this private local directly to the caller's caller.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub returns: Option<String>,
+    /// The caller returns this branch's result. Success fills this input.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub fills: Option<String>,
+    /// A provisional value starts here, then survives fallback and validation.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub resolved_from: Option<String>,
     pub hidden: Vec<String>,
     /// Parameters whose repeated uses all belong to this operation.
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -486,6 +529,21 @@ fn feeds_outputs(
     true
 }
 
+/// Reports identify whole lines. A semicolon or one-line suite could
+/// cause an editor to move more than the analyzed statements.
+fn whole_lines(source: &str, range: TextRange, newlines: &[usize]) -> Option<(usize, usize)> {
+    let before = source[..range.start().to_usize()].rsplit('\n').next()?;
+    let after = source[range.end().to_usize()..]
+        .split('\n')
+        .next()?
+        .trim_start();
+    if !before.trim().is_empty() || !(after.is_empty() || after.starts_with('#')) {
+        return None;
+    }
+    let line = |offset: TextSize| newlines.partition_point(|&pos| pos < offset.to_usize()) + 1;
+    Some((line(range.start()), line(range.end())))
+}
+
 fn candidate(
     body: &[Stmt],
     syntax: &Syntax,
@@ -498,7 +556,6 @@ fn candidate(
     let range = split.range;
     if !split.unset.is_empty()
         || split.awaits
-        || split.returns != Returns::Never
         || split.inputs.len() > 4
         || split.outputs.len() > 3
         // Keep the recursive step visible with its stopping conditions.
@@ -506,6 +563,11 @@ fn candidate(
     {
         return None;
     }
+    let returns = match split.returns {
+        Returns::Never => None,
+        Returns::Always => Some(terminal::builder(body, syntax, &split)?),
+        Returns::IfNotNone | Returns::WithSignal => return None,
+    };
     let checks = split.code == Code::OnlyChecks;
     let statements: Vec<_> = block
         .statements
@@ -548,8 +610,8 @@ fn candidate(
         && last_uses.written.is_empty()
         && split.outputs.len() == 1
         && !uses[0].written.and(&last_uses.touched).is_empty();
-    if (!effect
-        && !section
+    let ordinary = !effect && !section && returns.is_none();
+    if (ordinary
         && (size < 2
             || (split.inputs.len() > 3 && !traversal)
             || (!checks && split.outputs.is_empty())))
@@ -566,7 +628,7 @@ fn candidate(
         })
         .cloned()
         .collect();
-    if section && hidden.len() < 2 {
+    if (section || returns.is_some()) && hidden.len() < 2 {
         return None;
     }
     if effect {
@@ -598,13 +660,14 @@ fn candidate(
     let (guards, guarded_input) = syntax
         .guarded_prefix(&statements, &forwarded)
         .map_or((0, None), |(count, input)| (count, Some(input)));
+    let resolved_from = resolution::input(syntax, &split, size);
     if traversal {
         // A loop is a single producer in feeds_outputs. For three results
         // require evidence from the individual updates inside the loop.
         if !traversal::cohesive(body, &split, &hidden, flow, last_uses) {
             return None;
         }
-    } else if !checks && !effect && !validated && !section {
+    } else if ordinary && !checks && !validated && resolved_from.is_none() {
         // A few named calls that feed another call already read as a workflow.
         if statements.iter().all(|st| syntax.calls.contains(&st.range)) {
             return None;
@@ -643,19 +706,7 @@ fn candidate(
         }
     }
 
-    let line = |offset: TextSize| newlines.partition_point(|&pos| pos < offset.to_usize()) + 1;
-    // Text reports refer to whole lines. A semicolon or one-line suite
-    // could cause the editor to move more than the analyzed statements.
-    let before = source[..range.start().to_usize()].rsplit('\n').next()?;
-    let after = source[range.end().to_usize()..]
-        .split('\n')
-        .next()?
-        .trim_start();
-    if !before.trim().is_empty() || !(after.is_empty() || after.starts_with('#')) {
-        return None;
-    }
-    let start = line(range.start());
-    let end = line(range.end());
+    let (start, end) = whole_lines(source, range, newlines)?;
     let paragraph = usize::from(starts_paragraph(source, range.start()))
         + usize::from(ends_paragraph(source, range.end()));
     let value = if validated {
@@ -664,7 +715,7 @@ fn candidate(
         6
     } else {
         4 * credited.min(10)
-            + 5 * usize::from(guards > 0)
+            + 5 * usize::from(guards > 0 || resolved_from.is_some())
             + paragraph * 3
             + usize::from(
                 updates >= 2
@@ -684,6 +735,9 @@ fn candidate(
         end,
         inputs: split.inputs,
         outputs: split.outputs,
+        returns,
+        fills: None,
+        resolved_from,
         hidden,
         forwarded,
         guarded_input,
@@ -825,10 +879,18 @@ pub fn analyze(
         }
         sections::keep_complete_sections(&mut pool);
         pool.sort_by_key(|c| c.range.end());
-        let plans = choose(&pool, &(0..pool.len()).collect::<Vec<_>>(), maximum)
+        let ranked = choose(&pool, &(0..pool.len()).collect::<Vec<_>>(), maximum)
             .into_iter()
             .filter(|p| p.score > 0)
-            .map(|p| p.items.iter().map(|&i| nested(i, &pool)).collect())
+            .map(|p| p.items.iter().map(|&i| nested(i, &pool)).collect());
+        // Each exit is useful alongside its peers. Never rank a subset
+        // of the alternatives as independent helper suggestions.
+        let dispatch =
+            strategies::plan(&function.node.body, &syntax, &subject, &barriers, &newlines);
+        let plans = dispatch
+            .into_iter()
+            .chain(ranked)
+            .take(maximum)
             .collect::<Vec<_>>();
         if !plans.is_empty() {
             findings.push(Finding {
@@ -842,7 +904,11 @@ pub fn analyze(
 
 fn describe(text: &mut String, op: &Operation, style: Style, depth: usize) {
     let indent = "  ".repeat(depth);
-    let result = if let Some(list) = &op.appends_to {
+    let result = if let Some(name) = &op.returns {
+        format!("return helper(...) in the caller (keep return {name} in the helper)")
+    } else if let Some(base) = &op.fills {
+        format!("return helper(...) in this branch (fill {base} on success)")
+    } else if let Some(list) = &op.appends_to {
         let mut action = format!("append to {list} in place");
         if let [output] = op.outputs.as_slice() {
             write!(action, " and return {output}").unwrap();
@@ -871,6 +937,20 @@ fn describe(text: &mut String, op: &Operation, style: Style, depth: usize) {
         .unwrap();
     }
     if style != Style::Ranges {
+        if let Some(input) = &op.resolved_from {
+            writeln!(
+                text,
+                "{indent}  Keep the initial value from {input}, each fallback, the check and the conversion together. Preserve later attempts under their original conditions and exception handlers, even when an earlier attempt succeeds."
+            )
+            .unwrap();
+        }
+        if op.returns.is_some() {
+            writeln!(
+                text,
+                "{indent}  Keep the earlier decisions in the caller. Move the entire final step together, preserving conditional assignments and the order and number of calls."
+            )
+            .unwrap();
+        }
         if op.outputs.len() == 3 {
             writeln!(
                 text,
@@ -978,6 +1058,9 @@ pub fn render(findings: &[Finding], style: Style) -> String {
         }
         for (i, plan) in finding.plans.iter().enumerate() {
             writeln!(text, "Plan {}", i + 1).unwrap();
+            if plan.iter().any(|op| op.fills.is_some()) {
+                text.push_str("Keep selection and setup in the caller. Give each branch its own helper, including the default. Keep each rejection with the fields set on success.\n");
+            }
             let nested = style == Style::Deep && plan.iter().any(|op| !op.children.is_empty());
             if nested {
                 writeln!(text, "Calls in {}", finding.function).unwrap();

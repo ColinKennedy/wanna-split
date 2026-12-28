@@ -1,29 +1,13 @@
 //! A traversal can return a history, a last item and the next position.
 //! Seeing three writes in one loop does not establish that relationship.
-use super::{scope::simple_target, sections::append_receiver, Dataflow, Split, Syntax, Uses};
+use super::{
+    assignment, inputs, scope::simple_target, sections::append_receiver, Dataflow, Split, Syntax,
+    Uses,
+};
 use crate::dataflow::has_assignment;
 use ruff_python_ast::{visitor::Visitor, Expr, ExprCall, Stmt};
 use ruff_text_size::Ranged;
 use std::collections::HashSet;
-
-fn assignment(stmt: &Stmt) -> Option<(&str, &Expr)> {
-    let (target, value) = match stmt {
-        Stmt::Assign(a) if a.targets.len() == 1 => (&a.targets[0], a.value.as_ref()),
-        Stmt::AnnAssign(a) => (a.target.as_ref(), a.value.as_deref()?),
-        _ => return None,
-    };
-    Some((target.as_name_expr()?.id.as_str(), value))
-}
-
-/// A comprehension variable with the same spelling is not evidence.
-fn inputs(value: &Expr) -> impl Iterator<Item = &str> {
-    let mut syntax = Syntax::default();
-    syntax.visit_expr(value);
-    syntax
-        .mentions
-        .into_keys()
-        .filter(move |&n| !syntax.bound.contains(n))
-}
 
 fn reads(value: &Expr, names: &HashSet<&str>) -> bool {
     inputs(value).any(|name| names.contains(name))

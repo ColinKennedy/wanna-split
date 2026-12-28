@@ -12,11 +12,12 @@ The five text styles are described in [self-evaluation](self_evaluation.md).
 The planner considers adjacent statements in each block of up to 120
 statements. This cap bounds the number of ranges per block. It uses the
 control-flow checks below without a word threshold. It rejects uncertain
-interfaces and returns. Most operations allow up to three inputs and
-two outputs. A loop that invokes a callback, a section that appends to
-a local list and a traversal can accept a fourth input. Only a traversal
-can return three results. A tracked update crossing the boundary needs
-one of the specific interfaces below.
+interfaces and partial returns. A final builder or a complete set of
+strategy branches can return directly. Most operations allow up to three
+inputs and two outputs. A loop that invokes a callback, a section that
+appends to a local list, a final builder and a traversal can accept a
+fourth input. Only a traversal can return three results. A tracked
+update crossing the boundary needs one of the specific interfaces below.
 
 An ordinary extraction needs a result and usually at least two local names
 that the caller can forget. A repeatedly updated accumulator or a parameter
@@ -92,6 +93,84 @@ ordinary dataflow checks determine whether that key belongs in the
 helper or must be passed in. Nested comprehensions, assignment
 expressions, stored generators and unknown consumers prevent planning.
 Static checks cannot account for runtime replacement of builtins.
+
+### Building a result after a checked lookup
+
+In [`Directive.run`](../../experiments/results/colin-kennedy/index.html#fe2413/caller)
+the caller chooses a target, retrieves the source and handles lookup
+failures. Lines 303–332 turn a successful result into code nodes. An
+illustrative caller ends with this step.
+
+```python
+return self._build_code_nodes(
+    result, include_documentation=is_link_requested, include_source=is_source_requested
+)
+```
+
+The range ends with a direct return of a private name. A call in the
+caller produces an input that the next guard checks before returning
+or raising on failure. The lookup can be the final statement of a
+`try` without `else` or `finally`. A check on a parameter alone would
+leave a thin wrapper.
+
+The helper can start by conditionally replacing the checked input.
+It builds at least two private locals in sequence, each derived from
+the previous value. At least two conditional updates work on the final
+object. A field write or method call on that object qualifies. A call
+that takes the object as a direct argument must also use the checked
+input. Such calls can populate the result, though the analysis cannot
+prove what an arbitrary call does. Supporting calls such as logging
+keep their positions. In JSON, `returns` names the final local and
+`outputs` is empty. The caller never binds `node` or `results`.
+
+### Selecting between complete strategies
+
+In [`_simple_candidate`](../../experiments/results/colin-kennedy/index.html#d56976/caller)
+the choice of strategy stays in the caller along with the initial
+dictionary. Lines 204–210, 212–217 and 218–225 each obtain a value,
+explain a rejection or fill the record, then return the branch's result.
+The last range implements the default. The three helpers form one plan.
+Selecting only one would leave the caller at two levels of detail.
+
+The caller creates a local dictionary and tests the same parameter
+against at least two distinct literals. Consecutive `if` statements and
+an `elif` chain can both make this choice. All branches, including the
+default, must qualify. Each reads a second parameter to obtain a local
+value. Independent branches can use the same spelling for their local
+if no other code needs the binding. At least one guard checks the value
+and returns a rejection pair. The success path writes the value to a
+distinct literal key and returns the dictionary with the same literal
+status in every branch.
+Each branch needs an additional check or field. All share a two-input
+interface, and the dictionary can only occur in field stores and the
+success return. JSON identifies it as `fills`. The caller directly
+returns each helper's answer, including failures.
+
+The shorter dispatcher makes the choices easy to scan. Comparing rejection
+rules across branches now takes more navigation. The [rewrite comparison](../../experiments/results/colin-kennedy/index.html#d56976/rewrites)
+illustrates this trade-off.
+
+### Resolving one provisional value
+
+In [`add_action`](../../experiments/results/colin-kennedy/index.html#692aea/caller),
+lines 347–368 become `hierarchy = _resolve_hierarchy(action, context)`.
+The caller still needs the cache key. The helper owns the fallback
+rules, validation and conversion, even though there are no hidden names.
+
+One local starts with an input identified by `resolved_from`. The
+operation stays within its own block, even inside a branch. Each
+intervening assignment to it can leave the old value in place. A
+conditional tests the input or provisional value. A `try` can keep the
+previous value on an exception. The final guard must test that local
+and raise on failure. The conversion must consume and replace the same
+local. The complete operation earns the same five points as checks that
+protect a calculation. A separate write or independent action in an
+exception handler breaks the group.
+
+The order matters. When `context` is false, the code tries
+`action.get_hierarchy()`. It still tries `context.get_hierarchy()`
+after success. Converting the second attempt into an `else` can change
+the result, side effects and exceptions.
 
 ### Three results from one traversal
 
