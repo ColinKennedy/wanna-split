@@ -6,7 +6,7 @@ build-backend = "maturin"
 name = "wanna-split"
 dynamic = ["version"]
 description = "Find groups of Python statements worth extracting into private helpers."
-readme = "documentation/designs/cli.md"
+readme = "README.md"
 classifiers = [
     "Environment :: Console",
     "Programming Language :: Rust",
