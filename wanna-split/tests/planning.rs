@@ -365,8 +365,8 @@ fn deep_guidance_keeps_the_handoff_inside_the_outer_operation() {
     assert!(caller.contains("Calls in get_missing_intersphinx_mappings"));
     assert!(!caller.contains("-> packages"));
     assert!(inner.contains("Keep packages in this helper."));
-    assert!(deep.contains("\nLines 5-21: (package) -> links\n"));
-    assert!(deep.contains("\n  Lines 5-12: (package) -> packages\n"));
-    assert!(deep.contains("\n  Lines 13-20: (packages) -> output\n"));
+    assert!(deep.contains("\nWS201 Lines 5-21: (package) -> links\n"));
+    assert!(deep.contains("\n  WS201 Lines 5-12: (package) -> packages\n"));
+    assert!(deep.contains("\n  WS201 Lines 13-20: (packages) -> output\n"));
     assert!(!render(&findings, Style::Review).contains("-> packages"));
 }

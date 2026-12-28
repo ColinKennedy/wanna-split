@@ -3,13 +3,14 @@
 use crate::splits::{CAREFUL_CONFIDENCE, CLEAN_CONFIDENCE};
 
 /// A kind of finding. The meaning of a code never changes once it is assigned.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Code {
     /// The function takes longer to read than the soft limit.
     OverSoftLimit,
     /// The function takes longer to read than the hard limit.
     OverHardLimit,
     /// Few values cross.
+    #[default]
     Clean,
     /// Some values cross.
     SharesVariables,
@@ -23,6 +24,24 @@ pub enum Code {
     ReturnsEarly,
     /// The caller cannot tell from the result alone whether to return it.
     ReturnsEarlyWithSignal,
+    /// The helper does work without producing a value for the caller.
+    Effect,
+    /// Changes to an input are visible to the caller.
+    Mutation,
+    /// Several sites can call the same helper.
+    Reuse,
+    /// A generator body delegates to a helper.
+    YieldFrom,
+    /// The helper owns a nested function and its captures.
+    Closure,
+    /// The helper produces several values together.
+    MultipleOutputs,
+}
+
+impl serde::Serialize for Code {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_str(self.name())
+    }
 }
 
 /// The documentation of one code.
@@ -34,7 +53,7 @@ struct Rule {
 
 impl Code {
     /// Every code, in order.
-    pub const ALL: [Self; 9] = [
+    pub const ALL: [Self; 15] = [
         Self::OverSoftLimit,
         Self::OverHardLimit,
         Self::Clean,
@@ -44,6 +63,12 @@ impl Code {
         Self::ReturnsAlways,
         Self::ReturnsEarly,
         Self::ReturnsEarlyWithSignal,
+        Self::Effect,
+        Self::Mutation,
+        Self::Reuse,
+        Self::YieldFrom,
+        Self::Closure,
+        Self::MultipleOutputs,
     ];
 
     /// Get the text to search for, such as `WS101`.
@@ -59,6 +84,42 @@ impl Code {
             Self::ReturnsAlways => "WS205",
             Self::ReturnsEarly => "WS206",
             Self::ReturnsEarlyWithSignal => "WS207",
+            Self::Effect => "WS208",
+            Self::Mutation => "WS209",
+            Self::Reuse => "WS210",
+            Self::YieldFrom => "WS211",
+            Self::Closure => "WS212",
+            Self::MultipleOutputs => "WS213",
+        }
+    }
+
+    /// Only split recommendations are emitted by the planner CLI.
+    pub fn split_rules() -> impl Iterator<Item = Self> {
+        Self::ALL
+            .into_iter()
+            .filter(|code| code.name().starts_with("WS2"))
+    }
+
+    #[must_use]
+    pub fn title(self) -> &'static str {
+        self.rule().title
+    }
+
+    #[must_use]
+    pub fn matches(self, selector: &str) -> bool {
+        selector == "ALL" || (selector.starts_with("WS") && self.name().starts_with(selector))
+    }
+
+    /// Check exact codes and prefixes uniformly in configuration, flags and comments.
+    pub fn validate_selector(selector: &str) -> Result<(), String> {
+        if selector.is_empty() {
+            Err("expected a rule such as WS201 in ignore[WS201]".into())
+        } else if Self::split_rules().any(|code| code.matches(selector)) {
+            Ok(())
+        } else {
+            Err(format!(
+                "unknown split rule {selector:?}. Run wanna-split --rules to list available rules"
+            ))
         }
     }
 
@@ -161,6 +222,36 @@ impl Code {
                 fix: "Prefer to leave the lines, or to move fewer of them so that the `return` \
                       stays behind. Otherwise give back both whether to stop and the value, and \
                       check the first one after the call.",
+            },
+            Self::Effect => Rule {
+                title: "Work done for its side effects",
+                why: "The details can stay together behind one call.",
+                fix: "Call the helper at the original site. Preserve the order of effects.",
+            },
+            Self::Mutation => Rule {
+                title: "Updates to a caller-owned object",
+                why: "The changes to the input are part of the helper's result.",
+                fix: "Pass the original object and preserve the order of updates.",
+            },
+            Self::Reuse => Rule {
+                title: "Repeated work that can share a helper",
+                why: "The same steps appear in several places.",
+                fix: "Call one helper at each site with its own inputs.",
+            },
+            Self::YieldFrom => Rule {
+                title: "Generator body",
+                why: "The branch can delegate while keeping iteration lazy.",
+                fix: "Use yield from at the original site.",
+            },
+            Self::Closure => Rule {
+                title: "Local function and its captures",
+                why: "A nested definition and its captured names can move together.",
+                fix: "Keep the definition and the bindings it closes over in the same scope.",
+            },
+            Self::MultipleOutputs => Rule {
+                title: "Several values produced together",
+                why: "The caller needs several results from the same operation.",
+                fix: "Return the values together only if they describe a single step.",
             },
         }
     }

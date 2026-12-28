@@ -382,7 +382,10 @@ fn never_changes_what_a_code_is_called() {
 
     assert_eq!(
         names,
-        ["WS101", "WS102", "WS201", "WS202", "WS203", "WS204", "WS205", "WS206", "WS207"]
+        [
+            "WS101", "WS102", "WS201", "WS202", "WS203", "WS204", "WS205", "WS206", "WS207",
+            "WS208", "WS209", "WS210", "WS211", "WS212", "WS213"
+        ]
     );
 }
 

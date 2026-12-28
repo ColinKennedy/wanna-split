@@ -623,6 +623,7 @@ pub(super) fn candidate(
     }
     let (start, end) = whole_lines(subject.source, split.range, newlines)?;
     let mut op = Operation {
+        code: split.code,
         start,
         end,
         inputs: split.inputs.clone(),

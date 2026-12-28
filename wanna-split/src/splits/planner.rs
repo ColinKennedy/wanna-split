@@ -12,6 +12,7 @@ mod dispatch;
 mod emission;
 pub mod evidence;
 mod fields;
+mod ignores;
 mod mapping_sections;
 mod mutation;
 mod passes;
@@ -24,6 +25,7 @@ mod related;
 mod repeated;
 mod resolution;
 mod reuse;
+mod rules;
 mod scans;
 mod scope;
 mod sections;
@@ -518,20 +520,21 @@ pub enum Style {
     Outline,
 }
 
-#[derive(Clone, Debug, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct OwnedClosure {
     pub name: String,
     pub captures: Vec<String>,
 }
 
-#[derive(Clone, Debug, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct CallerAssignment {
     pub target: String,
     pub value: String,
 }
 
-#[derive(Clone, Debug, Default, Serialize)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
 pub struct Operation {
+    pub code: Code,
     pub start: usize,
     pub end: usize,
     pub inputs: Vec<String>,
@@ -1233,6 +1236,7 @@ fn candidate(
         || is_series
         || is_record;
     let op = Operation {
+        code: split.code,
         start,
         end,
         inputs: split.inputs,
@@ -1490,12 +1494,36 @@ fn overlaps(left: &Choice, right: &Choice) -> bool {
     left.range.start() < right.range.end() && right.range.start() < left.range.end()
 }
 
-pub fn analyze(
+#[derive(Debug, thiserror::Error)]
+pub enum AnalysisError {
+    #[error(transparent)]
+    Parse(#[from] ruff_python_parser::ParseError),
+    #[error("line {line}: invalid wanna-split ignore: {message}")]
+    Directive { line: usize, message: String },
+}
+
+pub fn analyze(source: &str, maximum: usize) -> Result<Vec<Finding>, AnalysisError> {
+    analyze_with_rules(source, maximum, |_| true, true)
+}
+
+/// Apply the same suppression policy to the winning plan and its alternatives.
+pub fn analyze_with_rules(
     source: &str,
     maximum: usize,
-) -> Result<Vec<Finding>, ruff_python_parser::ParseError> {
+    enabled: impl Fn(Code) -> bool,
+    respect_inline_ignores: bool,
+) -> Result<Vec<Finding>, AnalysisError> {
     let parsed = parse_module(source)?;
     let newlines: Vec<_> = source.match_indices('\n').map(|(i, _)| i).collect();
+    let ignores = if respect_inline_ignores {
+        ignores::Ignores::new(source, &parsed, &newlines)
+    } else {
+        ignores::Ignores::default()
+    };
+    for (line, selector) in ignores.selectors() {
+        Code::validate_selector(selector)
+            .map_err(|message| AnalysisError::Directive { line, message })?;
+    }
     if maximum == 0 {
         return Ok(vec![]);
     }
@@ -1536,7 +1564,15 @@ pub fn analyze(
                 }
                 plan
             });
-        let plans: Vec<_> = group.into_iter().chain(ranked).take(maximum).collect();
+        // Filtering before ranking would simply move a suppressed boundary
+        // by a statement or replace it with a lower-ranked alternative.
+        let mut plans = Vec::new();
+        for mut plan in group.into_iter().chain(ranked).take(maximum) {
+            rules::filter(&mut plan, node, &ignores, &enabled);
+            if !plan.is_empty() && !plans.contains(&plan) {
+                plans.push(plan);
+            }
+        }
         if !plans.is_empty() {
             findings.push(Finding {
                 function: function.name,
@@ -1610,7 +1646,8 @@ fn describe(text: &mut String, op: &Operation, style: Style, depth: usize) {
     };
     writeln!(
         text,
-        "{indent}Lines {}-{}: ({}) -> {result}",
+        "{indent}{} Lines {}-{}: ({}) -> {result}",
+        op.code.name(),
         op.start,
         op.end,
         op.inputs.join(", ")
@@ -1822,16 +1859,16 @@ pub fn render(findings: &[Finding], style: Style) -> String {
                 text.push_str("Use one shared private helper for all the following ranges. The same operation uses different local names. Keep each call at its original return site, with its own input. Preserve the loop, filtering and return conversion.\n");
             }
             if plan.iter().any(|op| op.fills.is_some()) {
-                text.push_str("Keep selection and setup in the caller. Give each branch its own helper, including the default. Keep each rejection with the fields set on success.\n");
+                text.push_str("Keep selection and setup in the caller. Give each listed branch its own helper. Keep each rejection with the fields set on success.\n");
             }
             if plan.iter().any(|op| op.print_section) {
                 text.push_str("Leave separators in the caller. In each print helper, keep option reads, formatting and sorting in their original branch and order.\n");
             }
             if plan.iter().any(|op| op.yield_from) {
-                text.push_str("Keep each if test in the caller. Move each body, including leading comments, to one helper. Resolve both defaults only inside the first condition. Use yield from for each remaining body so stopping early preserves the timing of calls, yields and errors.\n");
+                text.push_str("Keep each if test in the caller. Move each listed body, including leading comments, to one helper. Resolve both defaults only inside the first condition. Use yield from for generator bodies so stopping early preserves the timing of calls, yields and errors.\n");
             }
             if plan.iter().any(|op| op.returns_or_none) {
-                text.push_str("Keep the if and else in the caller. Return the first helper's result directly. Call the second for its updates, then keep the final return None in the caller.\n");
+                text.push_str("Keep the if and else in the caller. Return the first helper's result directly. After the updates, keep the final return None in the caller.\n");
             }
             let nested = style == Style::Deep && plan.iter().any(|op| !op.children.is_empty());
             if nested {

@@ -971,6 +971,7 @@ fn candidate(
         .last()
         .filter(|_| is_last_step);
     let op = Operation {
+        code: split.code,
         start,
         end,
         changed: changed.cloned().collect(),
