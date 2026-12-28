@@ -84,14 +84,6 @@ more functions to learn from stopped helping.
   considers safe. This is untested. wanna-split itself never calls a model, so it would
   have to be a separate tool.
 
-## Rules without a test
-
-Removing these rules from the planner makes no small test fail. Find an example
-that needs the rule, or remove the rule.
-
-- [ ] A range does not start with a value that nothing reads (`starts_unread`).
-- [ ] A range with a value that a nested function shares stays (`pins`).
-
 ## When you solve one
 
 1. Run `cargo test --test recovery`. It names every case that changed.

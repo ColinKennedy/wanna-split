@@ -121,3 +121,44 @@ fn a_shape_fills_the_gap_that_evidence_leaves() {
     // Evidence speaks for the first range only.
     assert_eq!(ranges(&source)[..3], [(3, 8), (9, 18), (19, 21)]);
 }
+
+#[test]
+fn an_unread_receipt_stays_before_the_choice() {
+    let body = "    receipt = submit(package)
+    if package.express:
+        owner = lookup(package)
+    else:
+        owner = package.owner
+    notify(owner)
+    return package
+";
+    let source = after_calls(12, body);
+    assert!(!ranges(&source).contains(&(14, 18)));
+    // The receipt now determines which owner to notify.
+    let connected = source.replace("package.express", "receipt.express");
+    assert!(ranges(&connected).contains(&(14, 18)));
+}
+
+#[test]
+fn a_callback_keeps_a_binding_assigned_by_its_sibling() {
+    // The annotation binds settings in the enclosing function. Only the
+    // sibling writes it, so the outer trace has no assignment to record.
+    let calls = "        prepare()\n".repeat(13);
+    let source = format!(
+        "def make_callbacks():
+    settings: Settings
+    def configure(new_settings):
+        nonlocal settings
+        settings = new_settings
+    def publish():
+{calls}        raw = settings.name
+        clean = raw.strip()
+        label = clean.lower()
+        save(label)
+    return configure, publish
+"
+    );
+    assert!(!ranges(&source).contains(&(20, 22)));
+    let explicit = source.replace("def publish():", "def publish(settings):");
+    assert!(ranges(&explicit).contains(&(20, 22)));
+}
