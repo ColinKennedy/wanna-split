@@ -1,5 +1,6 @@
 //! Rank contiguous producer groups independently of reading time.
 mod branch_bodies;
+mod branch_operations;
 mod caller;
 mod closure;
 mod collection;
@@ -54,6 +55,7 @@ struct Syntax<'a> {
     mapping_sections: mapping_sections::Sections<'a>,
     stores: projection::Stores<'a>,
     branches: emission::Branches<'a>,
+    operations: branch_operations::Sites<'a>,
     // Include references in enclosing conditions, even outside candidate blocks.
     mentions: HashMap<&'a str, Vec<TextRange>>,
     // Only plain assignments to one local can replace an incoming binding.
@@ -325,6 +327,7 @@ impl Syntax<'_> {
 
 impl<'a> Visitor<'a> for Syntax<'a> {
     fn visit_body(&mut self, body: &'a [Stmt]) {
+        self.operations.record(body);
         for (index, stmt) in body.iter().enumerate() {
             if matches!(assignment(stmt), Some((_, Expr::Name(_)))) {
                 self.aliases.insert(stmt.start(), &body[index..]);
@@ -504,6 +507,12 @@ pub struct Operation {
     /// result could itself be None.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub guarded_result: bool,
+    /// Every path returns from the caller. Preserve any exception fallback.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub returns_branch: bool,
+    /// A handled lookup failure leaves the caller's initial None intact.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub fallback_none: bool,
     /// The helper preserves the branch's final return expression.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub returns: Option<String>,
@@ -679,6 +688,20 @@ fn candidate(
     {
         return None;
     }
+    let mut hidden: Vec<_> = split
+        .moved
+        .iter()
+        .filter(|name| {
+            syntax.confined(name, range)
+                && !flow.parameters.iter().any(|id| flow.names[id] == **name)
+        })
+        .cloned()
+        .collect();
+    if let Some(operation) =
+        branch_operations::candidate(body, syntax, barriers, subject, &split, &hidden, newlines)
+    {
+        return Some(operation);
+    }
     let (returns, converts) = match split.returns {
         Returns::Never => (None, None),
         Returns::Always if conversion::result(body, &split) => {
@@ -737,15 +760,6 @@ fn candidate(
     let last = statements.last()?;
     let uses: Vec<_> = statements.iter().map(|st| Uses::new(flow, st)).collect();
     let last_uses = uses.last()?;
-    let mut hidden: Vec<_> = split
-        .moved
-        .iter()
-        .filter(|name| {
-            syntax.confined(name, range)
-                && !flow.parameters.iter().any(|id| flow.names[id] == **name)
-        })
-        .cloned()
-        .collect();
     let record = if split.outputs.len() > 3 {
         Some(related::normalized_fields(body, &split, &hidden)?)
     } else {
@@ -1249,6 +1263,16 @@ fn describe(text: &mut String, op: &Operation, style: Style, depth: usize) {
         )
     } else if op.reuse.is_some() && !op.mutates.is_empty() {
         format!("shared_helper({})", op.inputs.join(", "))
+    } else if op.returns_branch {
+        format!(
+            "return helper({}) in the caller (preserve all returns and any exception handlers)",
+            op.inputs.join(", ")
+        )
+    } else if op.fallback_none {
+        format!(
+            "{} or None (keep the try boundary and return None only on the handled failure)",
+            op.outputs.join(", ")
+        )
     } else if op.reuse.is_some() {
         format!("return shared_helper({})", op.inputs.join(", "))
     } else if let Some(input) = &op.converts {
