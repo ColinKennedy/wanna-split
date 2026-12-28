@@ -81,6 +81,26 @@ class ViewerTests(unittest.TestCase):
         page.wait_for_selector("main h2")
         return page
 
+    def test_summary_preview_preserves_both_lookups_and_the_call_between(self) -> None:
+        page = self.open_case("duplicates/caller", _SIZES[0], query="?set=rematch")
+        self.assertEqual(
+            _preview_calls(page),
+            (
+                "result = _find_duplicate_requirements(package)",
+                "summary = _make_summary(result)",
+            ),
+        )
+        calls = (
+            "get_definition_row(",
+            "base_checker.Code(",
+            "get_line_at_row(",
+            "Location(",
+        )
+        for number, expected in enumerate(calls, start=28):
+            self.assertIn(expected, page.inner_text(f'.ln[data-row="{number}"] .txt'))
+        page.click("#preview")
+        self.assertIn("beginning", page.inner_text('.ln[data-row="22"] .txt'))
+
     def test_rematch_distinguishes_the_cli_from_inlined_ranges(self) -> None:
         for size in _SIZES:
             page = self.open_case("levels", size, query="?set=rematch")

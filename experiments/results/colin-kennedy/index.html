@@ -640,6 +640,58 @@ const examples={
 function matchingIdea(r,o){
  return ideas[r.id]?.ops.find(s=>s.start===o.start&&s.end===o.end);
 }
+// These labels illustrate the call. Its arguments and outputs come from
+// the selected plan, even when another build chose the same lines.
+const rematchHelpers={
+ "absolute:22-33": "_find_pythonpath_root",
+ "bumpresults:25-30": "_try_pre_bump_build",
+ "bumpresults:49-54": "_write_new_requirements",
+ "bumpresults:60-65": "_try_post_bump_build",
+ "bumpresults-original:84-90": "_try_pre_bump_build",
+ "bumpresults-original:104-112": "_try_post_bump_build",
+ "bumpversion:24-36": "_bump_version",
+ "bumpversion:41-49": "_set_version_in_graph",
+ "docs:23-36": "_collect_dependency_links",
+ "docs:37-48": "_read_existing_links",
+ "duplicates:14-15": "_find_duplicate_requirements",
+ "duplicates:18-22": "_make_summary",
+ "levels:12-16": "_resolve_context",
+ "levels:18-45": "_collect_dependency_levels",
+ "moveimports:30-38": "_find_unused_packages",
+ "moveimports:47-58": "_find_required_packages",
+ "moverequirements:18-42": "_parse_arguments",
+ "moverequirements:46-55": "_expand_requirements",
+ "moverequirements:57-66": "_expand_requirements",
+ "moverequirements:77-91": "_find_missing_namespaces",
+ "moverequirements-original:138-143": "_parse_and_validate_arguments",
+ "moverequirements-original:147-153": "_resolve_package_directory",
+ "packagehelp:32-51": "_find_external_directory",
+ "packagehelp:60-64": "_raise_package_error",
+ "packagehelp:67-84": "_collect_help_entries",
+ "packagehelp-original:147-172": "_collect_help_entries",
+ "parser:17-32": "_create_subparsers",
+ "parser:34-104": "_configure_installer",
+ "parser:105-115": "_configure_source_builder",
+ "parser-original:110-125": "_create_subparsers",
+ "pipinstall:37-43": "_prepare_destination",
+ "pipinstall:47-51": "_parse_pip_arguments",
+ "pipinstall-original:48-57": "_prepare_destination",
+ "plugins:20-27": "_check_plugin_interfaces",
+ "plugins-original:90-105": "_register_public_plugins",
+ "report:15-24": "_read_ignore_patterns",
+ "report:52-58": "_print_ignored",
+ "report:60-67": "_print_skips",
+ "report:69-81": "_print_invalids",
+ "report:83-90": "_print_missing",
+ "repository:36-50": "_find_repository_from_symlinks",
+ "shared:30-46": "_prepare_shared_namespace",
+ "sphinxconf:54-63": "_format_intersphinx_pairs",
+ "symlinks:11-14": "_get_paths_from_environment",
+ "symlinks:19-27": "_make_symlinks",
+ "testenv:26-41": "_resolve_test_names",
+ "unpack:10-18": "_get_archive_path",
+ "unpack:41-46": "_copy_entries"
+};
 const extraCalls={
  '18ac49:145-153':'author = self._parse_author()',
  '0beea9:69-77':'self._save_version(version)',
@@ -665,7 +717,8 @@ function helperCall(r,o,i){
  const result=o.outputs.length?o.outputs.join(', ')+' = ':prefix;
  const owner=o.inputs.find(x=>x==='self'||x==='cls');
  const args=o.inputs.filter(x=>x!==owner).join(', ');
- return result+(owner?owner+'.':'')+(o.reuse?'_shared_helper':'_helper_'+(i+1))+'('+args+')';
+ const name=(rematch&&rematchHelpers[key])||(o.reuse?'_shared_helper':'_helper_'+(i+1));
+ return result+(owner?owner+'.':'')+name+'('+args+')';
 }
 const currentNotes={
  '099a1a':'The guard stays visible. One helper normalizes the original dictionary in place, including type checks, decoding and the empty query rule. Pass kwargs as one argument.',
