@@ -20,6 +20,25 @@ _LEAVE_ALONE = frozenset(
         "ae46e1",
         "028444",
         "1d78fb",
+        "0119d6",
+        "2c3703",
+        "915d42",
+        "40cf39",
+        "2b95cc",
+        "a48786",
+        "cad394",
+        "138b70",
+        "28c548",
+        "55e96c",
+        "54c74f",
+        "110771",
+        "682550",
+        "8c5ffe",
+        "342e30",
+        "1853fc",
+        "a96ff5",
+        "89e7fb",
+        "da9d49",
     )
 )
 
@@ -87,7 +106,7 @@ class ViewerTests(unittest.TestCase):
                 self.assertTrue(_LEAVE_ALONE.issubset(_menu_ids(page)))
 
     def test_leave_alone_starts_with_exactly_the_requested_examples(self) -> None:
-        page = self.open_case("110771", _SIZES[0])
+        page = self.open_case("8df51c", _SIZES[0])
         page.select_option("#subset", "full")
         self.assertEqual(page.input_value("#reviewStatus"), "hide")
         remaining = _menu_ids(page)
@@ -142,13 +161,13 @@ class ViewerTests(unittest.TestCase):
                 self.assertEqual(mark.get_attribute("aria-pressed"), "false")
 
     def test_marked_case_can_be_immediately_restored_or_skipped(self) -> None:
-        page = self.open_case("110771", _SIZES[1])
+        page = self.open_case("8df51c", _SIZES[1])
         before = _menu_ids(page)
-        position = before.index("110771")
+        position = before.index("8df51c")
         mark = page.locator("#leaveAlone")
         mark.click()
-        self.assertNotIn("110771", _menu_ids(page))
-        self.assertEqual(page.inner_text("main h2"), "_numbers")
+        self.assertNotIn("8df51c", _menu_ids(page))
+        self.assertEqual(page.inner_text("main h2"), "_canonicalize")
         self.assertEqual(mark.get_attribute("aria-pressed"), "true")
         mark.click()
         self.assertEqual(_menu_ids(page), before)
@@ -157,7 +176,7 @@ class ViewerTests(unittest.TestCase):
         self.assertTrue(page.url.endswith("#" + before[position + 1]))
 
     def test_open_tabs_keep_each_others_marks(self) -> None:
-        first = self.open_case("110771", _SIZES[0])
+        first = self.open_case("8df51c", _SIZES[0])
         second = first.context.new_page()
         second.goto(f"{_PAGE}#ce577d")
         first.click("#leaveAlone")
@@ -167,12 +186,12 @@ class ViewerTests(unittest.TestCase):
             self.assertEqual(tab.get_attribute("#leaveAlone", "aria-pressed"), "true")
             tab.select_option("#subset", "full")
             tab.select_option("#reviewStatus", "only")
-            self.assertCountEqual(_menu_ids(tab), _LEAVE_ALONE | {"110771", "ce577d"})
+            self.assertCountEqual(_menu_ids(tab), _LEAVE_ALONE | {"8df51c", "ce577d"})
 
-        first.click('#menu [data-id="110771"]')
+        first.click('#menu [data-id="8df51c"]')
         first.click("#leaveAlone")
         second.wait_for_selector(
-            '#menu [data-id="110771"]', state="detached", timeout=3000
+            '#menu [data-id="8df51c"]', state="detached", timeout=3000
         )
         self.assertCountEqual(_menu_ids(second), _LEAVE_ALONE | {"ce577d"})
 
@@ -304,17 +323,135 @@ class ViewerTests(unittest.TestCase):
         self.assertIn("Unaided", page.locator(".panel .pill").first.inner_text())
         self.assertIn("rejection rules", page.inner_text(".lead"))
 
-    def test_open_questions_do_not_create_recommendations_or_rewrite_the_study(
+    def test_closure_and_captured_alias_move_after_the_validation_loop(
         self,
     ) -> None:
+        for size in _SIZES:
+            with self.subTest(size=size):
+                page = self.open_case("8df51c", size)
+                highlighted = page.locator(".ln.hi2")
+                self.assertEqual(highlighted.count(), 21)
+                self.assertEqual(highlighted.first.get_attribute("data-row"), "605")
+                self.assertEqual(highlighted.last.get_attribute("data-row"), "625")
+                self.assertIn(
+                    "resolve nested with captures aliases, layout",
+                    page.inner_text(".op.n2"),
+                )
+                self.assertIn(
+                    "The viewer supplies example names", page.inner_text(".stack")
+                )
+                page.click("#preview")
+                self.assertEqual(
+                    page.locator(".preview .txt").all_text_contents(),
+                    [
+                        "        problem = _widget_alias_problem(alias, written)",
+                        "    _resolve_widget_references(layout)",
+                    ],
+                )
+                caller = page.inner_text(".code")
+                self.assertIn("out.error(path, line, problem)", caller)
+                self.assertLess(
+                    caller.index("del layout.widgets[alias]"),
+                    caller.index("_resolve_widget_references"),
+                )
+                self.assertNotIn("aliases =", caller)
+                self.assertNotIn("def resolve(", caller)
+                page.select_option("#layer", "study")
+                self.assertEqual(page.locator(".op").count(), 0)
+                self.assertIn("def resolve(", page.inner_text(".code"))
+
+    def test_the_two_parser_sites_use_one_helper_and_preserve_the_study(self) -> None:
         page = self.open_case("9f5a91", _SIZES[0])
-        self.assertIn("does not compare them for reuse", page.inner_text(".lead"))
-        self.assertEqual(page.locator(".op").count(), 0)
+        self.assertEqual(page.locator(".op").count(), 2)
+        self.assertIn("one shared helper", page.inner_text(".legend"))
+        page.click("#preview")
+        self.assertEqual(
+            page.locator(".preview .txt").all_text_contents(),
+            [
+                "        return _parse_block_order(order_info)",
+                "        return _parse_block_order(blocks)",
+            ],
+        )
+        self.assertIn("return get_default_style_blocks(name)", page.inner_text(".code"))
         page.select_option("#layer", "study")
-        self.assertIn("nested definition disables planning", page.inner_text(".lead"))
-        page.goto(f"{_PAGE}#ea742b")
-        page.wait_for_selector("main .lead:has-text('vim_force_python_version')")
         self.assertEqual(page.locator(".op").count(), 0)
+        self.assertIn("nested definition disables planning", page.inner_text(".lead"))
+
+    def test_caller_previews_preserve_the_surrounding_work(self) -> None:
+        cases = (
+            (
+                "382772",
+                "middle = _load_and_format_plugin_tables(plugins, root, sort=sort)",
+                "header = _get_reader_header(plugins)",
+                "table_data.is_empty()",
+            ),
+            (
+                "ea742b",
+                "environment = _resolve_environment(vim_force_python_version)",
+                "CURRENT_ENVIRONMENT = (vim_force_python_version, environment)",
+                "echo_highlight(",
+            ),
+            (
+                "a0b392",
+                "cls._write_settings(from_object, settings)",
+                "settings[direction] = get_uuid(to_object)",
+                "setLocked(",
+            ),
+            (
+                "d23de9",
+                "return _collect_test_identifiers(node)",
+                "return _get_node_text(names)",
+                "node_.value",
+            ),
+            (
+                "0a2b0a",
+                "repositories = _download_plugins(plugins, root, unknown_rows=unknown)",
+                "github = _get_github_table_rows(repositories)",
+                "github_headers",
+            ),
+            (
+                "0acac3",
+                "_configure_dynamic_modules()",
+                "return jedi.Script(",
+                "buflisted",
+            ),
+            (
+                "bbdfa5",
+                "self._set_version_environment()",
+                "self.env.HIS",
+                "major, minor, patch",
+            ),
+            (
+                "3e3af2",
+                "return _to_vim_positions(boundary)",
+                "boundary = party.get_boundary(",
+                "boundary_was_not_found",
+            ),
+            (
+                "156886",
+                "payload = _build_dashboard_payload(rows, plan)",
+                "output.write_text(",
+                "ordered_tags(",
+            ),
+        )
+        for uid, invocation, visible, hidden in cases:
+            with self.subTest(uid=uid):
+                page = self.open_case(f"{uid}/caller", _SIZES[0])
+                self.assertEqual(page.inner_text(".preview .txt").strip(), invocation)
+                caller = page.inner_text(".code")
+                self.assertIn(visible, caller)
+                self.assertNotIn(hidden, caller)
+
+    def test_selection_and_population_are_two_steps_of_one_plan(self) -> None:
+        page = self.open_case("349b1f/caller", _SIZES[0])
+        self.assertEqual(
+            page.locator(".preview .txt").all_text_contents(),
+            [
+                "        reference_object = self._get_reference_object()",
+                "        self._populate_assignment_widgets(reference_object)",
+            ],
+        )
+        self.assertIn("get_object_name(reference_object)", page.inner_text(".code"))
 
     def test_rewrite_trials_hide_the_winner_and_disclose_behavior_changes(self) -> None:
         for size in _SIZES:

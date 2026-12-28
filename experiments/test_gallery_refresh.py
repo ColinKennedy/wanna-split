@@ -44,17 +44,28 @@ class GalleryRefreshTests(unittest.TestCase):
         self.assertEqual(items.keys(), current.keys())
         expected = {
             "8728ed": ((141, 146), (156, 169)),  # GoogleStyle.draw
-            "8df51c": ((586, 601),),  # _canonicalize
+            "8df51c": ((586, 601), (605, 625)),  # _canonicalize
             "a81240": ((785, 793), (801, 812), (814, 820), (822, 841), (843, 859)),
             "ce577d": ((1643, 1670),),  # menu_path
             "fe2413": ((303, 332),),  # Directive.run
             "692aea": ((347, 368),),  # add_action
             "d56976": ((204, 210), (212, 217), (218, 225)),  # _simple_candidate
+            "a0b392": ((132, 137),),  # MayaBehaviorControl.assign
+            "d23de9": ((73, 81),),  # _get_defined_identifiers
+            "9f5a91": ((100, 106), (112, 118)),  # get_block_order
             "06b0fb": ((45, 54),),  # _help_map_lines
             "110771": (),  # _numbers
             "028444": (),  # _build_palette
             "a48786": (),  # _input_summary
-            "0a2b0a": (),  # _get_table_data
+            "0a2b0a": ((900, 924),),  # _get_table_data
+            "ea742b": ((415, 435),),  # get_environment
+            "0acac3": ((445, 449),),  # get_script
+            "bbdfa5": ((53, 75),),  # _run_houdini_setup
+            "349b1f": ((424, 432), (434, 442)),  # update_appearance
+            "3e3af2": ((69, 86),),  # _get_buffer_context
+            "156886": ((159, 172),),  # write_agentic_html
+            "382772": ((1073, 1079),),  # _generate_readme_text
+            "a96ff5": (),  # _get_all_intersphinx_roots
             "00e9a9": (),  # slots_of
             "74a74a": (),  # _pins_from
             "e4c5e1": ((235, 241),),  # _authorized, including the default
@@ -79,6 +90,33 @@ class GalleryRefreshTests(unittest.TestCase):
                 self.assertEqual(
                     tuple((op["start"], op["end"]) for op in first), expected[uid]
                 )
+                if uid == "8df51c":
+                    validate, resolve = first
+                    self.assertEqual(validate["inputs"], ["alias", "written"])
+                    self.assertEqual(validate["outputs"], ["problem"])
+                    self.assertEqual(resolve["inputs"], ["layout"])
+                    self.assertEqual(resolve["outputs"], [])
+                    self.assertEqual(resolve["hidden"], ["aliases", "resolve", "step"])
+                    self.assertEqual(
+                        resolve["owned_closure"],
+                        {"name": "resolve", "captures": ["aliases", "layout"]},
+                    )
+                if uid == "3e3af2":
+                    (convert,) = first
+                    self.assertEqual(convert["inputs"], ["boundary"])
+                    self.assertEqual(convert["outputs"], [])
+                    self.assertEqual(convert["converts"], "boundary")
+                    self.assertEqual(convert["hidden"], ["boundary_was_not_found"])
+                if uid == "156886":
+                    (payload,) = first
+                    self.assertEqual(payload["inputs"], ["plan", "rows"])
+                    self.assertEqual(payload["outputs"], ["payload"])
+                    self.assertEqual(payload["hidden"], ["tags"])
+                if uid == "382772":
+                    (section,) = first
+                    self.assertEqual(section["inputs"], ["plugins", "root", "sort"])
+                    self.assertEqual(section["outputs"], ["middle"])
+                    self.assertEqual(section["hidden"], ["table_data", "tables"])
                 if uid == "a81240":
                     self.assertEqual(
                         [op.get("appends_to") for op in first],
@@ -110,6 +148,62 @@ class GalleryRefreshTests(unittest.TestCase):
                         self.assertEqual(arm["inputs"], ["base", "widget"])
                         self.assertEqual(arm["outputs"], [])
                         self.assertEqual(arm["fills"], "base")
+                if uid == "a0b392":
+                    (write,) = first
+                    self.assertEqual(
+                        write["inputs"], ["cls", "from_object", "settings"]
+                    )
+                    self.assertEqual(write["outputs"], [])
+                    self.assertEqual(write["hidden"], ["attr", "is_locked"])
+                    self.assertFalse(write["checks"])
+                    self.assertNotIn("returns", write)
+                if uid == "0a2b0a":
+                    (download,) = first
+                    self.assertEqual(download["inputs"], ["plugins", "root", "unknown"])
+                    self.assertEqual(download["outputs"], ["repositories"])
+                    self.assertEqual(download["appends_to"], "unknown")
+                if uid == "ea742b":
+                    (environment,) = first
+                    self.assertEqual(
+                        environment["inputs"], ["vim_force_python_version"]
+                    )
+                    self.assertEqual(environment["outputs"], ["environment"])
+                    self.assertEqual(
+                        environment["hidden"], ["exc", "force_python_version"]
+                    )
+                if uid == "0acac3":
+                    (configure,) = first
+                    self.assertEqual(configure["inputs"], [])
+                    self.assertEqual(configure["outputs"], [])
+                if uid == "bbdfa5":
+                    (fields,) = first
+                    self.assertEqual(fields["inputs"], ["self"])
+                    self.assertEqual(fields["outputs"], [])
+                    self.assertEqual(fields["hidden"], ["major", "minor", "patch"])
+                if uid == "349b1f":
+                    lookup, populate = first
+                    self.assertEqual(lookup["inputs"], ["self"])
+                    self.assertEqual(lookup["outputs"], ["reference_object"])
+                    self.assertEqual(populate["inputs"], ["reference_object", "self"])
+                    self.assertEqual(populate["outputs"], [])
+                    self.assertEqual(
+                        populate["hidden"], ["assigned_direction_object", "info", "key"]
+                    )
+                if uid == "d23de9":
+                    (collect,) = first
+                    self.assertEqual(collect["inputs"], ["node"])
+                    self.assertEqual(collect["outputs"], [])
+                    self.assertEqual(collect["returns"], "names")
+                    self.assertEqual(collect["hidden"], ["node_"])
+                if uid == "9f5a91":
+                    plain, styled = first
+                    self.assertEqual([op["reuse"] for op in first], [100, 100])
+                    self.assertEqual(plain["inputs"], ["order_info"])
+                    self.assertEqual(styled["inputs"], ["blocks"])
+                    self.assertEqual(plain["returns"], "tuple(blocks)")
+                    self.assertEqual(styled["returns"], "tuple(output_blocks)")
+                    self.assertEqual(plain["hidden"], ["block"])
+                    self.assertEqual(styled["hidden"], ["block", "output_blocks"])
                 if uid == "ce577d":
                     (walk,) = first
                     self.assertEqual(

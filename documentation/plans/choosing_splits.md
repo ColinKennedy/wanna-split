@@ -15,6 +15,68 @@ The [self-evaluation design](../designs/self_evaluation.md) describes the
 runnable tests, current results and the distinction between recovering a
 boundary and improving the rewrite.
 
+## Gallery review priorities
+
+Use the [review gallery](../../experiments/results/colin-kennedy/index.html)
+to judge what the caller still explains after an extraction. Keep the
+[review notes](../../experiments/results/colin-kennedy/feedback.md) and
+the original blind votes separate. Pin the top plan on the complete
+function and test the same structural evidence under different names.
+For each useful split, include a near miss that should stay together.
+
+| Example | Requested boundary and reason |
+| --- | --- |
+| [Writing settings](../../experiments/results/colin-kennedy/index.html#a0b392) | Move 132–137. Keeping load, update and save visible justifies moving most of the method. Keep the mapping assignment in the caller and restore the lock on exactly the original path. |
+| [Collecting test names](../../experiments/results/colin-kennedy/index.html#d23de9) | Move 73–81. Keep dispatch by node type in the caller. The helper owns both the direct lookup and the fallback. An unrelated nested function should not veto this range. |
+| [Parsing block order](../../experiments/results/colin-kennedy/index.html#9f5a91) | Show 100–106 and 112–118 as two calls to one helper. Compare the operations and binding roles across both sites. Reading time alone cannot establish equivalence. |
+| [Downloading repositories](../../experiments/results/colin-kennedy/index.html#0a2b0a) | Move 900–924 together. Keep the root and rejected list in the caller. Show explicitly that the helper appends to that list while returning the downloaded repositories. |
+| [Choosing an environment](../../experiments/results/colin-kennedy/index.html#ea742b) | Move 415–435 with one input, the original version setting. Preserve the warning, cache key and cache update. |
+| [Configuring dynamic modules](../../experiments/results/colin-kennedy/index.html#0acac3) | Isolate 445–449. The detailed filtering in this single statement interrupts the higher-level steps around it. |
+| [Setting environment fields](../../experiments/results/colin-kennedy/index.html#bbdfa5) | Try 53–75 as one operation. The decomposed version fields and their recombination belong together. Leave unrelated configuration outside. |
+| [Updating the assignment widget](../../experiments/results/colin-kennedy/index.html#349b1f) | Show both 424–432 and 434–442 in one plan. Selecting the reference object and populating the widgets are separate operations. |
+| [Converting search results](../../experiments/results/colin-kennedy/index.html#3e3af2) | Move 69–86. One input drives the sentinel check and repeated index offsets in the final result. Keep the search visible and reject simple guard-and-return wrappers. |
+| [Building a dashboard payload](../../experiments/results/colin-kennedy/index.html#156886) | Move 159–172. The caller should read as validation, payload creation and writing the template. Keep the tag calculation, row defaults, summary, evidence and escaping together. |
+| [Resolving widget references](../../experiments/results/colin-kennedy/index.html#8df51c) | Keep the existing 586–601 validation split. Also move 605–625 with just `layout` as input. The helper binds `aliases` and owns the nested `resolve`, which captures both `aliases` and `layout`. Keep reference collection, start rewrites and step rewrites in order. Reject a callback that escapes or depends on an unaccounted-for binding. |
+
+Keep the earlier [requested boundaries](../../experiments/results/colin-kennedy/feedback.md#requested-boundaries)
+covered, including spacing between blocks, widget validation, layout
+sections, menu traversal, optional links, key resolution and strategy bodies.
+For the comparison prompt, reward a helper that makes a dependency
+disappear from the caller. Separating two steps inside that helper can
+be useful later. Exposing the intermediate result again in the caller
+can defeat the purpose of the first split.
+
+### Leave alone
+
+Hide these 30 examples by default while reviewing. Keep the browsing
+filter independent of whether RTB reports a recommendation. The
+[linked list](../../experiments/results/colin-kennedy/feedback.md#okay-to-leave-alone)
+identifies each function.
+
+- `66a76d`, `496f1f`, `c28f0d`, `e3e62e`, `c36b99`, `46df06`, `d72dbf`,
+  `28bb85`, `ae46e1`, `028444`, `1d78fb`
+- `0119d6`, `2c3703`, `915d42`, `40cf39`, `2b95cc`, `a48786`, `cad394`,
+  `138b70`, `28c548`, `55e96c`, `54c74f`, `110771`, `682550`
+- `8c5ffe`, `342e30`, `1853fc`, `a96ff5`, `89e7fb`, `da9d49`
+
+The reviewer is tentative about `66a76d`, `e3e62e`, `40cf39` and `342e30`.
+In `a96ff5` the exception handler returns from the caller. An extraction
+would need to communicate that control decision. In `110771` moving the
+whole loop would leave little besides a type check. In `028444` the two
+loops implement one rule and a partial palette would leak across the call.
+
+### Boundary under review
+
+In [README generation](../../experiments/results/colin-kennedy/index.html#382772),
+the reviewer asks whether 1073–1079 earn a separate call. The range takes
+`plugins`, `root` and `sort`, hides `table_data` and `tables`, and returns
+`middle`. A name such as `_load_and_format_plugin_tables` signals the
+possible downloads. Preserve the empty result, ordering, sorting and exact
+newlines. RTB finds this boundary when the three inputs have bindings
+outside the earlier file read. A context manager can suppress exceptions,
+so do not assume an input written inside its suite is always available
+afterward. Keep this recommendation available for reader review.
+
 ## Decisions and open questions
 
 - Prefer precision. Silence is a valid result even for a very long function.
