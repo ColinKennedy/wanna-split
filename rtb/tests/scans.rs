@@ -1,6 +1,86 @@
 //! Complete scans can hide local decisions while leaving the caller's next step visible.
 use read_that_back::splits::planner::{analyze, render, Style};
 
+const MODES: &str = "def start(cameras):
+    live = list(LIVE)
+    standby = list(STANDBY)
+    for camera in cameras:
+        wide = True
+        for feature in ['zoom', 'tilt', 'pan']:
+            if not supports(camera, feature):
+                wide = False
+        basic = True
+        for feature in ['zoom', 'pan']:
+            if not supports(camera, feature):
+                basic = False
+        if wide:
+            enable(camera, live)
+        elif basic:
+            enable(camera, standby)
+        else:
+            raise Unsupported(camera)
+";
+
+#[test]
+fn keep_both_complete_feature_scans_together_before_the_ordered_choice() {
+    for source in [
+        MODES.to_owned(),
+        MODES.replace("['zoom', 'pan']", "('zoom', 'pan')"),
+        MODES
+            .replace("True", "initial")
+            .replace("False", "True")
+            .replace("initial", "False")
+            .replace("not supports", "supports"),
+    ] {
+        let found = analyze(&source, 10).unwrap();
+        let [plan] = found[0].plans.as_slice() else {
+            panic!("{found:?}")
+        };
+        let [op] = plan.as_slice() else {
+            panic!("{plan:?}")
+        };
+        assert_eq!((op.start, op.end), (5, 12));
+        assert_eq!(op.inputs, ["camera"]);
+        assert_eq!(op.outputs, ["wide", "basic"]);
+        assert_eq!(op.hidden, ["feature"]);
+        assert!(!op.checks && op.mutates.is_empty() && op.children.is_empty());
+        assert!(op.complete_scans);
+        assert!(
+            render(&found, Style::Review).contains("Evaluate every test, including repeated ones")
+        );
+    }
+}
+
+#[test]
+fn independent_tests_or_visible_iteration_state_do_not_justify_a_pair() {
+    for source in [
+        MODES.replacen("supports(camera, feature)", "expects(camera, feature)", 1),
+        MODES.replacen("supports(camera, feature)", "supports(live, feature)", 1),
+        MODES.replace("['zoom', 'pan']", "required(camera)"),
+        MODES.replace("['zoom', 'pan']", "['zoom', 'tilt', 'pan']"),
+        MODES.replace("basic = False", "basic = True"),
+        MODES.replace("wide = False", "wide = False\n                break"),
+        MODES.replace(
+            "wide = False",
+            "wide = False\n                camera.reset()",
+        ),
+        MODES.replace("elif basic:", "elif available and basic:"),
+        MODES.replace("enable(camera, live)", "enable(camera, live, feature)"),
+        MODES.replace("wide = True", "wide = True; log(camera)"),
+        MODES.replace("for camera in cameras:", "camera = cameras[0]\n    try:")
+            + "    except OSError:\n        warn(wide)\n",
+    ] {
+        let found = analyze(&source, 10).unwrap();
+        assert!(
+            found
+                .iter()
+                .flat_map(|f| f.plans.iter().flatten())
+                .all(|op| op.outputs.len() != 2),
+            "{source}\n{found:?}"
+        );
+    }
+}
+
 const ORDERED: &str = "def show(self, stream, album, colors, requested):
     stream.title(album.title)
     if requested:

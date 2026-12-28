@@ -560,6 +560,9 @@ pub struct Operation {
     /// Keep both the unused assignment and each subsequent evaluation.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub repeated_call: Option<String>,
+    /// Evaluate both scans fully before the caller chooses a branch.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub complete_scans: bool,
     pub checks: bool,
     pub children: Vec<Operation>,
 }
@@ -969,7 +972,10 @@ fn candidate(
         return None;
     }
     if effect {
-        if hidden.len() < 2 || !syntax.dispatches(last.range, &split, &hidden) {
+        if hidden.len() < 2
+            || !syntax.dispatches(last.range, &split, &hidden)
+            || caller::only_snapshots(body, &split, barriers)
+        {
             return None;
         }
         for usage in &uses {
@@ -1408,6 +1414,13 @@ fn describe(text: &mut String, op: &Operation, style: Style, depth: usize) {
         writeln!(
             text,
             "{indent}  Copy the setup and loop verbatim into this helper. Execute the unused {call} assignment exactly once BEFORE the loop, even when the collection is empty. Keep the second {call} call at its original position inside the loop. Preserve the original iteration and append operations."
+        )
+        .unwrap();
+    }
+    if op.complete_scans {
+        writeln!(
+            text,
+            "{indent}  Run both loops in order. Evaluate every test, including repeated ones, before returning either flag."
         )
         .unwrap();
     }

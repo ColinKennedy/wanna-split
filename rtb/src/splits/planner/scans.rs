@@ -1,7 +1,88 @@
 //! A complete search or duplicate check can own a single loop variable.
 //! Require evidence from the test, the exit and the result of the scan.
-use super::{assignment, inputs, mutation::writes, siblings, Split};
-use ruff_python_ast::{helpers::any_over_body, BoolOp, CmpOp, Expr, Stmt};
+use super::{assignment, inputs, mutation::writes, siblings, Operation, Split};
+use ruff_python_ast::{
+    comparable::ComparableExpr, helpers::any_over_body, BoolOp, CmpOp, Expr, Stmt, StmtFor, StmtIf,
+    UnaryOp,
+};
+
+/// A scan tests each literal against the same input and can only flip
+/// its own flag. The iterator binding must disappear with the scan.
+fn probe<'a>(
+    initial: &Stmt,
+    scan: &'a StmtFor,
+    flag: &str,
+    input: &str,
+    hidden: &[String],
+) -> Option<(&'a str, bool)> {
+    let (name, Expr::BooleanLiteral(default)) = assignment(initial)? else {
+        return None;
+    };
+    let item = scan.target.as_name_expr()?.id.as_str();
+    let values = match scan.iter.as_ref() {
+        Expr::List(list) => &list.elts,
+        Expr::Tuple(tuple) => &tuple.elts,
+        _ => return None,
+    };
+    let [Stmt::If(test)] = scan.body.as_slice() else {
+        return None;
+    };
+    let [change] = test.body.as_slice() else {
+        return None;
+    };
+    let (target, Expr::BooleanLiteral(update)) = assignment(change)? else {
+        return None;
+    };
+    let call = match test.test.as_ref() {
+        Expr::UnaryOp(negated) if default.value && negated.op == UnaryOp::Not => {
+            negated.operand.as_call_expr()?
+        }
+        Expr::Call(call) if !default.value => call,
+        _ => return None,
+    };
+    let [Expr::Name(subject), Expr::Name(key)] = call.arguments.args.as_ref() else {
+        return None;
+    };
+    (name == flag
+        && target == flag
+        && update.value != default.value
+        && !scan.is_async
+        && scan.orelse.is_empty()
+        && test.elif_else_clauses.is_empty()
+        && values.len() >= 2
+        && values.iter().all(Expr::is_literal_expr)
+        && hidden.iter().any(|n| n == item)
+        && subject.id == input
+        && key.id == item
+        && call.arguments.keywords.is_empty())
+    .then_some((call.func.as_name_expr()?.id.as_str(), default.value))
+}
+
+/// Both scans run to completion before the caller picks a branch.
+/// Keep the two flags in that order even if their names sort differently.
+pub(super) fn paired_flags(suite: &[Stmt], choice: &StmtIf, op: &mut Operation) -> Option<()> {
+    let ([first, Stmt::For(left), second, Stmt::For(right)], [input]) =
+        (suite, op.inputs.as_slice())
+    else {
+        return None;
+    };
+    let a = choice.test.as_name_expr()?.id.as_str();
+    let next = choice.elif_else_clauses.first()?.test.as_ref()?;
+    let b = next.as_name_expr()?.id.as_str();
+    if a == b
+        || op.outputs.len() != 2
+        || !op.outputs.iter().all(|name| name == a || name == b)
+        || ComparableExpr::from(left.iter.as_ref()) == ComparableExpr::from(right.iter.as_ref())
+        || probe(first, left, a, input, &op.hidden)? != probe(second, right, b, input, &op.hidden)?
+    {
+        return None;
+    }
+    if op.outputs[0] != a {
+        op.outputs.swap(0, 1);
+    }
+    op.complete_scans = true;
+    Some(())
+}
 
 pub(super) fn lookup(body: &[Stmt], split: &Split, hidden: &[String]) -> bool {
     let (Some(run @ [Stmt::For(scan), finish]), [item], [out]) =

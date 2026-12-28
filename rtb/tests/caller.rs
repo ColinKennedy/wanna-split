@@ -24,6 +24,47 @@ fn stays_inline(source: &str) {
     assert!(findings.is_empty(), "{source}\n{findings:?}");
 }
 
+const SEND: &str = "def send(events):
+    'Keep the original subscriptions for this batch.'
+    local = list(LOCAL)
+    remote = list(REMOTE)
+    for event in events:
+        label = format_label(event)
+        if event.owner in local:
+            deliver(label)
+        elif event.owner in remote:
+            queue(label)
+";
+
+#[test]
+fn neither_one_snapshot_nor_both_justify_moving_the_entire_dispatch() {
+    stays_inline(SEND);
+    stays_inline(
+        &SEND
+            .replace("list(LOCAL)", "tuple(LOCAL)")
+            .replace("list(REMOTE)", "set(REMOTE)"),
+    );
+    stays_inline(&SEND.replace("list(LOCAL)", "LOCAL"));
+}
+
+#[test]
+fn a_real_step_before_or_after_dispatch_can_still_justify_a_loop_helper() {
+    for source in [
+        SEND.replace("list(LOCAL)", "collect_local(LOCAL)"),
+        SEND.replace("list(LOCAL)", "list(select(LOCAL))"),
+        SEND.replace(
+            "local = list(LOCAL)",
+            "start_batch()\n    local = list(LOCAL)",
+        ),
+        format!("{SEND}    commit_batch()\n"),
+        format!("list = load\n{SEND}"),
+    ] {
+        let found = analyze(&source, 1).unwrap();
+        assert!(!found.is_empty(), "{source}");
+        assert!(found[0].plans[0].iter().any(|op| op.outputs.is_empty()));
+    }
+}
+
 const VALIDATED: &str = "def normalize(values, allowed):
     if not isinstance(values, dict) or set(values) - allowed:
         raise ValueError(allowed)

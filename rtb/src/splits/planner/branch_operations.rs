@@ -1,7 +1,7 @@
 //! Operations within a branch. Move a complete arm or the construction
 //! and checks of a single value consumed by the rest of that same suite.
 use super::{
-    assignment, collection, inputs,
+    assignment, collection, inputs, scans,
     scope::{Ownership, ScopeBarriers},
     terminal_split, whole_lines, Candidate, Operation, Returns, Split, Subject, Syntax, Uses,
 };
@@ -23,6 +23,7 @@ enum Site<'a> {
         result: &'a str,
         receiver: Option<&'a str>,
     },
+    Probes(&'a [Stmt], &'a StmtIf),
 }
 
 #[derive(Default)]
@@ -49,6 +50,12 @@ impl<'a> Sites<'a> {
         for (i, stmt) in body.iter().enumerate() {
             match stmt {
                 Stmt::If(choice) => {
+                    if let [.., first, Stmt::For(_), _, last @ Stmt::For(_)] = &body[..i] {
+                        self.0.insert(
+                            first.range().cover(last.range()),
+                            Site::Probes(&body[i - 4..i], choice),
+                        );
+                    }
                     for (test, suite) in arms(choice) {
                         if let [.., last @ (Stmt::If(_) | Stmt::Try(_))] = suite {
                             let range = suite[0].range().cover(last.range());
@@ -671,13 +678,18 @@ pub(super) fn candidate(
         {
             value = 5;
         }
+        (Site::Probes(suite, choice), Returns::Never, false)
+            if split.updated.is_empty() && hidden == split.moved =>
+        {
+            scans::paired_flags(suite, choice, &mut op)?;
+        }
         _ => return None,
     }
     Some(Candidate {
         range: split.range,
         substantive: None,
         size: match site {
-            Site::Arm(_, suite) | Site::Loop(suite) => suite.len(),
+            Site::Arm(_, suite) | Site::Loop(suite) | Site::Probes(suite, _) => suite.len(),
             Site::Handler(_) => 1,
             Site::Attempt { .. } => 3,
         },

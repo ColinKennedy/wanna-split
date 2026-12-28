@@ -1,5 +1,8 @@
 //! Check what the caller still does after moving a top-level producer.
-use super::{assignment, mutation::changes_container, prepares_argument, Operation};
+use super::{
+    assignment, mutation::changes_container, prepares_argument, related::top_level,
+    scope::ScopeBarriers, Operation, Split,
+};
 use crate::functions::skip_docstring;
 use ruff_python_ast::{
     comparable::ComparableExpr, helpers::is_dotted_name, Expr, Stmt, StmtFunctionDef,
@@ -34,6 +37,28 @@ fn argument_setup(statement: &Stmt) -> bool {
     };
     matches!(a.targets.as_slice(), [Expr::Name(_)])
         && (prepares_argument(&a.value) || wraps_singleton(&a.value))
+}
+
+/// Peeling off one or more simple copies before a final dispatch still
+/// delegates the entire job. Check the caller, not an inner loop's suite.
+pub(super) fn only_snapshots(body: &[Stmt], split: &Split, barriers: &ScopeBarriers) -> bool {
+    let body = skip_docstring(body);
+    let Some((run, [])) = top_level(body, split) else {
+        return false;
+    };
+    body[..body.len() - run.len()].iter().all(|stmt| {
+        if argument_setup(stmt) {
+            return true;
+        }
+        let Some((_, Expr::Call(call))) = assignment(stmt) else {
+            return false;
+        };
+        matches!(call.arguments.args.as_ref(), [Expr::Name(_)])
+            && call.arguments.keywords.is_empty()
+            && ["list", "tuple", "set"]
+                .iter()
+                .any(|name| barriers.builtin(&call.func, name))
+    })
 }
 
 fn only_setup(before: &[Stmt], pair: bool) -> bool {
