@@ -521,6 +521,9 @@ pub struct Operation {
     /// Pass these objects directly. Their mutations are visible to the caller.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub mutates: Vec<String>,
+    /// The initial call replaces a binding. Edits apply to its return value.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub edits_replacement: bool,
     /// The final RHS belongs to the helper. The store stays in the caller.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub assignment: Option<CallerAssignment>,
@@ -913,10 +916,12 @@ fn candidate(
     let writer = (split.returns == Returns::Never && !checks && !scoped_effect)
         .then(|| syntax.branches.writer(&split))
         .flatten();
+    let edits_replacement = fields::edits_replacement(body, &split, &hidden);
     let appends_to = if !scoped_effect
         && writer.is_none()
         && cursor.is_none()
         && !split.updated.is_empty()
+        && !edits_replacement
         && !syntax.rebinds_result(flow, &statements, &split)
     {
         Some(sections::appends_to(
@@ -971,7 +976,11 @@ fn candidate(
     if (ordinary
         && !comparison
         && (size < 2
-            || (split.inputs.len() > 3 && !traversal && !selection && projection.is_none())
+            || (split.inputs.len() > 3
+                && !traversal
+                && !selection
+                && !edits_replacement
+                && projection.is_none())
             || (!checks && split.outputs.is_empty())))
         || (checks && size < 3 && !comparison)
     {
@@ -1097,7 +1106,8 @@ fn candidate(
             + paragraph * 3
             + usize::from(
                 updates >= 2
-                    && (cursor.is_some()
+                    && (edits_replacement
+                        || cursor.is_some()
                         || related::finishes_pair(syntax, &split, &statements, &uses)
                         || (last_uses.changed.is_empty()
                             && !last.is_compound
@@ -1136,6 +1146,7 @@ fn candidate(
         outputs,
         assignment,
         mutates: mutation.or(writer).or(cursor).into_iter().collect(),
+        edits_replacement,
         returns,
         converts,
         owned_closure,
@@ -1446,6 +1457,9 @@ fn describe(text: &mut String, op: &Operation, style: Style, depth: usize) {
             closure.name, closure.captures.join(", ")
         ).unwrap();
     }
+    if op.edits_replacement {
+        writeln!(text, "{indent}  Keep the initial call and apply each conditional edit to its result in order. The result may share state with the input. Assign it back in the caller only after the helper succeeds.").unwrap();
+    }
     if !op.mutates.is_empty() {
         writeln!(
             text,
@@ -1502,7 +1516,7 @@ fn describe(text: &mut String, op: &Operation, style: Style, depth: usize) {
             .unwrap();
         }
         if let [name] = op.outputs.as_slice() {
-            if op.inputs.contains(name) {
+            if op.inputs.contains(name) && !op.edits_replacement {
                 writeln!(
                     text,
                     "{indent}  In the same block, pass in {name} and assign the result back to {name}. Preserve the order and number of calls."
