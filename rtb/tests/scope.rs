@@ -159,3 +159,92 @@ fn independent_steps_in_a_closure_can_still_move() {
     let findings = analyze(&shadowed, 1).unwrap();
     assert_eq!(findings[0].plans[0][0].inputs, ["prefix", "rows"]);
 }
+
+const CHOICE: &str = "def select(menu, title):
+    candidates = menu.items
+    labels = [clean(item.text) for item in candidates]
+    wanted = title.casefold()
+    selected = next((c for c, lab in zip(candidates, labels, strict=True) if lab.casefold() == wanted), None)
+    return show(selected)
+";
+
+#[test]
+fn a_first_match_can_keep_the_search_key_and_iterables_private() {
+    for option in [", strict=True", ", strict=False", ""] {
+        let source = CHOICE.replace(", strict=True", option);
+        let findings = analyze(&source, 1).unwrap();
+        let op = &findings[0].plans[0][0];
+        assert_eq!((op.start, op.end), (2, 5));
+        assert_eq!(op.inputs, ["menu", "title"]);
+        assert_eq!(op.hidden, ["candidates", "labels", "wanted"]);
+        assert_eq!(op.outputs, ["selected"]);
+    }
+}
+
+#[test]
+fn a_first_match_can_read_an_explicit_parameter_in_its_filter() {
+    let source = "def choose(menu, minimum):
+    section = menu.active
+    items = section.items
+    selected = next(item for item in items if item.visible if item.score > minimum)
+    return show(selected)
+";
+    for variant in [
+        source.to_owned(),
+        source
+            .replace("next(item", "next((item")
+            .replace("minimum)\n", "minimum), 0)\n"),
+    ] {
+        let findings = analyze(&variant, 1).unwrap();
+        let op = &findings[0].plans[0][0];
+        assert_eq!(op.inputs, ["menu", "minimum"]);
+        assert_eq!(op.outputs, ["selected"]);
+    }
+}
+
+#[test]
+fn first_match_requires_known_consumption_and_local_reads() {
+    for (from, to) in [
+        ("next(", "search.next("),
+        ("zip(", "pair.zip("),
+        ("strict=True", "strict=flag"),
+        ("strict=True", "reverse=True"),
+        ("candidates, labels", "candidates, fetch(labels)"),
+        ("candidates, labels", "candidates, *labels"),
+        (", None)", ", fallback())"),
+        ("c for c", "(saved := c) for c"),
+        ("c for c", "(x for x in c) for c"),
+        ("c for c", "(c for () in candidates) for c"),
+        ("c for c", "c async for c"),
+        ("c for c", "c for c in candidates for c"),
+        ("== wanted", "== wanted and external"),
+        ("== wanted", "== wanted and locals()"),
+    ] {
+        let source = CHOICE.replace(from, to);
+        assert!(analyze(&source, 3).unwrap().is_empty(), "{source}");
+    }
+}
+
+#[test]
+fn next_and_zip_must_both_resolve_to_builtins() {
+    let nested = CHOICE
+        .lines()
+        .map(|line| format!("    {line}\n"))
+        .collect::<String>();
+    for name in ["next", "zip"] {
+        for source in [
+            format!("def factory({name}):\n{nested}    return select\n"),
+            format!("{name} = custom\n{CHOICE}"),
+            format!("{CHOICE}\nfrom custom import {name}"),
+            CHOICE.replace("menu, title", &format!("menu, title, {name}")),
+            CHOICE.replace(
+                "    candidates =",
+                &format!("    {name} = custom\n    candidates ="),
+            ),
+        ] {
+            assert!(analyze(&source, 3).unwrap().is_empty(), "{source}");
+        }
+    }
+    let wildcard = format!("from helpers import *\n{CHOICE}");
+    assert!(analyze(&wildcard, 3).unwrap().is_empty());
+}

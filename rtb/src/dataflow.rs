@@ -814,7 +814,7 @@ fn is_never_none(expr: &Expr) -> bool {
 }
 
 /// Check if `expr` gives a variable a value with `:=`.
-fn has_assignment(expr: &Expr) -> bool {
+pub(crate) fn has_assignment(expr: &Expr) -> bool {
     struct Finder(bool);
 
     impl<'a> Visitor<'a> for Finder {

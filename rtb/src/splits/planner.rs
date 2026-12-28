@@ -3,6 +3,7 @@ mod caller;
 mod repeated;
 mod scope;
 mod sections;
+mod traversal;
 
 use super::*;
 use crate::{dataflow, functions::find_functions};
@@ -486,6 +487,7 @@ fn feeds_outputs(
 }
 
 fn candidate(
+    body: &[Stmt],
     syntax: &Syntax,
     subject: &Subject,
     block: &Block,
@@ -498,7 +500,7 @@ fn candidate(
         || split.awaits
         || split.returns != Returns::Never
         || split.inputs.len() > 4
-        || split.outputs.len() > 2
+        || split.outputs.len() > 3
         // Keep the recursive step visible with its stopping conditions.
         || syntax.recursive.iter().any(|call| range.contains_range(*call))
     {
@@ -528,6 +530,7 @@ fn candidate(
             None
         };
     let section = appends_to.is_some();
+    let traversal = split.outputs.len() == 3;
     let effect = !section
         && split.outputs.is_empty()
         && syntax.loop_bodies.contains_key(&last.range)
@@ -547,7 +550,9 @@ fn candidate(
         && !uses[0].written.and(&last_uses.touched).is_empty();
     if (!effect
         && !section
-        && (size < 2 || split.inputs.len() > 3 || (!checks && split.outputs.is_empty())))
+        && (size < 2
+            || (split.inputs.len() > 3 && !traversal)
+            || (!checks && split.outputs.is_empty())))
         || (checks && size < 3)
     {
         return None;
@@ -593,7 +598,13 @@ fn candidate(
     let (guards, guarded_input) = syntax
         .guarded_prefix(&statements, &forwarded)
         .map_or((0, None), |(count, input)| (count, Some(input)));
-    if !checks && !effect && !validated && !section {
+    if traversal {
+        // A loop is a single producer in feeds_outputs. For three results
+        // require evidence from the individual updates inside the loop.
+        if !traversal::cohesive(body, &split, &hidden, flow, last_uses) {
+            return None;
+        }
+    } else if !checks && !effect && !validated && !section {
         // A few named calls that feed another call already read as a workflow.
         if statements.iter().all(|st| syntax.calls.contains(&st.range)) {
             return None;
@@ -798,7 +809,14 @@ pub fn analyze(
                 if split.range.contains_range(substantive) || barriers.excludes(&split) {
                     continue;
                 }
-                if let Some(c) = candidate(&syntax, &subject, block, split, &newlines) {
+                if let Some(c) = candidate(
+                    &function.node.body,
+                    &syntax,
+                    &subject,
+                    block,
+                    split,
+                    &newlines,
+                ) {
                     if !caller::would_empty_or_fragment_caller(function.node, &c.op, c.range) {
                         pool.push(c);
                     }
@@ -853,6 +871,13 @@ fn describe(text: &mut String, op: &Operation, style: Style, depth: usize) {
         .unwrap();
     }
     if style != Style::Ranges {
+        if op.outputs.len() == 3 {
+            writeln!(
+                text,
+                "{indent}  Return all three values from one traversal. Keep the defaults for empty input and preserve the order of lookups, updates and any early stops. Leave the decision that uses the result in the caller."
+            )
+            .unwrap();
+        }
         if let Some(input) = &op.guarded_input {
             writeln!(text, "{indent}  Keep the checks on {input} and the calculation they protect together in one helper. The caller only passes {input} through.").unwrap();
         } else if !op.forwarded.is_empty() {

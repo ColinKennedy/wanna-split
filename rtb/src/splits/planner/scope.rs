@@ -9,6 +9,8 @@ use ruff_python_ast::{
 use ruff_text_size::{Ranged, TextRange};
 use std::collections::{HashMap, HashSet};
 
+const BUILTINS: [&str; 6] = ["min", "max", "len", "enumerate", "next", "zip"];
+
 #[derive(Default, Clone, Copy)]
 enum Owner {
     #[default]
@@ -38,10 +40,8 @@ impl<'a> Scopes<'a> {
             Owner::Function(range) => {
                 self.bindings.entry(name).or_default().insert(range);
             }
-            Owner::Module if name == "*" => {
-                self.shadowed.extend(["min", "max", "len", "enumerate"])
-            }
-            Owner::Module if matches!(name, "min" | "max" | "len" | "enumerate") => {
+            Owner::Module if name == "*" => self.shadowed.extend(BUILTINS),
+            Owner::Module if BUILTINS.contains(&name) => {
                 self.shadowed.insert(name);
             }
             // Class attributes are not visible as bare names to methods.
@@ -80,10 +80,11 @@ impl<'a> Scopes<'a> {
             if !local.contains(name) && (bound || name == "__class__") {
                 barriers.captures.extend(mentions);
             }
-            if matches!(name, "min" | "max") && bound {
+            if BUILTINS.contains(&name) && (bound || syntax.bound.contains(name)) {
                 barriers.shadowed.insert(name);
             }
         }
+        barriers.locals = local;
         barriers.visit_body(&function.body);
         barriers
     }
@@ -161,6 +162,7 @@ impl<'a> Visitor<'a> for Scopes<'a> {
 
 #[derive(Default)]
 pub(super) struct ScopeBarriers<'a> {
+    locals: HashSet<&'a str>,
     definitions: Vec<TextRange>,
     captures: Vec<TextRange>,
     protected: HashSet<&'a str>,
@@ -187,21 +189,62 @@ impl<'a> ScopeBarriers<'a> {
     }
 
     fn consumes_generator(&self, call: &ExprCall) -> bool {
-        let [Expr::Generator(generator)] = call.arguments.args.as_ref() else {
+        let [Expr::Generator(generator), rest @ ..] = call.arguments.args.as_ref() else {
             return false;
         };
-        let direct = match call.func.as_ref() {
-            Expr::Name(name) => {
-                matches!(name.id.as_str(), "min" | "max")
-                    && !self.shadowed.contains(name.id.as_str())
-            }
-            Expr::Attribute(attr) => {
-                attr.attr.as_str() == "join"
-                    && matches!(attr.value.as_ref(), Expr::StringLiteral(_))
-            }
-            _ => false,
+        if !call.arguments.keywords.is_empty() {
+            return false;
+        }
+        let [clause] = generator.generators.as_slice() else {
+            return false;
         };
-        direct && call.arguments.keywords.is_empty() && self_contained(generator)
+        if clause.is_async || !simple_target(&clause.target) {
+            return false;
+        }
+        // next consumes the temporary generator directly. A literal fallback
+        // cannot change any bindings between creating it and reading the match.
+        let first_match = self.builtin(&call.func, "next");
+        if first_match {
+            if !(rest.is_empty() || matches!(rest, [default] if default.is_literal_expr()))
+                || !self.local_iterable(&clause.iter)
+            {
+                return false;
+            }
+        } else {
+            let direct = self.builtin(&call.func, "min")
+                || self.builtin(&call.func, "max")
+                || matches!(call.func.as_ref(), Expr::Attribute(attr)
+                    if attr.attr.as_str() == "join" && attr.value.is_string_literal_expr());
+            if !direct || !rest.is_empty() || !clause.iter.is_name_expr() {
+                return false;
+            }
+        }
+        let locals = first_match.then_some(&self.locals);
+        simple_reads(generator, clause, locals)
+    }
+
+    fn builtin(&self, func: &Expr, name: &str) -> bool {
+        matches!(func, Expr::Name(n) if n.id.as_str() == name) && !self.shadowed.contains(name)
+    }
+
+    fn local_iterable(&self, iterable: &Expr) -> bool {
+        let local = |expr: &Expr| matches!(expr, Expr::Name(name) if self.locals.contains(name.id.as_str()));
+        match iterable {
+            Expr::Call(zip) if self.builtin(&zip.func, "zip") => {
+                let strict = match zip.arguments.keywords.as_ref() {
+                    [] => true,
+                    [kw] => {
+                        kw.arg
+                            .as_ref()
+                            .is_some_and(|name| name.as_str() == "strict")
+                            && matches!(kw.value, Expr::BooleanLiteral(_))
+                    }
+                    _ => false,
+                };
+                strict && !zip.arguments.args.is_empty() && zip.arguments.args.iter().all(local)
+            }
+            expr => local(expr),
+        }
     }
 }
 
@@ -230,7 +273,7 @@ impl<'a> Visitor<'a> for ScopeBarriers<'a> {
     }
 }
 
-fn simple_target(target: &Expr) -> bool {
+pub(super) fn simple_target(target: &Expr) -> bool {
     match target {
         Expr::Name(_) => true,
         Expr::Tuple(tuple) => tuple.elts.iter().all(simple_target),
@@ -238,26 +281,49 @@ fn simple_target(target: &Expr) -> bool {
     }
 }
 
-// Python evaluates the outer iterable immediately. Only the filters
-// and element run later, and neither may depend on an enclosing binding.
-fn self_contained(generator: &ExprGenerator) -> bool {
-    let [clause] = generator.generators.as_slice() else {
-        return false;
-    };
-    if clause.is_async || !matches!(&clause.iter, Expr::Name(_)) || !simple_target(&clause.target) {
-        return false;
+struct DelayedReads<'a> {
+    targets: HashSet<&'a str>,
+    locals: Option<&'a HashSet<&'a str>>,
+    valid: bool,
+}
+
+impl<'a> Visitor<'a> for DelayedReads<'_> {
+    fn visit_expr(&mut self, expr: &'a Expr) {
+        match expr {
+            Expr::Name(name) => {
+                let id = name.id.as_str();
+                self.valid &= name.ctx.is_load()
+                    && (self.targets.contains(id)
+                        || self.locals.is_some_and(|locals| locals.contains(id)));
+            }
+            Expr::Generator(_)
+            | Expr::ListComp(_)
+            | Expr::SetComp(_)
+            | Expr::DictComp(_)
+            | Expr::Named(_)
+            | Expr::Lambda(_) => self.valid = false,
+            _ => visitor::walk_expr(self, expr),
+        }
     }
+}
+
+// Only the element and filters run later. Comprehension targets stay
+// private, while the normal dataflow analysis tracks any local reads.
+fn simple_reads(
+    generator: &ExprGenerator,
+    clause: &Comprehension,
+    locals: Option<&HashSet<&str>>,
+) -> bool {
     let mut target = Syntax::default();
     target.visit_expr(&clause.target);
-    let mut delayed = Syntax::default();
+    let mut delayed = DelayedReads {
+        targets: target.bound,
+        locals,
+        valid: true,
+    };
     delayed.visit_expr(&generator.elt);
     for condition in &clause.ifs {
         delayed.visit_expr(condition);
     }
-    !delayed.sensitive
-        && delayed.bound.is_empty()
-        && delayed
-            .mentions
-            .keys()
-            .all(|name| target.bound.contains(name))
+    delayed.valid
 }

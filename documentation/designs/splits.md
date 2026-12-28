@@ -12,10 +12,11 @@ The five text styles are described in [self-evaluation](self_evaluation.md).
 The planner considers adjacent statements in each block of up to 120
 statements. This cap bounds the number of ranges per block. It uses the
 control-flow checks below without a word threshold. It rejects uncertain
-interfaces, returns and more than two outputs. Most operations allow
-at most three inputs. A loop that invokes a callback and a section that
-appends to a local list can accept a fourth. A tracked update crossing
-the boundary needs one of the specific interfaces below.
+interfaces and returns. Most operations allow up to three inputs and
+two outputs. A loop that invokes a callback, a section that appends to
+a local list and a traversal can accept a fourth input. Only a traversal
+can return three results. A tracked update crossing the boundary needs
+one of the specific interfaces below.
 
 An ordinary extraction needs a result and usually at least two local names
 that the caller can forget. A repeatedly updated accumulator or a parameter
@@ -34,7 +35,7 @@ and loops that perform work in place. An `assert` alone after a lookup
 does not justify a helper.
 
 Candidate value rewards hidden names up to ten and boundaries at existing
-paragraphs. It charges for inputs, a second output and ending mid-update.
+paragraphs. It charges for inputs, each extra output and ending mid-update.
 Weighted interval scheduling compares disjoint plans and drops alternatives
 whose corresponding boundaries differ by only one line. Within each
 selected operation the same search considers smaller ranges whose hidden
@@ -78,12 +79,47 @@ on a binding supplied by an enclosing function.
 The planner skips functions with classes, lambdas, yields, awaits, context
 managers, global or nonlocal declarations and direct references to dynamic
 scope operations such as `locals` and `super`. A generator expression
-requires a single synchronous loop over a name, with a simple name or
-tuple target. Its filters and element may read only the loop bindings.
-It must be the sole argument of an unshadowed `min` or `max`, or of
-`join` on a literal string. Stored generators, other consumers and
-uncertain delayed reads prevent planning. Static checks cannot account
-for runtime replacement of builtins.
+requires a single synchronous loop with a simple name or tuple target.
+For an unshadowed `min` or `max`, or `join` on a literal string, the
+generator must be the only argument, iterate over a name and read only
+its own loop bindings in the filters and element.
+
+An unshadowed `next` can take a temporary generator and an optional
+literal default. The iterator can be a local name or an unshadowed
+`zip` of local names with an optional boolean `strict`. A filter such
+as `label.casefold() == wanted` can read a local search key. The
+ordinary dataflow checks determine whether that key belongs in the
+helper or must be passed in. Nested comprehensions, assignment
+expressions, stored generators and unknown consumers prevent planning.
+Static checks cannot account for runtime replacement of builtins.
+
+### Three results from one traversal
+
+In [`menu_path`](../../experiments/results/colin-kennedy/index.html#ce577d/caller)
+the loop on lines 1643–1670 looks up one item for each path segment.
+The item supplies a label for the path and becomes the last match. It
+can also change the position used for the next lookup. The caller can
+forget eight local names and still decide whether to list, check or
+trigger the selected item.
+
+```python
+current, found, walked = _walk_menu_path(menus, ref, registry, segments)
+```
+
+This exception requires three adjacent initializers, including a fresh
+empty list, followed by a top-level `for` loop. At least three local
+names disappear. A later `if` must use a result. A helper that only
+forwards three values through its caller earns no recommendation.
+
+The planner traces the assignments on up to 16 paths through a single
+iteration. It excludes paths ending in a raise. Every continuing path
+must derive the item from a loop binding, save it and append a value
+derived from it. At least one lookup must depend on the incoming
+position and at least one path must update that position from the item.
+A branch that tests the item before assigning an unrelated value fails
+this check. A no-argument method on the next position can run immediately
+before entering it. The three defaults stay with the loop so the helper
+can return the original values on empty input.
 
 ### Parameters the caller only passes through
 

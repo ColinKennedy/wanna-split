@@ -67,7 +67,7 @@ impl<'a> Lists<'a> {
     }
 }
 
-fn append_receiver(call: &ExprCall) -> Option<&ExprName> {
+pub(super) fn append_receiver(call: &ExprCall) -> Option<&ExprName> {
     let Expr::Attribute(method) = call.func.as_ref() else {
         return None;
     };
