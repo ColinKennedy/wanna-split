@@ -40,7 +40,7 @@ def bake_from_current_environment(directory, force=False):
 Editor `claude-haiku-5-5`
 
 ```text
-RTB: Consider these private helpers (original line numbers). Preserve behavior and evaluation order.
+wanna-split: Consider these private helpers (original line numbers). Preserve behavior and evaluation order.
 Try outlining each range below as one private function. Keep the remaining workflow together in the caller. Give each call a specific verb and object so the reader knows its result, rule or side effect without opening it. Choose descriptive names for intermediate results. Keep the order of arguments consistent with the caller. Avoid further splitting and preserve useful explanations. Leave a range inline if extraction obscures the decision.
 bake_from_current_environment
 Plan 1

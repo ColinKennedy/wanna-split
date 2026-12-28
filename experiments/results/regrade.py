@@ -201,7 +201,7 @@ def _report(pairs: tuple[Pair, ...]) -> str:
         "Several pairs share the same source or baseline. These are repeated measurements on seven functions. A change in verdict can also reflect variability in the judge.",
         "The first revised response for [archive2](archive2.md) omitted the required overall winner. The comparison excludes that incomplete response and uses both orders from a retry with unchanged settings.",
         "## Results by pair",
-        "Guided means the editor received RTB output. Two labels in a cell show the vote with the guided rewrite first, then the vote with it second.",
+        "Guided means the editor received wanna-split output. Two labels in a cell show the vote with the guided rewrite first, then the vote with it second.",
     ]
     for title, suffix in (
         ("Synthetic functions", "1"),
@@ -211,7 +211,7 @@ def _report(pairs: tuple[Pair, ...]) -> str:
         lines.extend(
             (
                 f"### {title}",
-                "| Rewrites and input | RTB style | Original | Revised | Caller | Implementation |\n| --- | --- | --- | --- | --- | --- |\n"
+                "| Rewrites and input | wanna-split style | Original | Revised | Caller | Implementation |\n| --- | --- | --- | --- | --- | --- |\n"
                 + "\n".join(_row(pair) for pair in subset),
             )
         )

@@ -1,4 +1,4 @@
-"""Check both fresh-project workflows offline using source text and RTB reports."""
+"""Check both fresh-project workflows offline using source text and wanna-split reports."""
 
 import contextlib
 import io
@@ -201,7 +201,7 @@ class FreshSampleTests(unittest.TestCase):
         with mock.patch.object(
             fresh_sample.subprocess, "check_output", return_value=json.dumps(reports)
         ):
-            plans = fresh_sample._plans(pathlib.Path("rtb"), (first, second))
+            plans = fresh_sample._plans(pathlib.Path("wanna-split"), (first, second))
         self.assertEqual(plans, {first.rank: [], second.rank: finding["plans"]})
 
     def test_survey(self) -> None:
@@ -285,7 +285,7 @@ class FreshSampleTests(unittest.TestCase):
             mock.patch.object(
                 fresh_sample.subprocess, "check_output", return_value=json.dumps(report)
             ),
-            self.assertRaisesRegex(ValueError, "Unmatched RTB finding"),
+            self.assertRaisesRegex(ValueError, "Unmatched wanna-split finding"),
         ):
             fresh_sample.main(("--survey", "--previous", "old", "--binary", "new"))
         self.assertFalse((self.work / "survey").exists())

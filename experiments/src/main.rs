@@ -1,10 +1,10 @@
 //! Compare independent Claude rewrites without editing or executing the source.
 use clap::Parser;
 use rand::seq::SliceRandom;
-use read_that_back::splits::planner::{Style, analyze, render};
-use rtb_eval::request_model;
 use serde_json::json;
 use std::{error::Error, fs, path::PathBuf};
+use wanna_split::splits::planner::{Style, analyze, render};
+use wanna_split_eval::request_model;
 
 type Result<T> = std::result::Result<T, Box<dyn Error>>;
 
@@ -20,7 +20,7 @@ struct Options {
     /// Guidance file relative to the case directory. Repeat to compare more conditions.
     #[arg(long)]
     guidance: Vec<PathBuf>,
-    /// Generate actual RTB findings with these presentation styles.
+    /// Generate actual wanna-split findings with these presentation styles.
     #[arg(long, value_enum, value_delimiter = ',')]
     styles: Vec<Style>,
     /// Maximum number of mutually exclusive plans per function.
@@ -83,7 +83,7 @@ fn run(options: Options) -> Result<()> {
         for style in styles {
             let guidance = render(&findings, style);
             if guidance.is_empty() {
-                eprintln!("RTB abstained. Skipping {style:?}");
+                eprintln!("wanna-split abstained. Skipping {style:?}");
                 continue;
             }
             arms.push((format!("{style:?}"), prompt(&source, &guidance)));

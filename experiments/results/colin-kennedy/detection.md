@@ -1,4 +1,4 @@
-# Does RTB know when to split?
+# Does wanna-split know when to split?
 
 [Start with eight examples](index.html?set=third) ·
 [Independent sample](index.html?set=third&review=primary) ·
@@ -6,7 +6,7 @@
 [Possible false alarms](index.html?set=third&review=excess)
 
 The main problem is missed opportunities. In the independent sample both
-readers wanted to split 39 functions. RTB at `d23b8d2` flagged 9 of those.
+readers wanted to split 39 functions. wanna-split at `d23b8d2` flagged 9 of those.
 It left 38 of the 42 functions that both readers considered clear alone.
 The earliest build found one more split and flagged one more clear
 function. The sample shows little improvement from the earlier rounds
@@ -20,11 +20,11 @@ comments and docstrings do not contribute to size. The reviewers see
 the original comments. The [sampler](../../fresh_sample.py) excludes
 nested and asynchronous functions and limits a definition to 120 source
 lines. It ranks by a fixed hash of the pinned project, path, name and
-line before running RTB. This gives every project and length range equal
+line before running wanna-split. This gives every project and length range equal
 weight. A random function from the full population may have different odds.
 
 Two Codex reviewers independently read the
-[originals](read-originals.md) without RTB's output. Each could choose a
+[originals](read-originals.md) without wanna-split's output. Each could choose a
 split, leave the function alone, prefer another edit or withhold judgment.
 They preferred another edit on seven, disagreed on eight and agreed on
 one of the two main decisions on 81.
@@ -39,7 +39,7 @@ one of the two main decisions on 81.
 embedded CLI plans. The decision measure accepts any first recommendation
 for a function the readers want split. This can overstate success. For
 [template locals](index.html?set=third#12fe52) both readers wanted
-147–163 while RTB moved 138–170. On
+147–163 while wanna-split moved 138–170. On
 [shifted token entries](index.html?set=third#058b6b) all three selected
 555–570. A third, independent reviewer assessed
 [the exact boundaries](read-boundaries.md) with build labels hidden.
@@ -84,7 +84,7 @@ On the same 96 functions, just [one decision](index.html?set=third&review=primar
 changed. Both readers wanted a helper to build an RDF bag. The old plan
 only extracted the document lookup and missing-document check, which the
 boundary reviewer rejected. Dropping that weak suggestion costs one hit
-under the yes/no measure. RTB still misses the larger operation. There
+under the yes/no measure. wanna-split still misses the larger operation. There
 is no demonstrated improvement in recall on the independent sample.
 
 Across all 3,910 eligible functions, `d23b8d2` added a first plan for
@@ -93,13 +93,13 @@ Across all 3,910 eligible functions, `d23b8d2` added a first plan for
 source links, both first plans and the available reviews.
 
 Two readers assessed the 47 additions present in an intermediate build
-without seeing RTB's output. We mixed in 25 other examples. The first
+without seeing wanna-split's output. We mixed in 25 other examples. The first
 plans for all 47 are identical in the final comparison. Both readers
 wanted a split in 32, both preferred leaving 8 alone and the other 7
 had mixed decisions or a preference for another edit. An independent
 boundary reviewer would use 29 plans, revise 11 and skip 7. The last
 addition, SQLFluff's `invoke_assert_code`, was outside this review.
-This group was selected because RTB began flagging the function. It
+This group was selected because wanna-split began flagging the function. It
 cannot establish how many opportunities the tool still misses.
 
 ## Reproduce the sample
@@ -110,8 +110,8 @@ It saves the full population, sample and output to
 `runs/fresh-python/third/`. The results in the gallery stay frozen.
 
 ```powershell
-cargo build --release --locked -p read-that-back
-python -B experiments/fresh_sample.py --batch third --fetch --binary target/release/read-that-back.exe
+cargo build --release --locked -p wanna-split
+python -B experiments/fresh_sample.py --batch third --fetch --binary target/release/wanna-split.exe
 python -B experiments/results/colin-kennedy/refresh.py --check
 ```
 

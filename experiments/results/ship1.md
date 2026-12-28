@@ -34,7 +34,7 @@ def shipping_quote(order, carrier):
 Editor `claude-haiku-5-5`
 
 ```text
-RTB: Consider these private helpers (original line numbers). Preserve behavior and evaluation order.
+wanna-split: Consider these private helpers (original line numbers). Preserve behavior and evaluation order.
 shipping_quote
 Plan 1
 Lines 2-9: (carrier, order) -> rate
@@ -91,7 +91,7 @@ Risk reported by the judge — none
 Editor `claude-haiku-5-5`
 
 ```text
-RTB: Consider these private helpers (original line numbers). Preserve behavior and evaluation order.
+wanna-split: Consider these private helpers (original line numbers). Preserve behavior and evaluation order.
 Let the caller describe the steps and final decision. Name each helper for the result or rule it owns. Skip any split that adds indirection without clarifying the caller.
 Indented ranges are optional helpers inside the parent. Extract innermost first.
 shipping_quote
@@ -169,7 +169,7 @@ Risk reported by the judge — none
 Editor `claude-haiku-5-5`
 
 ```text
-RTB: Consider these private helpers (original line numbers). Preserve behavior and evaluation order.
+wanna-split: Consider these private helpers (original line numbers). Preserve behavior and evaluation order.
 Let the caller describe the steps and final decision. Name each helper for the result or rule it owns. Skip any split that adds indirection without clarifying the caller.
 shipping_quote
 Plan 1

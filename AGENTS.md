@@ -1,6 +1,6 @@
 # Repository Guidelines
 
-`read-that-back` estimates how long a person takes to read each Python
+`wanna-split` estimates how long a person takes to read each Python
 function and recommends where to split the long ones.
 
 Whenever you write a new feature, look at `documentation/` first.

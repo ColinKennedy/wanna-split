@@ -20,29 +20,29 @@ filter by the current analysis.
 | [Version handling](index.html?set=second#0beea9/caller) | The whole bump branch moves, including reporting and the dry-run decision. Saving remains an optional inner operation. |
 | [Graph weights](index.html?set=second#049a09/caller) | Both graphs can use the same helper. Each edge update stays with its own cache clear. |
 | [Project configuration](index.html?set=second#18ac49/caller) | Metadata and packaging precede the existing build-system step. |
-| [Template diagnostics](index.html?set=second#11f63b) | RTB withdraws a helper that would leave only the final join and log in the caller. |
+| [Template diagnostics](index.html?set=second#11f63b) | wanna-split withdraws a helper that would leave only the final join and log in the caller. |
 
 The [regressions](../../test_gallery_refresh.py) compare actual CLI plans
 with the reviewed boundaries and the unchanged controls. They track how
 well the analyzer fits this feedback. They cannot establish a readability
 gain on unseen functions. The caller names are examples for the viewer.
-The ranges and interfaces under **Current RTB** come from the executable.
+The ranges and interfaces under **Current wanna-split** come from the executable.
 
 ## Reading the first-run evidence
 
 Each independent sample contains two functions per project in each of
 three size bands. Two Codex readers evaluated each original before seeing
 any recommendations. A separate reader assessed proposed boundaries.
-The table counts only examples selected before running RTB. An exact
-match requires both readers and RTB to identify the same range.
+The table counts only examples selected before running wanna-split. An exact
+match requires both readers and wanna-split to identify the same range.
 
-| Independent sample | Functions | Both readers would split | RTB flagged among those | Both would leave alone | RTB flagged among those | Exact matches |
+| Independent sample | Functions | Both readers would split | wanna-split flagged among those | Both would leave alone | wanna-split flagged among those | Exact matches |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
 | Click, HTTPX, Packaging, Rich, pytest, PyYAML | 36 | 14 | 3 | 17 | 0 | 0 |
 | Requests, Flask, Pydantic, NetworkX, Poetry, attrs, SQLAlchemy, fontTools | 48 | 25 | 4 | 13 | 0 | 2 |
 
 In the first sample four pairs preferred another change and one pair
-disagreed. RTB flagged one of those five. In the second sample seven
+disagreed. wanna-split flagged one of those five. In the second sample seven
 pairs preferred another change and three disagreed. All ten had no plan.
 The two exact matches in that sample are the
 [decimal pattern](index.html?set=second#083891/study) and the
@@ -50,7 +50,7 @@ The two exact matches in that sample are the
 
 ### Additional cases
 
-- The first six packages contain 1,053 eligible functions. RTB flagged
+- The first six packages contain 1,053 eligible functions. wanna-split flagged
   134. Adding twelve flagged examples to the 36 produced the Fresh 48
   gallery. Across its 16 initial recommendations the third reader would
   use seven, revise three and skip six.
@@ -60,7 +60,7 @@ The two exact matches in that sample are the
   **New splits** gallery pairs these five changes with five controls.
   Both readers wanted a split in four of the five changes. They agreed
   on the exact range in one. The third reader accepted all five.
-- The eight Batch 2 packages contain 4,400 eligible functions. RTB
+- The eight Batch 2 packages contain 4,400 eligible functions. wanna-split
   flagged 687 on the first run. For the four recommendations among the
   48 independent examples, the third reader would use three and revise
   one. Adding sixteen flagged examples gave another six to use, four
@@ -84,8 +84,8 @@ text and excludes test, vendor, example and fixture directories. Each
 gallery entry links to the original lines and distribution notices.
 
 ```powershell
-cargo build --release --locked -p read-that-back
-python -B experiments/fresh_sample.py --fetch --batch second --binary target/release/read-that-back.exe
+cargo build --release --locked -p wanna-split
+python -B experiments/fresh_sample.py --fetch --batch second --binary target/release/wanna-split.exe
 python -B experiments/results/colin-kennedy/refresh.py --check
 ```
 

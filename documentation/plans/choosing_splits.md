@@ -1,12 +1,12 @@
 # Finding cohesive private helpers and testing the resulting callers
 
-RTB is a Python linter. Its job is to show an editor where a private helper
+wanna-split is a Python linter. Its job is to show an editor where a private helper
 could take ownership of a complete operation. A reader should be able to
 describe the main steps, their order and the result with the helpers closed.
 Opening a helper should explain one of those steps.
 
 The primary consumer is an AI coding agent. Keep the report legible for
-people and include detailed evidence where it helps the editor. RTB never
+people and include detailed evidence where it helps the editor. wanna-split never
 edits source, generates helper names, invokes a model or applies fixes.
 The separate evaluation command below asks Claude to produce experimental
 rewrites in a fresh directory.
@@ -49,7 +49,7 @@ can defeat the purpose of the first split.
 ### Leave alone
 
 Hide these 30 examples by default while reviewing. Keep the browsing
-filter independent of whether RTB reports a recommendation. The
+filter independent of whether wanna-split reports a recommendation. The
 [linked list](../../experiments/results/colin-kennedy/feedback.md#okay-to-leave-alone)
 identifies each function.
 
@@ -72,7 +72,7 @@ the reviewer asks whether 1073–1079 earn a separate call. The range takes
 `plugins`, `root` and `sort`, hides `table_data` and `tables`, and returns
 `middle`. A name such as `_load_and_format_plugin_tables` signals the
 possible downloads. Preserve the empty result, ordering, sorting and exact
-newlines. RTB finds this boundary when the three inputs have bindings
+newlines. wanna-split finds this boundary when the three inputs have bindings
 outside the earlier file read. A context manager can suppress exceptions,
 so do not assume an input written inside its suite is always available
 afterward. Keep this recommendation available for reader review.
@@ -469,7 +469,7 @@ reduce the information crossing the boundary.
 | Long parser or configuration list | A common receiver can make independent declarations look connected. Preserve scanability. |
 | Three checks that only raise | A validation helper can hide zero locals. Check order, exceptions and whether each condition needs to be visible. |
 | Dense expression without locals | Track missed opportunities separately from validation. Expression splitting is outside the initial statement search. |
-| Huge clean suffix | Check whether the caller becomes a wrapper or loses a key decision, as in the [package bump example](../designs/read_that_back.md). |
+| Huge clean suffix | Check whether the caller becomes a wrapper or loses a key decision, as in the [package bump example](../designs/wanna_split.md). |
 | Many tiny helpers | Charge for every new name, navigation step, argument, unpacking operation and early-return check. |
 | Large mixed helper | Compare the resulting helper with several smaller operations. Test the existing 65% penalty and 75% cutoff against adding unrelated lines. |
 | Long identifiers | Repeat analysis after consistent, scope-aware renaming of locals. Compare boundaries separately from changes to reading time. |
@@ -497,7 +497,7 @@ editor's actual rewrite.
 
 ### Boundaries that recovery misses
 
-Keep the [mechanical recovery cases](../designs/self_evaluation.md#2-does-rtb-find-the-boundaries-of-readable-functions)
+Keep the [mechanical recovery cases](../designs/self_evaluation.md#2-does-wanna-split-find-the-boundaries-of-readable-functions)
 separate from the [rematch pairs](../../experiments/results/colin-kennedy/rematch.md).
 The first set still misses 28 of 75 helper ranges. Three of its 37
 inlined callers have no plan and nine original callers get a suggestion.
@@ -515,14 +515,14 @@ sometimes inline different helpers from the same function.
 | A nested declaration or multiple results | `version-bump`, `batch-report` | Are all captures, writes and results accounted for? |
 
 For [the duplicate diagnostic](../../experiments/results/colin-kennedy/index.html?set=rematch#duplicates)
-the user preferred a separate summary. RTB keeps the choice of phrasing
+the user preferred a separate summary. wanna-split keeps the choice of phrasing
 and summary construction together at 18–22. Do not join 28 with 30–31
 across the constructor at 29. Moving the constructor into the return
 changes both evaluation order and which exception the caller observes.
 Keep this constraint even when another rewrite scores better.
 
 Compare each change on the readable callers and a sample chosen before
-running RTB. Assess the proposed lines separately from the decision to
+running wanna-split. Assess the proposed lines separately from the decision to
 flag the function. Preserve the distinction between a useful overlap and
 an exact recovery.
 
@@ -551,13 +551,13 @@ ignore useful advice or follow poor advice too literally.
 
 ## What the comparisons support
 
-The [inlining exercise](reading_time_and_splits.md) asks whether RTB can
+The [inlining exercise](reading_time_and_splits.md) asks whether wanna-split can
 recover recognizable steps after their bodies replace their calls. The
 [control flow checks](returns_raises_and_codes.md) ask whether moving those
 steps preserves behavior. Neither compares two plausible ways to organize
 the same source.
 
-The Claude session `rtb` reports a separate comparison of 425 files with
+The Claude session `wanna-split` reports a separate comparison of 425 files with
 blind rankings. The unit of generalization is the original function. Many
 files are variations of the same task. The figures below summarize the
 session's results. The corpus and grading scripts are outside this repository.
@@ -570,7 +570,7 @@ session's results. The corpus and grading scripts are outside this repository.
 | Two rewrites, using the 30-second target | 56% | 51% |
 
 These numbers measure agreement with grader preferences. They do not measure
-how often an editor improves code after receiving RTB output. The six cases
+how often an editor improves code after receiving wanna-split output. The six cases
 give little support for letting a score choose a single best rewrite. Further
 experiments on those same cases count as tuning.
 
@@ -592,7 +592,7 @@ run the following command. Append `--dry-run` with a fresh output path to
 inspect prompts without making model calls.
 
 ```powershell
-cargo run -p rtb-eval -- --model haiku --case experiments/cases/shipping --guidance first.txt --guidance deep.txt --repeat 1 --out runs/shipping-haiku
+cargo run -p wanna-split-eval -- --model haiku --case experiments/cases/shipping --guidance first.txt --guidance deep.txt --repeat 1 --out runs/shipping-haiku
 ```
 
 Use `--model sonnet`, `--model opus` or a full Claude model ID with a new
@@ -622,7 +622,7 @@ python -I -B experiments/cases/shipping/check.py runs/shipping-haiku/review
 ### Shipping pilot
 
 The [fixture](../../experiments/cases/shipping/source.py) has 78 words and
-takes 23.4 seconds under the existing RTB estimate. The default skips it.
+takes 23.4 seconds under the existing wanna-split estimate. The default skips it.
 With `--soft-limit 1` the neighboring checkout's release binary recommends
 lines 2–9 and 11–21. The latter includes the minimum charge. The hand-written
 [first-level](../../experiments/cases/shipping/first.txt) and
@@ -647,7 +647,7 @@ blind preference vote and one example cannot establish which display wins.
    functions for confirmation. Keep variants of one original together.
 2. Map an independent, well-rated rewrite to contiguous reference boundaries.
    Withhold names, rewrites and grades. Mark examples needing reordering as
-   outside the supported search. Compare unaided edits, current RTB output
+   outside the supported search. Compare unaided edits, current wanna-split output
    including explanations, and reference guidance before tuning the planner.
 3. Compare the proposed planner's outer level and full hierarchy with the
    same underlying plan. Separately test one plan versus three alternatives.
@@ -660,7 +660,7 @@ blind preference vote and one example cannot establish which display wins.
    tell which instruction the editor followed.
 4. Test the time gate independently. Compare unrestricted discovery with
    30/45-second gating, time used only for priority, and no time signal.
-   Include functions where RTB stays silent. Track missed useful clusters,
+   Include functions where wanna-split stays silent. Track missed useful clusters,
    needless edits and hard failures with no actionable split. Decide whether
    time deserves an independent warning or CI failure from these results.
 5. Freeze the [rubric](../../experiments/judge-v2.md) and the displays before

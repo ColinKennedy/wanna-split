@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:">
-<title>Read That Back · Held-out comparisons</title>
+<title>wanna-split · Held-out comparisons</title>
 <style>
 :root{--ink:#182a36;--dim:#506371;--line:#d4dede;--green:#08665d;--blue:#324f9d;--warm:#925118;--soft:#f7f9fa;--mono:Consolas,"Liberation Mono",monospace;font:15px/1.5 "Segoe UI",system-ui,sans-serif;color:var(--ink);background:#f3f6f5}
 *{box-sizing:border-box}
@@ -114,7 +114,7 @@ footer{border-top:1px solid var(--line);padding-top:13px;margin-top:20px}
 <header>
 <div class="tagline">
 <svg class="logo" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M2 4q5-2 10 1v16q-5-3-10-1zM22 4q-5-2-10 1v16q5-3 10-1z"/><path d="M5 9h4M5 13h4M15 9h4M15 13h4"/></svg>
-<span class="brand">Read That Back</span><span class="divider"></span><span>Held-out comparisons</span>
+<span class="brand">wanna-split</span><span class="divider"></span><span>Held-out comparisons</span>
 </div>
 <nav aria-label="Browse cases">
 <span id="position" class="position"></span>
@@ -140,7 +140,7 @@ footer{border-top:1px solid var(--line);padding-top:13px;margin-top:20px}
 <p class="muted hint" id="hint"></p>
 <details id="review" hidden><summary>Judge’s explanations in both orders</summary><div class="flow" id="comments"></div><p class="muted" id="notes"></p></details>
 <details id="source"><summary>Starting code</summary><pre class="code" tabindex="0" aria-label="Starting Python source"></pre></details>
-<details id="guidance" hidden><summary>RTB output sent to the editor</summary><pre class="prose" id="guide"></pre></details>
+<details id="guidance" hidden><summary>wanna-split output sent to the editor</summary><pre class="prose" id="guide"></pre></details>
 </main>
 <footer><p id="meta"></p>
 <details><summary>CPython 3.13.17 copyright and license</summary>
@@ -155,8 +155,8 @@ const get=id=>document.getElementById(id);
 get("license").textContent=data.license;
 function node(tag,text,cls=""){const item=document.createElement(tag);item.className=cls;item.textContent=text;return item}
 function control(text,click){const button=node("button",text);button.onclick=click;return button}
-const kinds={all:"All cases",scored:"Compared",guided:"RTB wins",unaided:"RTB losses",other:"Remaining"};
-const labels={guided:"With RTB",unaided:"Unaided",tie:"Tie",disagreement:"Split decision"};
+const kinds={all:"All cases",scored:"Compared",guided:"wanna-split wins",unaided:"wanna-split losses",other:"Remaining"};
+const labels={guided:"With wanna-split",unaided:"Unaided",tie:"Tie",disagreement:"Split decision"};
 const axes=[["Overall","outcome","winner","reason"],["Caller","caller_outcome","caller","caller_reason"],["Changing a rule","implementation_outcome","implementation","implementation_reason"]];
 const group=r=>r.status==="scored"&&["guided","unaided"].includes(r.outcome)?r.outcome:"other";
 let filter="all",visible=cases.slice(),current,full=false,shown=false;
@@ -236,7 +236,7 @@ function judge(){
   get("comments").replaceChildren();
   for(const vote of current.votes){
     const part=node("section","");
-    part.append(node("h2",vote.guided_first?"Judge A = With RTB  ·  B = Unaided":"Judge A = Unaided  ·  B = With RTB"));
+    part.append(node("h2",vote.guided_first?"Judge A = With wanna-split  ·  B = Unaided":"Judge A = Unaided  ·  B = With wanna-split"));
     for(const [title,,axis,reason] of axes){
       part.append(node("h3",title+" · "+labels[vote[axis]],vote[axis]));
       const text=node("p","");
@@ -261,7 +261,7 @@ function render(){
   get("prev").disabled=index===0;get("next").disabled=index===visible.length-1;
   get("name").textContent=current.function+"()";
   get("origin").textContent=current.origin;
-  document.title=current.function+" · Read That Back";
+  document.title=current.function+" · wanna-split";
   get("reveal").hidden=get("views").hidden=!scored;
   get("reveal").setAttribute("aria-pressed",String(shown));
   get("reveal").querySelector("span").textContent=shown?"Hide results":"Reveal results";
@@ -276,7 +276,7 @@ function render(){
     if(shown)judge();
     get("hint").textContent=shown?
       current.checks+" behavior checks per version. "+current.note:
-      "Read both versions before revealing which one received RTB guidance. Line numbers refer to each rewrite.";
+      "Read both versions before revealing which one received wanna-split guidance. Line numbers refer to each rewrite.";
   }else{
     get("empty").textContent=(current.status==="abstained"?"":"This comparison could not be scored. ")+current.note;
     get("source").open=true;

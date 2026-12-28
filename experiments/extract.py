@@ -1,13 +1,13 @@
-"""Move the lines that RTB suggests into a helper, exactly as it describes them.
+"""Move the lines that wanna-split suggests into a helper, exactly as it describes them.
 
-``python -B extract.py RTB FOLDER`` asks an RTB executable about every Python
+``python -B extract.py wanna-split FOLDER`` asks the wanna-split executable about every Python
 file in a folder and lists each suggestion that would change what the code does.
 It only parses and compiles those files. It never runs them, so the folder may
 hold code from anywhere.
 
 ``extract`` writes the new program. ``find_problems`` explains why an interface
 is wrong, and ``find_interface`` works out the right one. Both follow every path
-through the bytecode that Python makes of the function. RTB follows a syntax
+through the bytecode that Python makes of the function. wanna-split follows a syntax
 tree with code of its own, so a mistake in one should not hide in the other.
 
 Some differences go unnoticed: an object that lives longer because the caller
@@ -106,7 +106,7 @@ class Operation(typing.NamedTuple):
         return (self, *(item for child in self.children for item in child.flatten()))
 
     def __str__(self) -> str:
-        """Write the operation the way that RTB does."""
+        """Write the operation the way that wanna-split does."""
         outputs = ", ".join(self.outputs) or "nothing"
         return f"{self.start}-{self.end} ({', '.join(self.inputs)}) -> {outputs}"
 
@@ -224,7 +224,7 @@ def _find_place(
 def _find_function(
     tree: ast.Module, name: str, line: int
 ) -> tuple[_Function, tuple[ast.AST, ...]]:
-    """Find a function by the dotted name that RTB gives it, and its parents.
+    """Find a function by the dotted name that wanna-split gives it, and its parents.
 
     A name can be defined twice, so the line decides between them.
     """
@@ -845,7 +845,7 @@ def _inspect(
 def find_problems(source: str, name: str, operation: Operation) -> tuple[Problem, ...]:
     """Explain what an extraction would break. An empty result means nothing.
 
-    ``name`` is the dotted name that RTB reports. Lines that can never move,
+    ``name`` is the dotted name that wanna-split reports. Lines that can never move,
     such as half of a statement, raise ``Refused``.
     """
     function, _ = _find_function(ast.parse(source), name, operation.start)
@@ -861,7 +861,7 @@ def find_problems(source: str, name: str, operation: Operation) -> tuple[Problem
 
 
 def find_interface(source: str, name: str, start: int, end: int) -> Interface:
-    """Work out the inputs and outputs of any range, without asking RTB.
+    """Work out the inputs and outputs of any range, without asking wanna-split.
 
     Raises ``Refused`` if no interface keeps the behavior.
     """
@@ -1044,7 +1044,7 @@ def extract(source: str, name: str, operations: tuple[Operation, ...]) -> str:
     return ast.unparse(tree) + "\n"
 
 
-# Asking RTB
+# Asking wanna-split
 
 
 class Suggestion(typing.NamedTuple):
@@ -1058,7 +1058,7 @@ class Suggestion(typing.NamedTuple):
 def suggest(
     command: tuple[str, ...], paths: collections.abc.Sequence[pathlib.Path]
 ) -> tuple[Suggestion, ...]:
-    """Ask RTB about many files, with a handful of processes at a time."""
+    """Ask wanna-split about many files, with a handful of processes at a time."""
 
     def run(batch: collections.abc.Sequence[pathlib.Path]) -> list:
         arguments = (*command, "--json", *map(str, batch))
@@ -1101,7 +1101,7 @@ def check(suggestion: Suggestion) -> tuple[tuple[Operation, Problem], ...]:
 def main() -> None:
     """List every wrong suggestion and fail if there is one."""
     parser = argparse.ArgumentParser(description=__doc__.split("\n", 1)[0])
-    parser.add_argument("executable", help="The RTB program to ask.")
+    parser.add_argument("executable", help="The wanna-split program to ask.")
     parser.add_argument("folder", type=pathlib.Path, help="Look for *.py in here.")
     options = parser.parse_args()
     paths = tuple(sorted(options.folder.rglob("*.py")))

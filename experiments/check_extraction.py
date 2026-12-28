@@ -1,10 +1,10 @@
-"""Run each case before and after RTB's suggestions are carried out.
+"""Run each case before and after wanna-split's suggestions are carried out.
 
-``python -B check_extraction.py RTB`` asks an RTB executable about every case
+``python -B check_extraction.py wanna-split`` asks the wanna-split executable about every case
 and moves each suggested range into a helper with ``extract``. The result has to
 pass the scenarios of the case with the same results, errors, changed arguments
 and external calls as before. It does the same for the ranges that the authors
-chose, with the interface that ``extract`` works out for them, because RTB only
+chose, with the interface that ``extract`` works out for them, because wanna-split only
 reports an interface for a range that it suggests.
 """
 
@@ -51,7 +51,7 @@ def _observe(case: str, path: pathlib.Path) -> tuple:
 
 
 def name_entry_point(source: str) -> str:
-    """Name the first function of a case like RTB does, e.g. ``Registry.find``."""
+    """Name the first function of a case like wanna-split does, e.g. ``Registry.find``."""
     first = next(
         node
         for node in ast.parse(source).body
@@ -155,7 +155,7 @@ def _try_boundaries(case: str) -> Outcome:
 
 
 def check_suggestions(command: tuple[str, ...]) -> Outcome:
-    """Carry out each suggestion that RTB makes for a case."""
+    """Carry out each suggestion that wanna-split makes for a case."""
     paths = tuple(ROOT / case / "source.py" for case in recovery_cases())
     suggestions = extract.suggest(command, paths)
     if not suggestions:
@@ -165,13 +165,13 @@ def check_suggestions(command: tuple[str, ...]) -> Outcome:
 
 
 def check_boundaries() -> Outcome:
-    """Carry out what the authors chose, whether or not RTB suggests it."""
+    """Carry out what the authors chose, whether or not wanna-split suggests it."""
     with concurrent.futures.ProcessPoolExecutor(8) as pool:
         return _join(pool.map(_try_boundaries, recovery_cases()))
 
 
 def main() -> None:
-    """Report on the suggestions of one RTB executable and on the authors' ranges."""
+    """Report on the suggestions of one wanna-split executable and on the authors' ranges."""
     results = (
         ("suggested", check_suggestions((sys.argv[1],))),
         ("author", check_boundaries()),

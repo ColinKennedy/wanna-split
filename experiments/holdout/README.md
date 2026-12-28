@@ -1,6 +1,6 @@
 # Fresh-function comparison
 
-Compare Haiku edits with and without RTB guidance. Inspect generated
+Compare Haiku edits with and without wanna-split guidance. Inspect generated
 Python before running any behavior checks.
 
 - [Blind viewer](../results/holdout.html) shows callers and complete edits.

@@ -39,7 +39,7 @@ def _ranges(plans: list[list[dict]]) -> tuple[tuple[int, int], ...]:
 
 def _lint(*paths: pathlib.Path) -> list[dict]:
     """Build the current checkout and request the same alternatives as the viewer."""
-    command = ("cargo", "run", "--quiet", "-p", "read-that-back", "--")
+    command = ("cargo", "run", "--quiet", "-p", "wanna-split", "--")
     options = ("--json", "--maximum-plans", "3")
     output = subprocess.check_output(
         (*command, *options, *paths), cwd=_FOLDER.parents[2]
@@ -821,7 +821,7 @@ class GalleryRefreshTests(unittest.TestCase):
                     self.assertEqual(view["againstOriginal"], trial["againstOriginal"])
 
     def test_every_frozen_source_keeps_its_original_lines_across_batches(self) -> None:
-        """Check the files supplied to RTB against the embedded source records."""
+        """Check the files supplied to wanna-split against the embedded source records."""
         html = (_FOLDER / "index.html").read_text(encoding="utf-8")
         records = html.split(_RECORDS)[1].split(_END)[0]
         items = json.loads(records)["items"]

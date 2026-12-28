@@ -12,7 +12,7 @@ _CHECK = pathlib.Path(__file__).resolve().with_name("check_version.py")
 class VersionTests(unittest.TestCase):
     def setUp(self) -> None:
         self.root = pathlib.Path(self.enterContext(tempfile.TemporaryDirectory()))
-        self.manifest = self.root / "rtb" / "Cargo.toml"
+        self.manifest = self.root / "wanna-split" / "Cargo.toml"
         self.manifest.parent.mkdir()
         self._git("init", "--quiet")
 
@@ -23,14 +23,14 @@ class VersionTests(unittest.TestCase):
 
     def _write(self, version: str) -> None:
         self.manifest.write_text(
-            f'[package]\nname = "read-that-back"\nversion = "{version}"\n',
+            f'[package]\nname = "wanna-split"\nversion = "{version}"\n',
             encoding="utf-8",
             newline="\n",
         )
 
     def _base(self, version: str) -> str:
         self._write(version)
-        self._git("add", "rtb")
+        self._git("add", "wanna-split")
         return self._git("write-tree")
 
     def _check(self, base: str) -> subprocess.CompletedProcess[str]:

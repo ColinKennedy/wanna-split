@@ -1,4 +1,4 @@
-# Feedback from reviewing RTB suggestions
+# Feedback from reviewing wanna-split suggestions
 
 [Browse the examples](index.html) · [Check the current results](current.md) ·
 [Read the review plan](../../../documentation/plans/choosing_splits.md#gallery-review-priorities)
@@ -10,7 +10,7 @@ against other functions, never an instruction to match a project or name.
 ## Batch 2 decisions
 
 The reviewer checked **all 21** functions under **Batch 2 → All new examples
-→ Has recommendations** when RTB flagged 21 of 66. The reviewer explicitly
+→ Has recommendations** when wanna-split flagged 21 of 66. The reviewer explicitly
 confirmed agreement on every unmentioned example. These decisions apply to
 the first plan visible at review time. A different plan, an alternate plan
 or a new finding requires a separate judgment.
@@ -151,7 +151,7 @@ section and footer at the same level.
   vocabulary. Preserve evaluation order and the number of calls, even
   when an intermediate has no name or its value looks redundant.
   Show one recommendation by default and keep alternatives separate.
-  RTB only reports findings. All example calls are illustrative.
+  wanna-split only reports findings. All example calls are illustrative.
 
 ## Okay to leave alone
 

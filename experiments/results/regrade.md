@@ -21,11 +21,11 @@ The first revised response for [archive2](archive2.md) omitted the required over
 
 ## Results by pair
 
-Guided means the editor received RTB output. Two labels in a cell show the vote with the guided rewrite first, then the vote with it second.
+Guided means the editor received wanna-split output. Two labels in a cell show the vote with the guided rewrite first, then the vote with it second.
 
 ### Synthetic functions
 
-| Rewrites and input | RTB style | Original | Revised | Caller | Implementation |
+| Rewrites and input | wanna-split style | Original | Revised | Caller | Implementation |
 | --- | --- | --- | --- | --- | --- |
 | [ship1](ship1.md) · [source](../cases/shipping/source.py) | Ranges | unaided | guided | guided | tie |
 | [ship1](ship1.md) · [source](../cases/shipping/source.py) | Deep | unaided | guided | guided | unaided |
@@ -38,7 +38,7 @@ Guided means the editor received RTB output. Two labels in a cell show the vote 
 
 ### Inlined Rez functions
 
-| Rewrites and input | RTB style | Original | Revised | Caller | Implementation |
+| Rewrites and input | wanna-split style | Original | Revised | Caller | Implementation |
 | --- | --- | --- | --- | --- | --- |
 | [levels2](levels2.md) · [source](../cases/levels/source.py) | Review | unaided · guided | guided | guided | tie · guided |
 | [archive2](archive2.md) · [source](../cases/archive/source.py) | Review | guided | guided | guided | guided · tie |

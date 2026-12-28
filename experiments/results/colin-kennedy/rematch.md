@@ -1,11 +1,11 @@
-# Can RTB find the inlined helpers?
+# Can wanna-split find the inlined helpers?
 
 [Start with the 11 misses](index.html?set=rematch) ·
 [All 19 inlined callers](index.html?set=rematch&review=inlined) ·
 [Original callers](index.html?set=rematch&review=reference) ·
 [Overlaps without an exact match](index.html?set=rematch&review=overlap)
 
-RTB now finds a place to split in every inlined function. Finding the
+wanna-split now finds a place to split in every inlined function. Finding the
 **same** boundaries is harder. For example, in
 [the build and test workflow](index.html?set=rematch#bumpresults),
 two recommendations also appear in the original caller. Only the read,
@@ -20,16 +20,16 @@ replaces the package stays in the caller.
 
 **Results & method** in the viewer computes the current row from the
 embedded plans. The counts above refer to the named builds. Select
-**Inlined helpers** to see the original regions, **Current RTB** to see
+**Inlined helpers** to see the original regions, **Current wanna-split** to see
 the proposed helpers, or **See original caller** to compare the function
-before inlining. Only RTB's plans have call previews. The viewer supplies
+before inlining. Only wanna-split's plans have call previews. The viewer supplies
 illustrative names.
 
 ## What the comparison measures
 
 These are the 19 pairs from the local wemake rematch, including both
 holdouts. Each pair includes a complete saved Python module for each
-version. RTB parses each module. Only findings on the selected caller
+version. wanna-split parses each module. Only findings on the selected caller
 count. A recommendation inside a sibling function or an optional nested
 step earns no credit for the caller.
 
@@ -68,7 +68,7 @@ a particular extraction preserves behavior.
 - [Plugin registration](index.html?set=rematch#plugins) groups the two
   interface tests. Both scans still have to run to completion in order.
 - [The report](index.html?set=rematch#report) recovers all four display
-  sections. RTB recognizes only the first part of data gathering.
+  sections. wanna-split recognizes only the first part of data gathering.
 - [Expanding requirements](index.html?set=rematch#moverequirements)
   shares a helper between two loops. The caller creates each accumulator
   before reading the source attribute. Both suggestions begin one line
@@ -88,7 +88,7 @@ workflow and installation. The version check in the original bump
 function now stays inline.
 
 These examples guided the changes. The [independent sample](detection.md)
-measures how often RTB flags unrelated functions that readers would split
+measures how often wanna-split flags unrelated functions that readers would split
 or leave alone. The rematch counts here cover detection only.
 
 ## Reproduce
@@ -98,7 +98,7 @@ the modules, hashes, mapped regions and frozen plans, so the original
 experiment directories are optional. The checks never import the snippets.
 
 ```powershell
-cargo build --release --locked -p read-that-back
+cargo build --release --locked -p wanna-split
 python -B experiments/results/colin-kennedy/refresh.py --check
 python -B -m unittest experiments.test_gallery_refresh
 ```

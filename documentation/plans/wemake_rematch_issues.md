@@ -1,6 +1,6 @@
 # Follow-ups from the wemake rematch
 
-`read-that-back` (RTB) has two separate questions to answer. Does the
+`wanna-split` has two separate questions to answer. Does the
 linter find a useful boundary, and does an editor use that boundary well?
 The current review covers detection. Further rewrites and grading are on hold.
 
@@ -14,17 +14,17 @@ The current review covers detection. Further rewrites and grading are on hold.
 ## Where things stand
 
 Scores are the share of other versions each one ranked above in blind AI
-grading, after the rule against handing a whole job to one helper. RTB rewrites
+grading, after the rule against handing a whole job to one helper. wanna-split rewrites
 come from commit `2a4c184`.
 
 | Version | Score |
 | --- | --- |
 | wemake | 63% |
-| RTB | 54% |
+| wanna-split | 54% |
 | "Revise this file", no tool | 54% |
 | Original code | 36% |
 
-RTB won 7 functions against wemake and lost 12. It did no better than asking for
+wanna-split won 7 functions against wemake and lost 12. It did no better than asking for
 a rewrite with no tool.
 
 ## Tool issues
@@ -38,7 +38,7 @@ a rewrite with no tool.
   `summary` for two distinct consumers. The helper needs only `result`.
 - wemake's rewrite made this `_make_summary`, and the user judged that rewrite
   better.
-- The [regression tests](../../rtb/tests/choice.rs) also cover reassignment,
+- The [regression tests](../../wanna-split/tests/choice.rs) also cover reassignment,
   a non-text calculation and a call between dependent statements.
 
 ### 2. Preserve the interleaved call
@@ -51,7 +51,7 @@ a rewrite with no tool.
 
 ### 3. Most inlined helpers are not found exactly
 
-- [ ] At `d23b8d2`, RTB flags all 19 flattened functions and matches 22 of
+- [ ] At `d23b8d2`, wanna-split flags all 19 flattened functions and matches 22 of
   53 helper ranges in 15 functions. It also flags 6 of the 19 original
   callers. Review the four overlaps separately from new flags on originals.
 - An exact match is a strict measure. A different range can still be a good
@@ -64,7 +64,7 @@ a rewrite with no tool.
   `plugins` both eager probes. Inspect the remaining context-sensitive
   installation work and the combined selection and traversal in `levels`.
 
-| Function | RTB | wemake |
+| Function | wanna-split | wemake |
 | --- | --- | --- |
 | `pipinstall` | 28% | 90% |
 | `bumpversion` | 22% | 69% |
@@ -73,12 +73,12 @@ a rewrite with no tool.
 | `levels` | 35% | 78% |
 
 These rest on AI grades, which have disagreed with the user (see below). Read
-the code before acting on a number. In `plugins`, the user judged RTB's version
+the code before acting on a number. In `plugins`, the user judged wanna-split's version
 better.
 
 ### 5. Silence on `with` and `lambda` (fixed)
 
-At `693ca0f`, RTB gave nothing on 11 of 19 functions. A single `with` block or
+At `693ca0f`, wanna-split gave nothing on 11 of 19 functions. A single `with` block or
 `lambda` was enough to silence it. At `2a4c184` and `39826b0` all 19 get at
 least one suggestion.
 
@@ -91,26 +91,26 @@ least one suggestion.
 
 | Function | User's pick | Graders' pick |
 | --- | --- | --- |
-| `_resolve_to_absolute` | RTB | wemake |
-| `register_plugins` | RTB | wemake |
+| `_resolve_to_absolute` | wanna-split | wemake |
+| `register_plugins` | wanna-split | wemake |
 | `DuplicateRequires.run` | wemake | wemake |
 
 The user knew which tool wrote each. They object to handing a whole job or loop
 body to one helper, and to hiding list changes inside a helper. Adding a rule
-against the first to the grading prompt moved wemake from 66% to 63% and RTB
+against the first to the grading prompt moved wemake from 66% to 63% and wanna-split
 from 56% to 54%.
 
 ### 7. Every test function has been used in development
 
 - [x] Measure detection on 96 functions selected independently from 16
   other projects. Both readers agreed on a split for 39 and on leaving
-  42 alone. RTB flags 9 of the former and 4 of the latter at `d23b8d2`.
+  42 alone. wanna-split flags 9 of the former and 4 of the latter at `d23b8d2`.
 - [ ] Use fresh functions for any future rewrite study. The 19 rematch
   pairs and previous source reviews are now development examples.
 
-### 8. The rewrite prompt may not suit RTB
+### 8. The rewrite prompt may not suit wanna-split
 
-- [ ] RTB's text calls its ranges optional, but the benchmark told the AI
+- [ ] wanna-split's text calls its ranges optional, but the benchmark told the AI
   "Resolve them", to match wemake. Compare against wording such as "revise this
   function for readability".
 

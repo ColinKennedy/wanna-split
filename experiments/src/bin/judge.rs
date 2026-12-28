@@ -1,16 +1,16 @@
 //! Independently compare each guided rewrite to the unaided rewrite.
 use clap::Parser;
-use rtb_eval::{Result, request_model};
 use serde_json::{Value, json};
 use std::{
     collections::BTreeMap,
     fs,
     path::{Path, PathBuf},
 };
+use wanna_split_eval::{Result, request_model};
 
 #[derive(Parser)]
 struct Args {
-    /// Directory produced by rtb-eval, after reviewing behavior.
+    /// Directory produced by wanna-split-eval, after reviewing behavior.
     run: PathBuf,
     #[arg(long)]
     model: String,

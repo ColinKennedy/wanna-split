@@ -1,15 +1,15 @@
-# How RTB evaluates its recommendations
+# How wanna-split evaluates its recommendations
 
 A useful recommendation lets a reader follow the operation with the helpers
 closed and find a specific rule when they need to change it. Three tests
-separate the editor's response, RTB's recovery of known boundaries and the
+separate the editor's response, wanna-split's recovery of known boundaries and the
 quality of a rewrite made from an inlined function.
 
 Run commands from the workspace root with Cargo and Python 3.13. The live
 tests also use a signed-in Claude Code CLI. Only the experiment runner calls
 Claude. The linter reads Python and prints recommendations.
 
-## 1. Does RTB help an editor improve a function?
+## 1. Does wanna-split help an editor improve a function?
 
 The [runner](../../experiments/src/main.rs) gives each condition a fresh,
 tool-free Claude session with the same Python source. The baseline starts
@@ -23,7 +23,7 @@ anonymous Python files are under `review/`.
 For example, this creates four shipping rewrites, including the baseline.
 
 ```powershell
-cargo run -p rtb-eval -- --case experiments/cases/shipping --model haiku --styles ranges,caller,deep --out runs/shipping-a
+cargo run -p wanna-split-eval -- --case experiments/cases/shipping --model haiku --styles ranges,caller,deep --out runs/shipping-a
 ```
 
 Inspect generated files before executing any behavior check. The checks run
@@ -32,7 +32,7 @@ code. Generation and judging alone never execute generated Python.
 
 ```powershell
 python -I -B experiments/cases/shipping/check.py runs/shipping-a/review
-cargo run -p rtb-eval --bin judge -- runs/shipping-a --model sonnet --reverse
+cargo run -p wanna-split-eval --bin judge -- runs/shipping-a --model sonnet --reverse
 ```
 
 Run the judge only after the checks pass. For the other synthetic cases use
@@ -71,7 +71,7 @@ Different verdicts count as a disagreement. The runner decodes the labels
 after voting and writes `judgments/results.json`. The fields
 `caller_outcome`, `implementation_outcome` and `outcome` each have their
 own votes. A missing baseline or malformed verdict is a failure.
-An abstention by RTB produces no guided
+An abstention by wanna-split produces no guided
 candidate for that style.
 
 Use `--rubric experiments/judge.md` for the original overall-only rubric.
@@ -79,7 +79,7 @@ To regrade a saved run with the default rubric while preserving its original
 judgments, choose a fresh output directory name.
 
 ```powershell
-cargo run -p rtb-eval --bin judge -- runs/shipping-a --model sonnet --reverse --output-name judgments-v2
+cargo run -p wanna-split-eval --bin judge -- runs/shipping-a --model sonnet --reverse --output-name judgments-v2
 ```
 
 | Display | What the editor receives |
@@ -96,7 +96,7 @@ The [fresh-function comparison](../../experiments/holdout/README.md) uses
 40 verbatim functions from Rez developer packages and CPython. Its
 [protocol](../../experiments/holdout/protocol.md) fixes the selection,
 one Review plan, the editor request and the judge before grading. It
-counts abstentions in coverage and omits both model calls when RTB offers
+counts abstentions in coverage and omits both model calls when wanna-split offers
 no guidance. It keeps invalid edits in the report without asking for a
 winner. A repeat must reproduce the exact editor prompts, up to line
 endings and randomized presentation order.
@@ -117,10 +117,10 @@ path resolution with the previous advice, a new range and an explanation
 of the range. It also checks one case where extraction adds little.
 These targeted checks stay separate from the independent sample.
 
-## 2. Does RTB find the boundaries of readable functions?
+## 2. Does wanna-split find the boundaries of readable functions?
 
 The recovery cases take a readable function, replace each call to a helper
-with the helper's body and ask RTB for the original boundaries. The tests are
+with the helper's body and ask wanna-split for the original boundaries. The tests are
 offline and need no neighboring checkout.
 
 There are two sets. The
@@ -131,28 +131,28 @@ separate recovery suite uses 37 pairs and mechanically generated ranges. The
 rest of this section is about that suite.
 
 ```powershell
-cargo test -p read-that-back --test recovery
+cargo test -p wanna-split --test recovery
 python -B experiments/test_recovery.py
 python -B experiments/test_inline.py
 python -B experiments/test_extract.py
 ```
 
-RTB gets every boundary of a function right in 16 of 37 cases and finds 47 of
+wanna-split gets every boundary of a function right in 16 of 37 cases and finds 47 of
 75 boundaries. Of its suggestions, 77% are a boundary that the author chose.
 The [report](../../experiments/results/recovery.md) lists every boundary.
-These cases informed the rules, so they overstate how well RTB does elsewhere.
+These cases informed the rules, so they overstate how well wanna-split does elsewhere.
 [Unfamiliar code](#real-functions-that-informed-nothing) gives a fairer number.
 
 The [independent sample](../../experiments/results/colin-kennedy/detection.md)
-measures detection outside these fixtures. RTB finds 18 of the 39 splits that
+measures detection outside these fixtures. wanna-split finds 18 of the 39 splits that
 its readers want and flags 4 of the 42 functions that they leave alone. These
-numbers may flatter RTB, because they were visible when the two limits on
+numbers may flatter wanna-split, because they were visible when the two limits on
 [evidence](splits.md#when-evidence-needs-support) were chosen.
 
 The first line of each `reference.py` names its origin. Most cases come from
 `rez_developer_packages` at commit `33d13d42`, seven from Rez and one from
 `uri_alab`. They include the functions listed in
-`read-that-back/readable_examples.txt`, apart from two that repeat another
+`readable_examples.txt`, apart from two that repeat another
 case and one that calls no helper of its own. The rest have control flow that
 is hard to follow once it is flat. None of these repositories uses `match`, so
 only the [inliner's tests](../../experiments/test_inline.py) cover it.
@@ -171,10 +171,10 @@ only the [inliner's tests](../../experiments/test_inline.py) cover it.
 | `reference.py` | The original entry point, then the helpers to inline |
 | `source.py`, `expected.json` | The inlined caller and the lines of each helper, both generated |
 | `behavior.py` | Scenarios and fakes that run both versions |
-| `gap.json` | What RTB suggests instead and why, if it misses |
+| `gap.json` | What wanna-split suggests instead and why, if it misses |
 
-The [inliner](../../experiments/inline.py) never runs RTB, so its boundaries
-cannot drift toward what RTB finds. An early `return` becomes an assignment
+The [inliner](../../experiments/inline.py) never runs wanna-split, so its boundaries
+cannot drift toward what wanna-split finds. An early `return` becomes an assignment
 that skips the rest of the helper. In a branch the rest moves into `else`. In
 a loop it becomes a `break`, and the loop's `else` holds what came after it.
 The inliner refuses a helper when it knows no equivalent, when a name clashes
@@ -189,17 +189,17 @@ all inputs. The original four cases use eight
 [shared scenarios](../../experiments/check_rez.py) each instead, and also go
 through the command line.
 
-The [Rust test](../../rtb/tests/recovery.rs) compares the first plan with the
+The [Rust test](../../wanna-split/tests/recovery.rs) compares the first plan with the
 expected lines. An extra suggestion counts as a miss. It also expects silence
-on the original caller, which RTB gives in 28 of 37 cases. A miss needs a
-`gap.json`. The test fails if RTB suggests anything other than what that file
+on the original caller, which wanna-split gives in 28 of 37 cases. A miss needs a
+`gap.json`. The test fails if wanna-split suggests anything other than what that file
 says, including the right answer. **A passing run means that nothing changed.
 It does not mean that every boundary is found.**
 
 Some boundaries leave no room for taste. The helper has a clear result, and
 moving an edge by a line would split something that belongs together.
 [`clear.json`](../../experiments/cases/clear.json) names 48 of them and lists
-the 7 that RTB still misses under `missed`. Losing any of the other 41 fails
+the 7 that wanna-split still misses under `missed`. Losing any of the other 41 fails
 the test, whatever `gap.json` says. Finding a missed one also fails until its
 name leaves the list. The [TODO](../plans/recovery_todo.md) says what each of
 them needs.
@@ -210,13 +210,13 @@ boundaries found, the wrong suggestions, the disturbed callers and the clear
 boundaries that are missed. Tighten them after an improvement.
 
 The rules behind these results have small tests of their own.
-[`complete.rs`](../../rtb/tests/complete.rs) checks what makes a range a whole
-step, [`steps.rs`](../../rtb/tests/steps.rs) covers copies, neighbors and last
-steps, and [`constructs.rs`](../../rtb/tests/constructs.rs) covers what is safe
-to move. [`combine.rs`](../../rtb/tests/combine.rs) checks
+[`complete.rs`](../../wanna-split/tests/complete.rs) checks what makes a range a whole
+step, [`steps.rs`](../../wanna-split/tests/steps.rs) covers copies, neighbors and last
+steps, and [`constructs.rs`](../../wanna-split/tests/constructs.rs) covers what is safe
+to move. [`combine.rs`](../../wanna-split/tests/combine.rs) checks
 [which suggestion wins](splits.md#how-the-planner-chooses-operations), a
 recognized operation, evidence or a plausible shape.
-[`caller_rules.rs`](../../rtb/tests/caller_rules.rs) checks what stays because the
+[`caller_rules.rs`](../../wanna-split/tests/caller_rules.rs) checks what stays because the
 caller needs it. Most tests pair an example
 with one that differs in a single detail. After adding a rule, take it out again
 and check that a test fails.
@@ -238,7 +238,7 @@ and check that a test fails.
 folder of Python code. It divides the modules into a `tune` and a `confirm`
 half. [`fit_evidence.py`](../../experiments/fit_evidence.py) learns the
 [planner's weights](splits.md#the-best-choice) from `tune` alone. The
-`confirm` half shows how RTB does on code that informed neither the weights
+`confirm` half shows how wanna-split does on code that informed neither the weights
 nor the rules.
 
 ```powershell
@@ -246,7 +246,7 @@ python -B experiments/corpus.py path/to/packages --out runs/packages
 python -B experiments/fit_evidence.py runs/packages/tune
 ```
 
-On 1,220 such functions RTB gets every boundary right in 120 and finds 247 of
+On 1,220 such functions wanna-split gets every boundary right in 120 and finds 247 of
 1,536 boundaries. Of its suggestions, 27% are a boundary that the author chose.
 It disturbs 302 of the 1,220 original callers. An author's choice is only one
 good answer, so a different suggestion is not always a bad one.
@@ -257,12 +257,12 @@ good answer, so a different suggestion is not always a bad one.
 each suggestion in the recovery cases and runs the scenarios of the case
 before and after. [`extract.py`](../../experiments/extract.py) checks the
 interface of every suggestion in a folder without running any of its code.
-Both need the path of an RTB executable, and Python 3.12 or later.
+Both need the path of an wanna-split executable, and Python 3.12 or later.
 
 ```powershell
 cargo build --release
-python -B experiments/check_extraction.py target/release/read-that-back.exe
-python -B experiments/extract.py target/release/read-that-back.exe runs/packages/tune
+python -B experiments/check_extraction.py target/release/wanna-split.exe
+python -B experiments/extract.py target/release/wanna-split.exe runs/packages/tune
 ```
 
 ## 3. Does guidance recover a readable caller after inlining?
@@ -310,7 +310,7 @@ include 160 originals and follow-ups, [48 fresh examples](../../experiments/resu
 and [19 pairs of inlined and original callers](../../experiments/results/colin-kennedy/index.html?set=rematch).
 
 ```powershell
-cargo build --release -p read-that-back
+cargo build --release -p wanna-split
 python -B experiments/results/colin-kennedy/refresh.py
 python -B experiments/results/colin-kennedy/refresh.py --check
 ```
@@ -337,7 +337,7 @@ complete modules for each side of a pair. The refresh checks their hashes
 and selects only the named caller. A first plan counts as detection.
 Recovery requires an exact match between a top-level operation and a
 manually mapped helper range. The viewer counts matches by caller and by
-range and reports how often RTB also flags the original callers. These
+range and reports how often wanna-split also flags the original callers. These
 pairs guide development and stay outside the independent sample.
 
 The **Leave alone** button marks an example for later exclusion. The
@@ -351,7 +351,7 @@ reviews or all entries of the selected fresh collection.
 
 In Batch 2, **No recommendations on first run** always opens the same
 45 examples. It includes 15 requested splits, 7 approved close calls
-and 23 leave-alone decisions. **Current RTB recommendations** filters
+and 23 leave-alone decisions. **Current wanna-split recommendations** filters
 this group by the latest CLI results. **Changed since first run** compares
 boundaries, interfaces, effects and nested operations. Human review
 ideas remain available as a separate layer. The planner never reads
@@ -367,12 +367,12 @@ them. A vote about a specific plan only appears with that same plan.
 The [gallery tests](../../experiments/test_gallery_refresh.py) compare all
 556 examples and their alternatives with the real planner. All 66 Batch 2
 examples have independent expectations for silence, exact ranges or
-preservation of the complete approved plan. RTB differs from five reviewed
+preservation of the complete approved plan. wanna-split differs from five reviewed
 answers. It flags one function that should stay whole, picks other lines in
 three and lists an extra hidden name in one.
 [`differences.json`](../../experiments/results/colin-kennedy/differences.json)
 records what it says instead and why. The tests expect that answer, and fail
-once RTB agrees with the review, so the entry has to go.
+once wanna-split agrees with the review, so the entry has to go.
 
 Tests also pin representative interfaces, mutation targets and nested
 recommendations. They check stored rewrite pairs and verify that a refresh
@@ -400,7 +400,7 @@ python -B experiments/results/colin-kennedy/test_view.py
 ## What the pilot establishes
 
 [The complete records](../../experiments/results/pilot.md) include both
-rewrites, the RTB guidance and each original judgment. The
+rewrites, the wanna-split guidance and each original judgment. The
 [side-by-side viewer](../../experiments/results/comparison.html) shows
 the same code under both rubrics. Haiku edits and Sonnet judges.
 The first three styles share a baseline within each synthetic case. The two
@@ -408,7 +408,7 @@ Rez styles each have a fresh baseline. The first Rez trial prompted invented
 imports, so the scored Rez comparisons give both arms the same constraint
 about existing globals. The full prompts are in the records.
 
-| Sample under the original rubric | RTB preferred | Unaided preferred | Disagreement | Same groups as reference, guided vs unaided |
+| Sample under the original rubric | wanna-split preferred | Unaided preferred | Disagreement | Same groups as reference, guided vs unaided |
 | --- | ---: | ---: | ---: | --- |
 | Synthetic, three styles across three cases | 1 | 6 | 1 | No reference |
 | Rez, Review | 2 | 1 | 1 | 2/4 vs 0/4 |
@@ -418,7 +418,7 @@ The [regrade](../../experiments/results/regrade.md) holds the rewrites,
 model IDs and paired prompts outside the rubric fixed. Each row counts
 the same 16 pairs once.
 
-| Task | RTB preferred | Unaided preferred | Tie | Disagreement |
+| Task | wanna-split preferred | Unaided preferred | Tie | Disagreement |
 | --- | ---: | ---: | ---: | ---: |
 | Original overall | 4 | 10 | 0 | 2 |
 | Current overall | 10 | 3 | 1 | 2 |
@@ -431,9 +431,9 @@ resolved dependencies. A maintainer changing lookup precedence can still
 benefit from a separate search function inside that operation. The example
 also compares what the editor actually extracts with the suggested nesting.
 
-RTB recovers all six boundaries of the four Rez cases in this pilot and stays
+wanna-split recovers all six boundaries of the four Rez cases in this pilot and stays
 silent on their original callers. It does worse on
-[other functions](#2-does-rtb-find-the-boundaries-of-readable-functions).
+[other functions](#2-does-wanna-split-find-the-boundaries-of-readable-functions).
 These examples inform the rules and the rubric. The 16
 comparisons span seven starting functions and include repeated baselines.
 The differences show sensitivity to grading and model variability. They

@@ -48,7 +48,7 @@ def send_alerts(batch, config, send):
 Editor `claude-haiku-5-5`
 
 ```text
-RTB: Consider these private helpers (original line numbers). Preserve behavior and evaluation order.
+wanna-split: Consider these private helpers (original line numbers). Preserve behavior and evaluation order.
 Let the caller describe the steps and final decision. Name each helper for the result or rule it owns. Skip any split that adds indirection without clarifying the caller.
 Indented ranges are optional helpers inside the parent. Extract innermost first.
 send_alerts
@@ -125,7 +125,7 @@ Risk reported by the judge — none
 Editor `claude-haiku-5-5`
 
 ```text
-RTB: Consider these private helpers (original line numbers). Preserve behavior and evaluation order.
+wanna-split: Consider these private helpers (original line numbers). Preserve behavior and evaluation order.
 Let the caller describe the steps and final decision. Name each helper for the result or rule it owns. Skip any split that adds indirection without clarifying the caller.
 send_alerts
 Plan 1
@@ -194,7 +194,7 @@ Risk reported by the judge — none
 Editor `claude-haiku-5-5`
 
 ```text
-RTB: Consider these private helpers (original line numbers). Preserve behavior and evaluation order.
+wanna-split: Consider these private helpers (original line numbers). Preserve behavior and evaluation order.
 send_alerts
 Plan 1
 Lines 2-7: (batch, config) -> endpoint

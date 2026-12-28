@@ -1,4 +1,4 @@
-"""Refresh current RTB plans from the gallery's frozen source snippets."""
+"""Refresh current wanna-split plans from the gallery's frozen source snippets."""
 
 import argparse
 import hashlib
@@ -12,7 +12,7 @@ import tempfile
 _GALLERY = pathlib.Path(__file__).with_name("index.html")
 _RELEASE = _GALLERY.resolve().parents[3] / "target" / "release"
 _BINARY = _RELEASE / (
-    "read-that-back.exe" if sys.platform == "win32" else "read-that-back"
+    "wanna-split.exe" if sys.platform == "win32" else "wanna-split"
 )
 _BATCH_SIZE = 32
 _END = "</script>"
@@ -41,7 +41,7 @@ def _script(html: str, name: str) -> tuple[int, int]:
 def _module(item: dict) -> str:
     """Recreate the dotted path and line offsets without running the snippet.
 
-    RTB names classes and enclosing functions alike and analyzes each body
+    wanna-split names classes and enclosing functions alike and analyzes each body
     independently. Empty class shells give either kind of parent a name.
     """
     source = item["source"]
@@ -119,7 +119,7 @@ def main(args: list[str] | None = None, gallery: pathlib.Path = _GALLERY) -> int
         "--binary",
         type=pathlib.Path,
         default=_BINARY,
-        help="RTB executable (default: local release build)",
+        help="wanna-split executable (default: local release build)",
     )
     parser.add_argument("--check", action="store_true", help="Check without writing")
     options = parser.parse_args(args)
@@ -128,7 +128,7 @@ def main(args: list[str] | None = None, gallery: pathlib.Path = _GALLERY) -> int
         updated = _refresh(html, options.binary)
         if updated != html:
             if options.check:
-                print(f"Stale RTB plans in {gallery}", file=sys.stderr)
+                print(f"Stale wanna-split plans in {gallery}", file=sys.stderr)
                 return 1
             gallery.write_bytes(updated.encode("utf-8"))
     except (KeyError, OSError, ValueError, subprocess.CalledProcessError) as error:

@@ -28,7 +28,7 @@ import subprocess
 import numpy
 
 _ROOT = pathlib.Path(__file__).parent.parent
-_WEIGHTS = _ROOT / "rtb/src/splits/planner/evidence/weights.rs"
+_WEIGHTS = _ROOT / "wanna-split/src/splits/planner/evidence/weights.rs"
 _FILES_PER_RUN = 100
 _FOLDS = 5
 _STEPS = 500
@@ -62,7 +62,7 @@ def _list_facts(paths: list[pathlib.Path]) -> tuple[list[str], list[dict]]:
     """Ask the planner about the first function of each file."""
     names, rows = [], []
     for start in range(0, len(paths), _FILES_PER_RUN):
-        command = ("cargo", "run", "--quiet", "--release", "-p", "read-that-back")
+        command = ("cargo", "run", "--quiet", "--release", "-p", "wanna-split")
         files = map(str, paths[start : start + _FILES_PER_RUN])
         output = subprocess.check_output(
             (*command, "--example", "evidence", "--", *files), cwd=_ROOT, text=True

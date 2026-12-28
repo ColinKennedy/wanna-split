@@ -1,4 +1,4 @@
-"""Check the extractor, prove that it notices mistakes and try RTB's suggestions.
+"""Check the extractor, prove that it notices mistakes and try wanna-split's suggestions.
 
 A check that never fails says nothing, so the tests also break the interfaces of
 ranges that are known to work and expect somebody to complain.
@@ -17,7 +17,7 @@ import extract
 from extract import Operation
 from inline import ROOT, recovery_cases
 
-_RTB = ("cargo", "run", "--quiet", "-p", "read-that-back", "--")
+_CLI = ("cargo", "run", "--quiet", "-p", "wanna-split", "--")
 
 # Each one says what is wrong with the interface of some lines of ``f``.
 _WRONG = types.MappingProxyType(
@@ -354,15 +354,15 @@ class CaseTests(unittest.TestCase):
         self.assertEqual((outcome.failures, outcome.refusals), ((), ()))
 
     def test_suggestions(self) -> None:
-        """So can every range that RTB suggests, with the interface it reports."""
-        outcome = check_extraction.check_suggestions(_RTB)
+        """So can every range that wanna-split suggests, with the interface it reports."""
+        outcome = check_extraction.check_suggestions(_CLI)
         self.assertEqual((outcome.failures, outcome.refusals), ((), ()))
         paths = tuple(
             ROOT / case / name
             for case in recovery_cases()
             for name in ("source.py", "reference.py")
         )
-        for suggestion in extract.suggest(_RTB, paths):
+        for suggestion in extract.suggest(_CLI, paths):
             with self.subTest(path=suggestion.path):
                 self.assertEqual(extract.check(suggestion), ())
 

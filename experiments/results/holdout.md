@@ -1,8 +1,8 @@
-# RTB on 40 fresh Python functions
+# wanna-split on 40 fresh Python functions
 
 [Compare the code blind](holdout.html) or start with the first
-[RTB win](holdout.html#rez-move-options/revealed) and
-[RTB loss](holdout.html#rez-expand-paths/revealed). The viewer includes
+[wanna-split win](holdout.html#rez-move-options/revealed) and
+[wanna-split loss](holdout.html#rez-expand-paths/revealed). The viewer includes
 the starting source, the full edits and both judges' explanations.
 
 The sample contains 20 [Rez developer functions](../holdout/rez/sample.json)
@@ -12,13 +12,13 @@ functions. The [protocol](../holdout/protocol.md) specifies one default
 Review plan, a fresh Haiku edit per arm and two independent Sonnet
 judgments in reverse orders using the same [rubric](../judge-v2.md).
 
-| Sample | Functions | No suggestion | Both edits invalid | Scored | RTB wins | Unaided wins | Ties |
+| Sample | Functions | No suggestion | Both edits invalid | Scored | wanna-split wins | Unaided wins | Ties |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | Rez developer packages | 20 | 13 | 1 | 6 | 3 | 2 | 1 |
 | CPython standard library | 20 | 16 | 0 | 4 | 3 | 1 | 0 |
 | Total | 40 | 29 | 1 | 10 | 6 | 3 | 1 |
 
-RTB offers advice on 11 of 40 functions. Both edits of
+wanna-split offers advice on 11 of 40 functions. Both edits of
 [`split_path_asunder`](holdout.html#rez-path-parts) omit the function
 definition and fail to parse. They receive no vote. The remaining pairs
 pass 107 scenarios per arm in total. The [Rez](../holdout/rez/checks.py)
@@ -26,7 +26,7 @@ and [standard library](../holdout/stdlib/checks.py) checks cover examples
 of inputs, exceptions, state and call order. They cannot establish
 equivalence for every input.
 
-| Reading task | RTB wins | Unaided wins | Ties | Different votes |
+| Reading task | wanna-split wins | Unaided wins | Ties | Different votes |
 | --- | ---: | ---: | ---: | ---: |
 | Overall | 6 | 3 | 1 | 0 |
 | Following the caller | 5 | 3 | 1 | 1 |
@@ -35,13 +35,13 @@ equivalence for every input.
 ## First win and loss in sample order
 
 The guided `parse_arguments` caller names path expansion and type validation.
-RTB suggests the path range. Haiku also extracts validation on its own.
+wanna-split suggests the path range. Haiku also extracts validation on its own.
 
 ![Unaided and guided argument parsing](holdout-win.png)
 
 Both `expand_paths` rewrites extract file discovery. The unaided rewrite
 also puts the two fallback checks and path joining inside
-`_resolve_relative_path`. RTB recommends only discovery.
+`_resolve_relative_path`. wanna-split recommends only discovery.
 
 ![Unaided and guided path expansion](holdout-loss.png)
 

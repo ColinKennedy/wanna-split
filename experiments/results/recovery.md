@@ -1,14 +1,14 @@
 # Recovering boundaries after inlining
 
-RTB now finds 47 of 75 original boundaries in the 37 recovery cases. It found
+wanna-split now finds 47 of 75 original boundaries in the 37 recovery cases. It found
 10 before. It also disturbs more functions that already read well, and that is
 the next thing to improve. Of the 48 clear boundaries it still misses 7, and
 [blind readers](#what-blind-readers-chose) agree with the author on all of
 those. The [TODO](../../documentation/plans/recovery_todo.md) lists them.
 
 A boundary here is not an opinion. Someone wrote a helper, the
-[inliner](../inline.py) pasted its body into the caller, and RTB has to point
-at exactly those lines. The [design](../../documentation/designs/self_evaluation.md#2-does-rtb-find-the-boundaries-of-readable-functions)
+[inliner](../inline.py) pasted its body into the caller, and wanna-split has to point
+at exactly those lines. The [design](../../documentation/designs/self_evaluation.md#2-does-wanna-split-find-the-boundaries-of-readable-functions)
 explains the cases and how to run them.
 
 ## Results
@@ -37,7 +37,7 @@ that did not. They come from the standard library, Rez, installed packages and
 | Suggestions that match the author | 18% | 18% | 27% |
 | Readable callers that get a suggestion | 209 of 1,220 | 220 of 1,220 | 302 of 1,220 |
 
-**The gains carry over to other code, but RTB does much worse there.** It finds
+**The gains carry over to other code, but wanna-split does much worse there.** It finds
 16% of these boundaries and 63% of those in the cases.
 
 The version before the merge found 306 of the 1,536 boundaries, and 29% of its
@@ -60,7 +60,7 @@ version with `master`.
 
 In the blind sample, two readers agreed on what to split and what to leave
 alone. A suggestion counts even if its lines differ from theirs. **The result
-may flatter RTB.** These numbers were visible while two size limits were chosen,
+may flatter wanna-split.** These numbers were visible while two size limits were chosen,
 one for short functions and one for ranges that hold most of a function.
 
 ### What it costs
@@ -100,10 +100,10 @@ name disappears.
 - **A range could not end the function.** Its caller can return the result of
   the helper, so these ranges can move now.
 - **Effects did not count as a result.** A helper that writes a file or fills
-  a list is a real operation, and RTB can suggest it now.
+  a list is a real operation, and wanna-split can suggest it now.
 - **Reused names hid nothing.** Two helpers that both use `path` no longer
   spoil each other.
-- **The first good shape won.** RTB matched a few known shapes. A recognizer
+- **The first good shape won.** wanna-split matched a few known shapes. A recognizer
   that is sure still goes first. Otherwise all ranges now compete on
   [evidence](../../documentation/designs/splits.md#the-best-choice) weighted by
   about 2,000 functions that people had already split. A range that a recognizer
@@ -158,15 +158,15 @@ and describe evidence before the merge.
 | Refusing a range that fills two collections in turn | 3 more right and 15 fewer wrong of about 1,180, but no case needs it. `links` is a helper like that |
 | Knowing if a range is in a loop, a `try` or an `if` | 7 more right on the functions used for tuning, but it lost two clear boundaries |
 | Recognizing a step that collects problems and raises them | Finds the last helper of `import-mover`, but it learned that from a single range |
-| Learning from blank lines where a step ends, in 171,240 gaps between statements | It ranks a real blank line above another gap 82.5% of the time in new files, but adds nothing to the facts that RTB has. At the usual bar, every version lost a clear boundary |
+| Learning from blank lines where a step ends, in 171,240 gaps between statements | It ranks a real blank line above another gap 82.5% of the time in new files, but adds nothing to the facts that wanna-split has. At the usual bar, every version lost a clear boundary |
 | Learning from helpers that hold a nested function or a lambda, which the training functions leave out | No gain, and it lost two clear boundaries. Only 49 functions have such a helper, and authors chose 9 of the 483 ranges that hold a nested function |
-| Learning what a whole function body looks like next to a random slice, words included, from 5,297 other files | It picks the real body 83% of the time in new files. For RTB it means 549 found and 922 wrong instead of 542 and 914, and one clear boundary lost |
+| Learning what a whole function body looks like next to a random slice, words included, from 5,297 other files | It picks the real body 83% of the time in new files. For wanna-split it means 549 found and 922 wrong instead of 542 and 914, and one clear boundary lost |
 | Teaching the weights from the reviewed gallery answers, counted 3, 10 or 30 times | Worse. It kept 120, 117 and 115 of the 127 answers instead of 121 |
 | Letting a plausible range replace the evidence-backed range that it contains or that contains it | Lost 10 clear boundaries |
 | The same, but only if both end on the same line | One more reviewed answer kept, but `github-pull-request` 29–41 was lost, which is clear |
 | Using plausible ranges before evidence | Lost 16 clear boundaries |
 
-Together the older rows say that the limit is what RTB looks at, not how it adds
+Together the older rows say that the limit is what wanna-split looks at, not how it adds
 that up or how many examples it has seen.
 
 ## What blind readers chose
@@ -179,7 +179,7 @@ answered.
 | | Boundaries found, of 75 | Suggestions that match the author |
 | --- | ---: | ---: |
 | Readers | 45, 50 and 50 | 59%, 68% and 67% |
-| RTB | 47 | 77% |
+| wanna-split | 47 | 77% |
 
 **The readers were not fully blind.** Asked afterward, all three remembered how
 some of the Rez functions had been split. They also guessed at helpers from
@@ -187,7 +187,7 @@ traces of the inlining, such as `directory = install`, and from helper names
 elsewhere in the file. The last row leaves out every function that any of the
 three remembered or guessed at.
 
-| Clear boundaries | Found by RTB | Missed by RTB |
+| Clear boundaries | Found by wanna-split | Missed by wanna-split |
 | --- | ---: | ---: |
 | All | 41 | 7 |
 | Confirmed | 30 | 7 |
@@ -195,14 +195,14 @@ three remembered or guessed at.
 
 The miss with the cleanest support is in `duplicate-requires`. Two more misses
 used to count as clear, in `package-help` and `pip-install`. No reader picked
-either. In `package-help` all three chose lines 20–29, exactly like RTB. In
+either. In `package-help` all three chose lines 20–29, exactly like wanna-split. In
 `pip-install` all three chose 18–23. So both lost the label.
 
 Five more agents marked 180 of the functions used for tuning, one agent each. In
 the 130 with an inlined helper, they picked 113 of the authors' 179 boundaries
-and RTB picked 39 before the merge, even though it learned from them. One agent
+and wanna-split picked 39 before the merge, even though it learned from them. One agent
 remembered many of the originals, but the gap is the same without that batch.
-Readers understand what the code is about, and RTB only sees how values flow.
+Readers understand what the code is about, and wanna-split only sees how values flow.
 
 ## Every boundary
 
@@ -287,9 +287,9 @@ each one that is found.
 | `version-bump` | `_bump_version` | 10–34 | yes | missed | missed | needs four inputs |
 |  | `_write_package_to_disk` | 35–50 | yes | missed | **found** |  |
 
-Some misses are close. In `phase-finalise` RTB starts one line earlier, at a
+Some misses are close. In `phase-finalise` wanna-split starts one line earlier, at a
 list that only the helper reads. All three readers started where the author
-did, but all three also remembered the original. In `package-help` RTB takes
+did, but all three also remembered the original. In `package-help` wanna-split takes
 the `if` around the helper along, and so did every reader.
 
 ## Recommendation
@@ -307,7 +307,7 @@ gets a suggestion.
    merge, known shapes without evidence matched an author about one time in ten.
    Older tests require some of them, so this needs a decision about those tests.
 3. Consider the words that a range uses. Of everything tried, only this made
-   RTB quieter without finding less in other code. It costs clear boundaries in
+   wanna-split quieter without finding less in other code. It costs clear boundaries in
    the cases, so it needs a decision about which of the two matters more.
 4. Do not add more facts about the flow of values, a more flexible model or
    more functions to learn from. They stopped helping. Finding the 7 clear

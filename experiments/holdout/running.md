@@ -25,7 +25,7 @@ Run from the workspace root with Python 3.13 and Cargo. The preview
 builds the binaries, generates all prompts locally and checks the
 [frozen settings](frozen.json). The SHA-256 digest of
 [the requests](requests.sha256) includes all 40 functions, including
-the ones where RTB stays silent. It ignores line-ending differences and
+the ones where wanna-split stays silent. It ignores line-ending differences and
 the randomized order of the conditions. A later analyzer build can replay
 the sample only if the saved prompts still match.
 

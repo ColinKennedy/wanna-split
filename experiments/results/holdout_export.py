@@ -78,9 +78,10 @@ def export_case(out: Path, case: Case, frozen: dict) -> dict:
     if len(requests) == 1:
         if trial.exists():
             raise ValueError(f"Unexpected run after abstention in {preview}")
-        return dict(data, status="abstained", note="RTB suggested no split.")
+        return dict(data, status="abstained", note="wanna-split suggested no split.")
     guided = requests[frozen["style"]]
-    if not guided.startswith(baseline + "\nRTB:") or len(requests) != 2:
+    prefixes = (baseline + "\nwanna-split:", baseline + "\nRTB:")
+    if not guided.startswith(prefixes) or len(requests) != 2:
         raise ValueError(f"Guidance mismatch in {preview}")
     if _requests(trial) != requests or _text(trial / "source.py") != source:
         raise ValueError(f"Edited prompt or input in {trial}")

@@ -1,4 +1,4 @@
-# When should RTB suggest a helper?
+# When should wanna-split suggest a helper?
 
 [Browse the original functions](index.html) · [Compare the three disputed splits](examples.html) · [Inspect the decisions](results.json)
 
@@ -20,12 +20,12 @@ just a conversion. Those cases deserve different treatment.
 | --- | --- | --- |
 | [`_numbers`](examples.html#110771) | The caller checks the mapping and hands off all iteration and validation. | Keep it together. If the rules grow, consider a helper for one value. |
 | [`_build_palette`](examples.html#028444) | A helper returns a partly built palette and the one remaining color needed to finish it. | Keep both loops in the same place. |
-| [`GoogleStyle.draw`](examples.html#8728ed) | RTB picks a lookup and its error. The missed spacing loop takes the collected blocks and produces lines. | Extract the spacing loop as a class method. Leave header and footer assembly visible. |
+| [`GoogleStyle.draw`](examples.html#8728ed) | wanna-split picks a lookup and its error. The missed spacing loop takes the collected blocks and produces lines. | Extract the spacing loop as a class method. Leave header and footer assembly visible. |
 
-These are **hand-constructed comparisons**. RTB only recommends ranges.
+These are **hand-constructed comparisons**. wanna-split only recommends ranges.
 I chose the names and wrote the comparison versions. In fresh Sonnet
 sessions, with A and B reversed, the original won both times against the
-literal RTB split for [numbers](https://github.com/ColinKennedy/clew/blob/37a001614b2b3af8c8d4e55215d77469851ff402/src/clew/matrix.py#L54-L67)
+literal wanna-split split for [numbers](https://github.com/ColinKennedy/clew/blob/37a001614b2b3af8c8d4e55215d77469851ff402/src/clew/matrix.py#L54-L67)
 and [palette construction](https://github.com/ColinKennedy/qtpy-mcp/blob/5a302590c0fb7ce2182253d2c7331b61e75df169/src/qtpy_mcp/probe/environment.py#L30-L54).
 Returning `_validate_and_convert_entries(value)` directly also lost. Validating
 one entry at a time tied the original and beat both whole-loop versions.
@@ -38,22 +38,22 @@ cover such details as error order, palette writes and the number and order
 of length checks. [All versions and votes](examples.json) use the
 [change rubric](read-change.md).
 
-## Does RTB interrupt readable code?
+## Does wanna-split interrupt readable code?
 
 The scan covered **4,057 definitions across 361 Python files in 21
 repositories** from [ColinKennedy](https://github.com/ColinKennedy).
-RTB recommended a split in **303 definitions (7.5%)**. Among the 1,068
+wanna-split recommended a split in **303 definitions (7.5%)**. Among the 1,068
 definitions with 12–60 body lines, 181 received a recommendation (16.9%).
 These numbers measure how often the linter speaks.
 
 For an estimate less affected by example selection, I drew 120 of those
-1,068 definitions without consulting RTB's verdict. Haiku and Sonnet
+1,068 definitions without consulting wanna-split's verdict. Haiku and Sonnet
 separately read the numbered source using the [original-code rubric](read-originals.md).
-Both would leave 60 functions alone. **RTB stayed quiet on 53 and flagged
+Both would leave 60 functions alone. **wanna-split stayed quiet on 53 and flagged
 7 of those 60.** A fresh Sonnet session then saw the seven specific
 proposals. It declined four, would revise one and would accept two.
 
-| Random sample of 120 | RTB flagged | RTB quiet |
+| Random sample of 120 | wanna-split flagged | wanna-split quiet |
 | --- | ---: | ---: |
 | Both would leave the original alone | 7 | 53 |
 | Both want some split | 2 | 14 |
@@ -87,11 +87,11 @@ was analyzed separately with its original line numbers.
 
 Each original went to one of three Codex reviewers and to a separate
 Sonnet session. They saw a short ID and source beginning at the definition,
-without the RTB verdict, source path, decorator lines or enclosing module.
+without the wanna-split verdict, source path, decorator lines or enclosing module.
 The [second rubric](read-boundaries.md) asks a fresh Sonnet session to
 judge all the outer ranges of the first plan as a unit.
 
-| Blind review of the original | RTB flagged | RTB quiet |
+| Blind review of the original | wanna-split flagged | wanna-split quiet |
 | --- | ---: | ---: |
 | Both would leave it alone | 4 | 17 |
 | Both want some split | 7 | 8 |
@@ -101,7 +101,7 @@ judge all the outer ranges of the first plan as a unit.
 Of the 26 first plans, Sonnet would **use 7, revise 8 and skip 11**. Of
 the four flagged functions that both readers considered clear, three
 plans received a skip and one a revision. The ten cases where both
-readers wanted exactly the same lines are especially instructive. RTB was
+readers wanted exactly the same lines are especially instructive. wanna-split was
 quiet on five, suggested different ranges on four and included the exact
 span plus another suggestion on one.
 
@@ -151,7 +151,7 @@ the original appears once without a label.
 These six deliberately chosen trials give **two guided wins, one unaided
 win and three ties**. In the help example, Haiku extracted only the
 formatter and kept recursion visible. In the loss, Haiku retained
-`_outside_messages(text, kind)` at the call site even though RTB included
+`_outside_messages(text, kind)` at the call site even though wanna-split included
 it in the suggested helper. In all three ties the editor kept the proposed
 regions inline. Advice that is ignored can still waste review effort.
 

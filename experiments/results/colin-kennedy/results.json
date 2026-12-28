@@ -1603,7 +1603,7 @@
       "size": 13,
       "url": "https://github.com/ColinKennedy/clew/blob/37a001614b2b3af8c8d4e55215d77469851ff402/src/clew/matrix.py#L54-L67",
       "sample": true,
-      "notes": "The mapping check and the per-key checks form one compact validator. I would keep the loop here. Both rewrites did, even though RTB would move nearly every rule out of `_numbers`.",
+      "notes": "The mapping check and the per-key checks form one compact validator. I would keep the loop here. Both rewrites did, even though wanna-split would move nearly every rule out of `_numbers`.",
       "plan": [
         {
           "checks": false,
@@ -1838,7 +1838,7 @@
       "size": 20,
       "url": "https://github.com/ColinKennedy/vim-textobj-block-party/blob/c3132b63840d2ff9719e3972dd8e5548d40165c5/pythonx/vim_textobj_block_party/block_party/party.py#L334-L411",
       "sample": true,
-      "notes": "The readers agree on 384–398. RTB isolates only the exception fallback, including a bare `raise`. I would keep the re-raise with the exception handler. The full range is one compound statement with four inputs.",
+      "notes": "The readers agree on 384–398. wanna-split isolates only the exception fallback, including a bare `raise`. I would keep the re-raise with the exception handler. The full range is one compound statement with four inputs.",
       "plan": [
         {
           "checks": false,
@@ -2145,7 +2145,7 @@
       "size": 49,
       "url": "https://github.com/ColinKennedy/qtpy-mcp/blob/5a302590c0fb7ce2182253d2c7331b61e75df169/src/qtpy_mcp/probe/expectations.py#L127-L184",
       "sample": true,
-      "notes": "The readers chose the whole readiness snapshot at 153–164. It has three outputs, above RTB’s limit. I would still use the smaller `_quick_rect(widget)` suggested by 160–162. It mirrors `_window_rect(widget)` and removes five geometry names.",
+      "notes": "The readers chose the whole readiness snapshot at 153–164. It has three outputs, above wanna-split’s limit. I would still use the smaller `_quick_rect(widget)` suggested by 160–162. It mirrors `_window_rect(widget)` and removes five geometry names.",
       "plan": [
         {
           "checks": false,
@@ -3128,7 +3128,7 @@
       "size": 17,
       "url": "https://github.com/ColinKennedy/qtpy-mcp/blob/5a302590c0fb7ce2182253d2c7331b61e75df169/src/qtpy_mcp/server/mcp_server.py#L2110-L2128",
       "sample": true,
-      "notes": "I would leave this alone. The inclusion rules are the work of `_input_summary`. RTB moves lines 2112–2127, leaving only `return \" \".join(parts)`. Neither Haiku rewrite took the suggestion.",
+      "notes": "I would leave this alone. The inclusion rules are the work of `_input_summary`. wanna-split moves lines 2112–2127, leaving only `return \" \".join(parts)`. Neither Haiku rewrite took the suggestion.",
       "plan": [
         {
           "checks": false,
@@ -3365,7 +3365,7 @@
       "size": 26,
       "url": "https://github.com/ColinKennedy/auto_docstring/blob/dbca838630faf410a277069aedbecb82cfeedae9/styles/google.py#L109-L174",
       "sample": true,
-      "notes": "Both readers chose the spacing loop at 156–169. RTB picked a lookup and error check at 141–146. One unused assignment, `blocks_len`, leaves a gap in the planner’s dependency check for the spacing loop.",
+      "notes": "Both readers chose the spacing loop at 156–169. wanna-split picked a lookup and error check at 141–146. One unused assignment, `blocks_len`, leaves a gap in the planner’s dependency check for the spacing loop.",
       "plan": [
         {
           "checks": false,
@@ -3537,7 +3537,7 @@
       "size": 15,
       "url": "https://github.com/ColinKennedy/clew/blob/37a001614b2b3af8c8d4e55215d77469851ff402/src/clew/typed.py#L78-L98",
       "sample": true,
-      "notes": "RTB covers message filtering and both matching rules. Haiku left `_outside_messages(text, kind)` in the caller, so `kind` still appears twice in one expression. The unaided rewrite names the two strategies. Sonnet preferred it in both orders.",
+      "notes": "wanna-split covers message filtering and both matching rules. Haiku left `_outside_messages(text, kind)` in the caller, so `kind` still appears twice in one expression. The unaided rewrite names the two strategies. Sonnet preferred it in both orders.",
       "plan": [
         {
           "checks": false,
@@ -3716,7 +3716,7 @@
       "size": 18,
       "url": "https://github.com/ColinKennedy/rezzurect/blob/e7efafcd1d7a44ed732e217182388dfa9190f2d0/manager.py#L104-L152",
       "sample": true,
-      "notes": "RTB proposes two validation helpers. The first result, `version_path`, is just an input to the second. A single helper returning a validated `package_path` would keep that detail out of the caller.",
+      "notes": "wanna-split proposes two validation helpers. The first result, `version_path`, is just an input to the second. A single helper returning a validated `package_path` would keep that detail out of the caller.",
       "plan": [
         {
           "checks": false,
@@ -4443,7 +4443,7 @@
       "size": 10,
       "url": "https://github.com/ColinKennedy/anki-customizations/blob/8f3c3622fa3f651579c5a5a3d95fb38ad9d77156/src/rtk_search.py#L64-L78",
       "sample": true,
-      "notes": "This already reads as a short workflow. Build the query, explain a missing selection, then search. A reader can see exactly when the browser opens. RTB correctly stays quiet.",
+      "notes": "This already reads as a short workflow. Build the query, explain a missing selection, then search. A reader can see exactly when the browser opens. wanna-split correctly stays quiet.",
       "plan": [],
       "proposal": null,
       "previous": null,
@@ -4582,7 +4582,7 @@
       "size": 22,
       "url": "https://github.com/ColinKennedy/rezzurect/blob/e7efafcd1d7a44ed732e217182388dfa9190f2d0/environment.py#L55-L110",
       "sample": true,
-      "notes": "The readers picked the path selection at 79–97. RTB treats `objects.append` as an external mutation despite the fresh list assigned in that branch. The suggested 88–108 combines part of selection with module loading.",
+      "notes": "The readers picked the path selection at 79–97. wanna-split treats `objects.append` as an external mutation despite the fresh list assigned in that branch. The suggested 88–108 combines part of selection with module loading.",
       "plan": [
         {
           "checks": false,

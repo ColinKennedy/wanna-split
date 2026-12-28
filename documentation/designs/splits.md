@@ -1,7 +1,7 @@
 # Recommending splits
 
-Run `cargo run -p read-that-back -- path/to/module.py` to get private
-helper suggestions. RTB reads the files without editing them. Each
+Run `cargo run -p wanna-split -- path/to/module.py` to get private
+helper suggestions. wanna-split reads the files without editing them. Each
 function gets at most one complete plan by default. Use
 `--maximum-plans 3` for up to three mutually exclusive alternatives.
 `--json` includes the full hierarchy, private locals and interfaces.
@@ -14,8 +14,8 @@ up to 120 statements. Two parts of it look for helpers.
 
 - The **recognizers** each know one kind of operation, such as a section of
   a report. They are the modules in
-  [`planner/`](../../rtb/src/splits/planner/).
-- **[Evidence](../../rtb/src/splits/planner/evidence.rs)** needs no name for
+  [`planner/`](../../wanna-split/src/splits/planner/).
+- **[Evidence](../../wanna-split/src/splits/planner/evidence.rs)** needs no name for
   an operation. It adds up facts about each range that can move.
 
 They decide in this order.
@@ -26,11 +26,11 @@ They decide in this order.
 2. **Evidence comes next.** In every other function of at least 17
    statements, the ranges compete on [facts](#the-best-choice).
 3. **Plausible shapes fill the gaps.** Some ranges only look like one
-   operation to a recognizer. RTB uses them where nothing stronger overlaps.
+   operation to a recognizer. wanna-split uses them where nothing stronger overlaps.
 
-The order matters. With plausible shapes before evidence, RTB loses 16 of
+The order matters. With plausible shapes before evidence, wanna-split loses 16 of
 the
-[clear boundaries](self_evaluation.md#2-does-rtb-find-the-boundaries-of-readable-functions).
+[clear boundaries](self_evaluation.md#2-does-wanna-split-find-the-boundaries-of-readable-functions).
 
 ### When evidence needs support
 
@@ -43,7 +43,7 @@ finds plausible.
 
 ### Ranges that can move
 
-For evidence, [`safety.rs`](../../rtb/src/splits/safety.rs) and the
+For evidence, [`safety.rs`](../../wanna-split/src/splits/safety.rs) and the
 [path analysis](#following-every-path) decide this alone. How useful a range
 looks never matters here. The recognizers share the path analysis and add
 [their own rules](#which-scopes-can-move). A range stays if any of these
@@ -114,13 +114,13 @@ Evidence only speaks for a range that is one whole step.
 ### The best choice
 
 No single fact settles whether a range is one operation.
-[`facts.rs`](../../rtb/src/splits/planner/evidence/facts.rs) collects 49 of
+[`facts.rs`](../../wanna-split/src/splits/planner/evidence/facts.rs) collects 49 of
 them, such as the number of inputs, whether only the next step needs the
 result, and the share of the function that would move. A few combine two
 others, because a fact can mean more beside another one. A range that fills
 a whole branch says little by itself, but it is a natural helper if it also
 ends the function. Each fact has a weight, and the sum says how strongly the
-evidence speaks for the range. RTB suggests nothing below zero.
+evidence speaks for the range. wanna-split suggests nothing below zero.
 
 Two long steps can hand over a single value, as in
 [`github-pull-request`](../../experiments/cases/github-pull-request/source.py).
@@ -135,7 +135,7 @@ of that helper. In
 collect the namespaces and lines 25–42 find their files, so the caller only
 names its steps.
 
-The [weights](../../rtb/src/splits/planner/evidence/weights.rs) come from
+The [weights](../../wanna-split/src/splits/planner/evidence/weights.rs) come from
 [`fit_evidence.py`](../../experiments/fit_evidence.py). It learns them from
 about 2,000 functions whose authors had already written the helpers. Run it
 again after changing a fact. Never edit `weights.rs` by hand. The
@@ -150,7 +150,7 @@ evidence. In a function without a `with`, a nested function, a lambda or a
 generator, a shape is always worth something, even if the evidence says
 less.
 
-[Copies](../../rtb/src/splits/planner/evidence/repeats.rs) of nine lines or
+[Copies](../../wanna-split/src/splits/planner/evidence/repeats.rs) of nine lines or
 more add to the evidence with every line. They call the same functions and
 methods in the same order. Their local names, their constants and the
 attributes that they read from a local can differ, as in
@@ -223,7 +223,7 @@ suggestion. Most of those after it describe single recognizers.
 ### Does the caller still explain something?
 
 A guard followed by an entire implementation and a return rarely needs
-a separate helper for the implementation. RTB looks past aliases, simple
+a separate helper for the implementation. wanna-split looks past aliases, simple
 argument setup, wrapping a single input in a tuple or list after an
 `isinstance` check, and raising guards. A return that forwards the result,
 converts it to a container, joins it with a literal separator or repacks
@@ -241,7 +241,7 @@ In [`_numbers`](../../experiments/results/colin-kennedy/index.html#110771)
 the loop stays with its entry check. In
 [`_build_palette`](../../experiments/results/colin-kennedy/index.html#028444)
 the caller would need to finish the palette using a color supplied by the
-helper. RTB rejects that cut when only the same method updates and a
+helper. wanna-split rejects that cut when only the same method updates and a
 forwarding return remain. Direct recursive calls, including calls through
 `self` or `cls`, stay visible with the traversal.
 
@@ -271,7 +271,7 @@ Lines 605–625 own a complete local closure. Their only argument is
 recording and updates to the original object stay in order. The JSON
 field `owned_closure` gives the definition's name and captures
 (`aliases` and `layout`). A private capture does not become a second
-argument. RTB requires a single local resolver whose calls all move
+argument. wanna-split requires a single local resolver whose calls all move
 with the binding, a direct field rewrite and a rewrite on each child.
 Reassignment, default arguments, decorators, delayed iteration, a
 callback used as a value, another local function or a further enclosing
@@ -351,7 +351,7 @@ returns `area / 2` from a method. The caller assigns `self.area`. Reading
 that the original code performs.
 
 Eager nested lists finish evaluating before the
-next stage. RTB can group a list of resolved pairs with the constructor
+next stage. wanna-split can group a list of resolved pairs with the constructor
 that consumes both fields, or a nested flattening loop with the
 calculation of its extent. The [foreign key example](../../experiments/results/colin-kennedy/index.html?set=second#00b0e1/caller)
 has no hidden local. The proposed boundary hides two dependent stages
@@ -386,7 +386,7 @@ reading-time model exclude this mixed exit.
 
 An entire branch that streams results can use `yield_from`. The caller
 keeps the version tests in [the platform tag generator](../../experiments/results/colin-kennedy/index.html?set=fresh#091177/caller).
-Each delegated loop remains lazy. RTB excludes a yield used as an
+Each delegated loop remains lazy. wanna-split excludes a yield used as an
 expression and does not turn a stream into a list.
 
 In [the identifier collector](../../experiments/results/colin-kennedy/index.html#d23de9/caller)
@@ -407,7 +407,7 @@ do not supply this evidence.
 ### Reusing a helper at multiple sites
 
 In [the block parser](../../experiments/results/colin-kennedy/index.html#9f5a91/caller)
-two branches select different inputs for one computation. RTB compares
+two branches select different inputs for one computation. wanna-split compares
 branch endings that build an empty list, transform and filter each item,
 append it conditionally, then return the list or convert it to a tuple.
 It maps the input, accumulator and item to distinct roles before
@@ -631,7 +631,7 @@ by conditional edits to the result. Its caller assigns back on success.
 The result may share state with the argument. Changing the call, copying
 the object or moving a write could change what other references observe.
 
-RTB reasons about whole statements. It keeps nested calls such as
+wanna-split reasons about whole statements. It keeps nested calls such as
 `normpath(join(...))` intact. It cannot establish the purity of arbitrary
 calls. The [path checks](../../experiments/test_path_resolution.py) verify
 the order and number of calls, including failures during joining and
@@ -642,7 +642,7 @@ normalization, in reviewed rewrites.
 In [`GoogleStyle.draw`](../../experiments/results/colin-kennedy/index.html#8728ed/caller)
 the spacing calculation on lines 156–169 starts with an empty list,
 stores an unused length, then checks the length again during iteration.
-RTB keeps both calls in place. A length check can have effects or raise,
+wanna-split keeps both calls in place. A length check can have effects or raise,
 and the two calls can produce different values.
 
 This exception requires an empty list or dictionary, an unused assignment
@@ -746,7 +746,7 @@ produce a section. Lines 822–841 append the tab order to `lines` **and**
 return `tab_refs`. The list remains the same object throughout. The call
 stays in place so registration and formatting keep their original order.
 
-RTB permits one list built from local list literals. A heading and a loop
+wanna-split permits one list built from local list literals. A heading and a loop
 append to it, another append exists outside the range without an intervening
 reassignment, and at least two
 local names disappear. A section can include connected setup before an
@@ -859,16 +859,16 @@ except KeyError:
 
 | Paths through the run | What the caller does | Code |
 |---|---|---|
-| All return, raise or reach the end of the function | Returns the result | RTB205 |
-| Some return, and never `None` | Returns the result if it is not `None` | RTB206 |
-| Some return, possibly `None` | Needs to be told whether to stop | RTB207 |
+| All return, raise or reach the end of the function | Returns the result | WS205 |
+| Some return, and never `None` | Returns the result if it is not `None` | WS206 |
+| Some return, possibly `None` | Needs to be told whether to stop | WS207 |
 
 A result is never `None` if the code just checked it, such as
 `if url: return url`, or if it is written that way, such as `return False`. The
 check has to be on a local variable. `if self.url: return self.url` does not
 count, because an attribute can give a different value each time.
 
-RTB207 loses a lot of confidence, because the signal is an extra result that is
+WS207 loses a lot of confidence, because the signal is an extra result that is
 easy to get wrong. A run that returns early never moves if later code also needs
 a variable from it.
 
@@ -899,23 +899,23 @@ change its variable. These are not noticed:
 
 ## Codes
 
-Every kind of finding has a code. RTB1xx is about reading time and RTB2xx is
+Every kind of finding has a code. WS1xx is about reading time and WS2xx is
 about splits. The code always comes right after `file:line:`, and JSON has it in
 `code`.
 
 | Code | Finding | What the reader does |
 |---|---|---|
-| RTB101 | Over the soft limit | Considers splitting |
-| RTB102 | Over the hard limit | Splits |
-| RTB201 | Clean | Moves the lines |
-| RTB202 | Shares variables | Checks each value first |
-| RTB203 | Tangled | Leaves it or untangles it first |
-| RTB204 | Checks that only raise | Moves them, and calls them as a statement |
-| RTB205 | Finishes the function | Moves the lines and returns the result |
-| RTB206 | Returns early, never `None` | Tests the result for `None` |
-| RTB207 | Returns early, possibly `None` | Leaves it or adds a signal |
+| WS101 | Over the soft limit | Considers splitting |
+| WS102 | Over the hard limit | Splits |
+| WS201 | Clean | Moves the lines |
+| WS202 | Shares variables | Checks each value first |
+| WS203 | Tangled | Leaves it or untangles it first |
+| WS204 | Checks that only raise | Moves them, and calls them as a statement |
+| WS205 | Finishes the function | Moves the lines and returns the result |
+| WS206 | Returns early, never `None` | Tests the result for `None` |
+| WS207 | Returns early, possibly `None` | Leaves it or adds a signal |
 
-RTB204 to RTB207 come before RTB201 to RTB203, because skipping what they ask
+WS204 to WS207 come before WS201 to WS203, because skipping what they ask
 for breaks the code. The confidence is still next to them.
 
 A code never changes its meaning once it is assigned. A finding that goes away

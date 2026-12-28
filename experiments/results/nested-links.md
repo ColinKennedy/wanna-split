@@ -95,7 +95,7 @@ def _find_documentation_links(dependencies):
 All three trials use the same [inlined source](../cases/links/source.py)
 and the [shared Rez editing instructions](pilot.md#shared-editing-instructions)
 starting with `revise this function for readability`. Each trial uses a fresh
-unaided rewrite. Only the guided request includes the RTB text. The
+unaided rewrite. Only the guided request includes the wanna-split text. The
 suggested outer operation spans lines 5–21. Its optional stages cover
 lines 5–12 and 13–20.
 
@@ -113,7 +113,7 @@ or establish that a section heading caused a different edit.
 To try the current display on a new pair, use a fresh directory.
 
 ```powershell
-cargo run -p rtb-eval -- --case experiments/cases/links --model haiku --styles deep --out runs/links-new
+cargo run -p wanna-split-eval -- --case experiments/cases/links --model haiku --styles deep --out runs/links-new
 ```
 
 Inspect both Python files in `runs/links-new/review` before running the
@@ -121,17 +121,17 @@ checks, which execute them locally. Judge only after the checks pass.
 
 ```powershell
 python -B experiments/check_rez.py links runs/links-new
-cargo run -p rtb-eval --bin judge -- runs/links-new --model sonnet --reverse
+cargo run -p wanna-split-eval --bin judge -- runs/links-new --model sonnet --reverse
 ```
 
 ### Separate sections for each caller
 
-#### With RTB
+#### With wanna-split
 
 Editor `claude-haiku-5-5`
 
 ```text
-RTB: Consider these private helpers (original line numbers). Preserve behavior and evaluation order.
+wanna-split: Consider these private helpers (original line numbers). Preserve behavior and evaluation order.
 Let the caller describe the steps and final decision. Name each helper for the result or rule it owns. Skip any split that adds indirection without clarifying the caller.
 Consider the outer operation first. Its caller sees one call for the entire range. Further splits are optional and belong inside that operation. If you skip a parent, skip its children.
 get_missing_intersphinx_mappings
@@ -233,20 +233,20 @@ def get_missing_intersphinx_mappings(package, sphinx_files_must_exist=False):
 
 #### Overall verdicts
 
-- With RTB shown first, A has a meaningfully clearer entry point and gives the finder rule a well-bounded home. Its extra forwarding helper adds a small navigation cost that does not outweigh those gains.
-- With RTB shown second, B has a meaningful advantage in following the caller, since the override precedence stays visible while cohesive lookup details move behind an accurate name. The cost is some navigation through a thin intermediate helper when changing a lookup rule, which does not outweigh the clearer entry point.
+- With wanna-split shown first, A has a meaningfully clearer entry point and gives the finder rule a well-bounded home. Its extra forwarding helper adds a small navigation cost that does not outweigh those gains.
+- With wanna-split shown second, B has a meaningful advantage in following the caller, since the override precedence stays visible while cohesive lookup details move behind an accurate name. The cost is some navigation through a thin intermediate helper when changing a lookup rule, which does not outweigh the clearer entry point.
 
 <details>
 <summary>Earlier trial with the outer operation first</summary>
 
 ### Indented ranges, outer operation first
 
-#### With RTB
+#### With wanna-split
 
 Editor `claude-haiku-5-5`
 
 ```text
-RTB: Consider these private helpers (original line numbers). Preserve behavior and evaluation order.
+wanna-split: Consider these private helpers (original line numbers). Preserve behavior and evaluation order.
 Let the caller describe the steps and final decision. Name each helper for the result or rule it owns. Skip any split that adds indirection without clarifying the caller.
 Consider the outer operation first. Keep its intermediate values inside it. Indented ranges are optional steps within that helper. Only split them further if it improves the helper itself. If you skip a parent, skip its children.
 get_missing_intersphinx_mappings
@@ -334,8 +334,8 @@ def get_missing_intersphinx_mappings(package, sphinx_files_must_exist=False):
 
 #### Overall verdicts
 
-- With RTB shown first, A gives a clearly shorter account of the operation at the entry point, with two cohesive helpers that have simple inputs and outputs. Changing a rule costs about the same in either version, so A's caller advantage decides it.
-- With RTB shown second, B gives a clearly shorter account of the operation at the entry point, with helpers that each own one cohesive step and have simple inputs and outputs. A's clearer names (`dependencies`, `find_documentation`) and `if/else` are modest local gains that do not outweigh having the resolution and search mechanics inline.
+- With wanna-split shown first, A gives a clearly shorter account of the operation at the entry point, with two cohesive helpers that have simple inputs and outputs. Changing a rule costs about the same in either version, so A's caller advantage decides it.
+- With wanna-split shown second, B gives a clearly shorter account of the operation at the entry point, with helpers that each own one cohesive step and have simple inputs and outputs. A's clearer names (`dependencies`, `find_documentation`) and `if/else` are modest local gains that do not outweigh having the resolution and search mechanics inline.
 
 </details>
 
@@ -344,12 +344,12 @@ def get_missing_intersphinx_mappings(package, sphinx_files_must_exist=False):
 
 ### Indented ranges, innermost first
 
-#### With RTB
+#### With wanna-split
 
 Editor `claude-haiku-5-5`
 
 ```text
-RTB: Consider these private helpers (original line numbers). Preserve behavior and evaluation order.
+wanna-split: Consider these private helpers (original line numbers). Preserve behavior and evaluation order.
 Let the caller describe the steps and final decision. Name each helper for the result or rule it owns. Skip any split that adds indirection without clarifying the caller.
 Indented ranges are optional helpers inside the parent. Extract innermost first.
 get_missing_intersphinx_mappings
@@ -436,7 +436,7 @@ def get_missing_intersphinx_mappings(package, sphinx_files_must_exist=False):
 
 #### Overall verdicts
 
-- With RTB shown first, A has a meaningful advantage at the entry point, with two cohesive helpers that have plain inputs and outputs and need no coordination beyond passing `dependencies` along. Changing the lookup rule is about equally easy in both.
-- With RTB shown second, B has a meaningful advantage at the entry point because its two helpers each own a cohesive step with simple inputs and outputs. The cost is that skipped requirements, logged as warnings, and finder precedence are no longer visible in the caller, but neither needs coordination there.
+- With wanna-split shown first, A has a meaningful advantage at the entry point, with two cohesive helpers that have plain inputs and outputs and need no coordination beyond passing `dependencies` along. Changing the lookup rule is about equally easy in both.
+- With wanna-split shown second, B has a meaningful advantage at the entry point because its two helpers each own a cohesive step with simple inputs and outputs. The cost is that skipped requirements, logged as warnings, and finder precedence are no longer visible in the caller, but neither needs coordination there.
 
 </details>

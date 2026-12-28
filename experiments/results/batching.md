@@ -1,4 +1,4 @@
-# Does RTB spot the batching loop in `send_alerts`?
+# Does wanna-split spot the batching loop in `send_alerts`?
 
 The [saved Deep request](alerts1.md#deep--unaided) recommended endpoint
 resolution and line collection. The send loop never reached the editor
@@ -22,11 +22,11 @@ Lines 23-26: (config, endpoint, lines, send) -> call for side effects in place
   Keep internal: chunk, limit, start
 ```
 
-The [planner](../../rtb/src/splits/planner.rs) recognizes an input used
+The [planner](../../wanna-split/src/splits/planner.rs) recognizes an input used
 only as the callback that consumes work from the loop. The fourth input
 still appears in the interface. A global call with four data inputs, five
 inputs including a callback, shared mutations and discarded calculations
-all fail the [regression tests](../../rtb/tests/delivery.rs).
+all fail the [regression tests](../../wanna-split/tests/delivery.rs).
 
 ## Six repetitions of one function
 
@@ -41,8 +41,8 @@ no alerts, a last partial batch and a failure on the second send.
 | Guidance | Batching inside a helper | Helper has a private name |
 | --- | ---: | ---: |
 | Unaided | 0 of 6 | 0 of 6 |
-| Previous RTB | 0 of 6 | 0 of 6 |
-| Fixed RTB | 6 of 6 | 5 of 6 |
+| Previous wanna-split | 0 of 6 | 0 of 6 |
+| Fixed wanna-split | 6 of 6 | 5 of 6 |
 
 One Review rewrite spells the helper `send_in_chunks` without an underscore.
 The tests observe behavior of the entry point and do not require a private
@@ -55,9 +55,9 @@ The totals below count each pair once.
 
 | Comparison | First option wins | Second option wins | Tie | Disagreement |
 | --- | ---: | ---: | ---: | ---: |
-| Fixed vs previous RTB | 6 | 0 | 0 | 0 |
-| Fixed RTB vs unaided | 5 | 0 | 0 | 1 |
-| Previous RTB vs unaided | 5 | 0 | 0 | 1 |
+| Fixed vs previous wanna-split | 6 | 0 | 0 | 0 |
+| Fixed wanna-split vs unaided | 5 | 0 | 0 | 1 |
+| Previous wanna-split vs unaided | 5 | 0 | 0 | 1 |
 
 In the direct comparisons, both votes in all six trials favor the new
 caller and tie on changing the implementation. Both displays have the

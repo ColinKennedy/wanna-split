@@ -9,7 +9,7 @@ import sysconfig
 import tarfile
 import zipfile
 
-_CLI = "read-that-back"
+_CLI = "wanna-split"
 
 
 def _installed_binary(version: str) -> pathlib.Path:

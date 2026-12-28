@@ -163,7 +163,7 @@ class Example:
 
 
 def _definitions(tree: ast.AST, prefix: tuple[str, ...] = (), *, survey=False):
-    """Match RTB's dotted names. Only the survey includes nested and async functions."""
+    """Match wanna-split's dotted names. Only the survey includes nested and async functions."""
     for node in ast.iter_child_nodes(tree):
         scope = prefix
         if isinstance(node, (ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)):
@@ -225,7 +225,7 @@ def _examples(project: Project):
 def _sample(
     candidates: tuple[Example, ...], projects: tuple[Project, ...] = _PROJECTS
 ) -> tuple[Example, ...]:
-    """Take two per project and size band before asking RTB for any plans."""
+    """Take two per project and size band before asking wanna-split for any plans."""
     selected = []
     for project in projects:
         for low, high in _SIZES:
@@ -248,7 +248,7 @@ def _path(row: Example) -> pathlib.Path:
 
 
 def _findings(binary: pathlib.Path, paths: tuple[pathlib.Path, ...], maximum: int):
-    """Run RTB on complete files and require one report per path in input order."""
+    """Run wanna-split on complete files and require one report per path in input order."""
     findings = {}
     for batch in itertools.batched(paths, 12):
         raw = subprocess.check_output(
@@ -357,7 +357,7 @@ def _first_plans(findings, path, definitions):
         if matches:
             plans[name, node.lineno] = matches[0]
     if len(plans) != len(findings[path]):
-        raise ValueError(f"Unmatched RTB finding in {path}")
+        raise ValueError(f"Unmatched wanna-split finding in {path}")
     return plans
 
 
@@ -436,7 +436,7 @@ def main(argv: tuple[str, ...] | None = None) -> None:
         description=__doc__,
         epilog=(
             "By default, write population.json and sample.json in runs/fresh-python/ "
-            "before running RTB. Select two functions per project in each size band "
+            "before running wanna-split. Select two functions per project in each size band "
             "(12-19, 20-34, 35-60 body lines). With --binary, also write analysis.json "
             "and blind/ with up to two extra flagged functions per project. "
             "The survey writes only survey/summary.json and survey/changes.json."
@@ -448,7 +448,7 @@ def main(argv: tuple[str, ...] | None = None) -> None:
     parser.add_argument(
         "--binary",
         type=pathlib.Path,
-        help="Run this RTB executable on the original files",
+        help="Run this wanna-split executable on the original files",
     )
     parser.add_argument(
         "--previous",

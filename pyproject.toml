@@ -3,7 +3,7 @@ requires = ["maturin>=1.17.1,<2"]
 build-backend = "maturin"
 
 [project]
-name = "read-that-back"
+name = "wanna-split"
 dynamic = ["version"]
 description = "Find groups of Python statements worth extracting into private helpers."
 readme = "documentation/designs/cli.md"
@@ -13,8 +13,11 @@ classifiers = [
     "Topic :: Software Development :: Quality Assurance",
 ]
 
+[project.urls]
+Repository = "https://github.com/ColinKennedy/wanna-split"
+
 [tool.maturin]
-manifest-path = "rtb/Cargo.toml"
+manifest-path = "wanna-split/Cargo.toml"
 bindings = "bin"
 compatibility = "pypi"
 strip = true

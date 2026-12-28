@@ -1,6 +1,6 @@
 # Can the caller forget how to use an argument?
 
-In the [original loss](holdout.html#rez-expand-paths/revealed), RTB found
+In the [original loss](holdout.html#rez-expand-paths/revealed), wanna-split found
 file discovery and missed relative-path resolution. The
 [current planner](../../documentation/designs/splits.md#parameters-the-caller-only-passes-through)
 finds both. The two checks and the calculation use `fallback` exclusively
@@ -136,7 +136,7 @@ lookup, parsing, header access and port removal. The
 
 Two uses now help rank an existing candidate. For a parameter to justify
 an ordinary helper with only one hidden local, it must occur in three
-different statements. RTB stays silent on this host lookup.
+different statements. wanna-split stays silent on this host lookup.
 
 ## Coverage check
 

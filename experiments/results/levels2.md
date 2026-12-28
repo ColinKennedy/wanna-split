@@ -39,7 +39,7 @@ def _print_levels(namespace):
 Editor `claude-haiku-5-5`
 
 ```text
-RTB: Consider these private helpers (original line numbers). Preserve behavior and evaluation order.
+wanna-split: Consider these private helpers (original line numbers). Preserve behavior and evaluation order.
 These ranges are evidence of related work, not required edits. Read the result from the entry point: keep policies, units, defaults and the order of effects easy to find. Give each substantial step a precise name. Simplify the implementation inside each step too. Prefer a short linear sequence over tiny helpers. Choose natural argument order and names rather than copying the interface list literally.
 _print_levels
 Plan 1

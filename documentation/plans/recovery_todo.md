@@ -1,7 +1,7 @@
 # TODO: boundaries that recovery still misses
 
-RTB finds 41 of the 48 clear boundaries in the
-[recovery cases](../designs/self_evaluation.md#2-does-rtb-find-the-boundaries-of-readable-functions).
+wanna-split finds 41 of the 48 clear boundaries in the
+[recovery cases](../designs/self_evaluation.md#2-does-wanna-split-find-the-boundaries-of-readable-functions).
 The other 7 are known misses. The tests stop anything found from getting lost,
 so work through this list in any order. The
 [report](../../experiments/results/recovery.md) covers what was already tried.
@@ -21,14 +21,14 @@ these lines each time, so a person can see them.
 - [ ] [`insert-attribute`](../../experiments/cases/insert-attribute/source.py)
   27–37 adjusts a prefix in place. It needs two inputs and has no result.
 - [ ] [`phase-finalise`](../../experiments/cases/phase-finalise/source.py) 39–59
-  orders the dependencies. RTB starts one line earlier, at a list that only this
+  orders the dependencies. wanna-split starts one line earlier, at a list that only this
   step reads.
 - [ ] [`publish-message`](../../experiments/cases/publish-message/source.py)
   12–17 parses a host and a port. It has two results and replaces its input.
 - [ ] [`swap-packages`](../../experiments/cases/swap-packages/source.py) 7–18
   removes the deprecated packages. It needs three inputs and has no result.
 - [ ] [`version-bump`](../../experiments/cases/version-bump/source.py) 10–34
-  bumps the version. It needs four inputs and RTB stops at three. A fourth input
+  bumps the version. It needs four inputs and wanna-split stops at three. A fourth input
   found nothing else and brought 36 more wrong suggestions.
 
 Another 21 boundaries are missed that are not clear. The
@@ -62,7 +62,7 @@ Decide for each one if the new answer is acceptable.
 
 ## Fewer wrong suggestions
 
-RTB disturbs 9 of the 37 readable callers, and 1 in 4 of other people's
+wanna-split disturbs 9 of the 37 readable callers, and 1 in 4 of other people's
 functions. This matters more than finding more boundaries.
 
 - [ ] Raise `_BAR` in [`fit_evidence.py`](../../experiments/fit_evidence.py).
@@ -75,13 +75,13 @@ functions. This matters more than finding more boundaries.
 
 ## Look at what the code is about
 
-RTB only sees how values flow. More facts about that, more flexible models and
+wanna-split only sees how values flow. More facts about that, more flexible models and
 more functions to learn from stopped helping.
 
 - [ ] Use the words in the code. Counting those that appear only inside a range
   disturbs 18% fewer callers, but it lost 6 of 32 clear boundaries.
-- [ ] Try a language model as a second opinion on ranges that RTB already
-  considers safe. This is untested. RTB itself never calls a model, so it would
+- [ ] Try a language model as a second opinion on ranges that wanna-split already
+  considers safe. This is untested. wanna-split itself never calls a model, so it would
   have to be a separate tool.
 
 ## Rules without a test

@@ -27,7 +27,7 @@ def _read(path: Path) -> str:
 
 
 def _rewrite(run: Path, identifier: str, structure: dict, baseline: str) -> str:
-    """Keep only the RTB suffix, resolved editor, code and reference measurements."""
+    """Keep only the wanna-split suffix, resolved editor, code and reference measurements."""
     key = run / "key"
     (model,) = json.loads(_read(key / f"{identifier}.response.json"))["modelUsage"]
     prompt = json.loads(_read(key / f"{identifier}.json"))["prompt"]
@@ -114,7 +114,7 @@ def main() -> None:
     synthetic, rez = dict.fromkeys(prompt for prompt, _, _ in exports)
     summary = f"""# Pilot comparisons under the original rubric
 
-Across {totals.total()} pairs the [judge](../judge.md) preferred RTB guidance in both orders
+Across {totals.total()} pairs the [judge](../judge.md) preferred wanna-split guidance in both orders
 {totals["guided"]} times and the unaided version {totals["unaided"]} times.
 The two votes differed for {totals["disagreement"]} pairs.
 Several comparisons share the same source or baseline.
@@ -137,7 +137,7 @@ Runs ending in 2 or 3 use these instructions for the Rez excerpts.
 {rez}
 ```
 
-The source follows the instructions. Guided requests append the RTB text
+The source follows the instructions. Guided requests append the wanna-split text
 shown in each record. Each pair receives two independent judgments in
 opposite orders. The [structural comparison](../structure.py) checks
 which function owns each call and loop separately from readability.

@@ -1,6 +1,6 @@
 # Pilot comparisons under the original rubric
 
-Across 16 pairs the [judge](../judge.md) preferred RTB guidance in both orders
+Across 16 pairs the [judge](../judge.md) preferred wanna-split guidance in both orders
 4 times and the unaided version 10 times.
 The two votes differed for 2 pairs.
 Several comparisons share the same source or baseline.
@@ -42,7 +42,7 @@ revise this function for readability
 Return only the complete Python module without Markdown. Preserve behavior, evaluation order and public API. Assume existing globals are provided. Do not add imports.
 ```
 
-The source follows the instructions. Guided requests append the RTB text
+The source follows the instructions. Guided requests append the wanna-split text
 shown in each record. Each pair receives two independent judgments in
 opposite orders. The [structural comparison](../structure.py) checks
 which function owns each call and loop separately from readability.

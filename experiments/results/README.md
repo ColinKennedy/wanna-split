@@ -9,7 +9,7 @@
 - [Fresh functions](holdout.md) covers the 40-function sample and its limitations.
 - [Alert batching](batching.md) compares the previous and fixed recommendations.
 - [Forwarded parameters](forwarding.md) compares path resolution suggestions and a short host lookup.
-- [Recovering boundaries](recovery.md) lists every boundary that RTB finds or misses after inlining, and what was tried.
+- [Recovering boundaries](recovery.md) lists every boundary that wanna-split finds or misses after inlining, and what was tried.
 - [Original pilot](pilot.md) lists every pair and the shared editing instructions.
 - [Regrade](regrade.md) compares both rubrics on the [same code](comparison.html).
 - [Nested lookup](nested-links.md) tests where dependency resolution belongs.

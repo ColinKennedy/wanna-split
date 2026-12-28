@@ -78,7 +78,7 @@ class Case:
         return f"{self.cohort}-{self.slug}"
 
     def directory(self) -> Path:
-        """Return the folder consumed by rtb-eval."""
+        """Return the folder consumed by wanna-split-eval."""
         return _HERE / self.cohort / self.slug
 
 
@@ -157,7 +157,7 @@ def _edit(case: Case, out: Path, preview: bool) -> bool:
     """Ask the existing runner for exactly one plan in the default display."""
     target = (out / "preview" if preview else out) / case.name()
     command = (
-        str(_BIN / "rtb-eval"),
+        str(_BIN / "wanna-split-eval"),
         "--case",
         str(case.directory()),
         "--model",

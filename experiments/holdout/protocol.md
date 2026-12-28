@@ -1,13 +1,13 @@
 # Fresh-function comparison
 
-The question is whether the default RTB recommendation improves an
+The question is whether the default wanna-split recommendation improves an
 independent edit of a real function. The unit is one starting function.
 Keep these results separate from the pilot used to develop the rubric.
 
 - Select 20 top-level functions each from Rez developer packages and the
   CPython standard library before running the analyzer on either sample.
   Choose a range of substantial but locally testable tasks. Exclude the
-  examples used to tune RTB and functions that require adding imports.
+  examples used to tune wanna-split and functions that require adding imports.
   These are purposive samples, so coverage applies to these samples only.
   Save each function verbatim with its origin. No inlining or rewriting.
 - Freeze the analyzer, editor request, model settings and judge before
@@ -16,7 +16,7 @@ Keep these results separate from the pilot used to develop the rubric.
 - Use one plan in the default Review style. Run one independent Haiku
   session per arm in randomized order. Both receive the same source and
   request beginning with `revise this function for readability`. The
-  guided prompt appends the actual RTB output. No retries for weak edits.
+  guided prompt appends the actual wanna-split output. No retries for weak edits.
 - Inspect generated modules before execution. Run both through the same
   checks against the original, including failure paths and observable
   effects where applicable. Require the entry point, parameter names,

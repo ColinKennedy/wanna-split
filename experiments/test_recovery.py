@@ -1,6 +1,6 @@
 """Recreate each inlined caller and test the analyzer against its helper spans.
 
-`cargo test` compares the suggestions for every case in `rtb/tests/recovery.rs`.
+`cargo test` compares the suggestions for every case in `wanna-split/tests/recovery.rs`.
 This file checks what those comparisons rest on. Each snapshot has to come from
 its reference and has to behave the same.
 """
@@ -26,7 +26,7 @@ def _analyze(sources: tuple[str, ...]) -> tuple[list, ...]:
         )
         for path, source in zip(paths, sources, strict=True):
             path.write_text(source, encoding="utf8")
-        command = ("cargo", "run", "--quiet", "-p", "read-that-back", "--", "--json")
+        command = ("cargo", "run", "--quiet", "-p", "wanna-split", "--", "--json")
         report = subprocess.check_output((*command, *map(str, paths)))
     return tuple(file["findings"] for file in json.loads(report))
 

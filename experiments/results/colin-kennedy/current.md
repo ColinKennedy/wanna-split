@@ -24,7 +24,7 @@ is different from the full set of project sources.
 | [Code include](index.html#fe2413/caller) | 303–332 | The caller handles lookup failures, then returns the result of building nodes and optional links. The helper keeps the conditional unindent and all logging in place. |
 | [Action hierarchy](index.html#692aea/caller) | 347–368 | Both readers chose this range. The caller sees one validated cache key. The second lookup can replace the result of the first. |
 | [Locator strategies](index.html#d56976/caller) | 204–210, 212–217 and 218–225 | All three choices stay visible. Each helper can return either a populated record or a reason for rejection. The two blind readers liked the original. |
-| [Layout report](index.html#a81240/caller) | 785–793, 801–812, 814–820, 822–841 and 843–859 | Both readers independently chose the tab-order range at 822–841. RTB also suggests measurement, rows, columns and label pairs. The last two sections both append text and return structured data. |
+| [Layout report](index.html#a81240/caller) | 785–793, 801–812, 814–820, 822–841 and 843–859 | Both readers independently chose the tab-order range at 822–841. wanna-split also suggests measurement, rows, columns and label pairs. The last two sections both append text and return structured data. |
 | [Recursive help](index.html#06b0fb/caller) | 45–54 | Usage formatting moves behind one call. Traversal and recursion stay together. |
 | [Numbers](index.html#110771), [palette](index.html#028444) and [summary](index.html#a48786) | No suggestion | Inspect **Study** to see the former guard-only caller, split palette updates and final join. |
 | [Plugin downloads](index.html#0a2b0a/caller) | 900–924 | Return the repositories and append rejected URLs to the caller's list. This keeps the root choice and row conversion visible at the cost of passing a mutable list. |
@@ -42,7 +42,7 @@ is different from the full set of project sources.
 ## Does the guidance help Haiku?
 
 Each request begins with `revise this function for readability`. Each
-guided arm adds the RTB Review text to the same baseline request. Haiku
+guided arm adds the wanna-split Review text to the same baseline request. Haiku
 5.5 writes the candidates in fresh sessions. Sonnet 5.6 sees the source
 and anonymous candidates in both orders, using the [rubric on disk](../../judge-v2.md).
 The two orders are a check for presentation bias on one pair.
@@ -128,7 +128,7 @@ The [regression tests](../../test_spacing.py) check the call sequence
 on reviewed versions and exercise the observed failure modes.
 
 The example calls illustrate the interfaces. Their names are supplied by
-the viewer. RTB reads source and emits ranges, inputs, outputs and effects.
+the viewer. wanna-split reads source and emits ranges, inputs, outputs and effects.
 The **Study** choice retains the original proposals, votes and comparisons.
 
 ## How often did a first plan change?

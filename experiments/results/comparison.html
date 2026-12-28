@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:">
-<title>RTB · Refactor comparison</title>
+<title>wanna-split · Refactor comparison</title>
 <style>
 :root{--ink:#1e2d37;--muted:#546674;--line:#ccd6dd;--paper:#fff;--mint:#006958;--blue:#3551a1;--soft:#f5f8fa;font:15px/1.5 "Segoe UI",system-ui,sans-serif;color:var(--ink);background:#f1f4f5}
 *{box-sizing:border-box}
@@ -71,8 +71,8 @@ footer{margin-top:15px}
 </head>
 <body>
 <header>
-  <div><div class="brand">READ THAT BACK &nbsp; / &nbsp; 16 PAIRS</div><h1>Refactor comparison</h1></div>
-  <nav aria-label="Comparison"><button id="prev" aria-label="Previous pair">←</button><select aria-label="Example and RTB style" id="pick"></select><button id="next" aria-label="Next pair">→</button></nav>
+  <div><div class="brand">WANNA-SPLIT &nbsp; / &nbsp; 16 PAIRS</div><h1>Refactor comparison</h1></div>
+  <nav aria-label="Comparison"><button id="prev" aria-label="Previous pair">←</button><select aria-label="Example and wanna-split style" id="pick"></select><button id="next" aria-label="Next pair">→</button></nav>
 </header>
 <main>
 <div class="controls">
@@ -80,7 +80,7 @@ footer{margin-top:15px}
   <div class="group"><label><input id="locals" type="checkbox">Highlight caller locals</label><label><input id="full" type="checkbox">Full files</label></div>
 </div>
 <div class="grid" id="pair">
-<article class="guided"><div class="label"><h2>Haiku + RTB</h2><div class="meta"></div></div><pre></pre><details class="helper"><summary></summary><pre></pre></details></article>
+<article class="guided"><div class="label"><h2>Haiku + wanna-split</h2><div class="meta"></div></div><pre></pre><details class="helper"><summary></summary><pre></pre></details></article>
 <article class="unaided"><div class="label"><h2>Haiku alone</h2><div class="meta"></div></div><pre></pre><details class="helper"><summary></summary><pre></pre></details></article>
 </div>
 <p class="hint">Locals count distinct names assigned in the caller, including loop targets and excluding parameters. Line numbers refer to each rewrite.</p>
@@ -93,7 +93,7 @@ footer{margin-top:15px}
 <div class="grid" id="votes"></div>
 <div class="muted" id="explain"></div>
 <details id="rubric"><summary>Judge instructions</summary><div class="prose"></div></details></details>
-<details class="box" id="inputs"><summary>Starting code and prompts</summary><div class="grid" id="extras"><div><h2>Starting code</h2><pre id="input"></pre></div><div><h2>Shared request</h2><div class="prose" id="baseline"></div><h2>RTB guidance added to the left version</h2><div class="prose" id="advice"></div></div></div></details>
+<details class="box" id="inputs"><summary>Starting code and prompts</summary><div class="grid" id="extras"><div><h2>Starting code</h2><pre id="input"></pre></div><div><h2>Shared request</h2><div class="prose" id="baseline"></div><h2>wanna-split guidance added to the left version</h2><div class="prose" id="advice"></div></div></div></details>
 <details class="box" id="ref"><summary>Original Rez caller and helpers before inlining</summary><pre id="reference"></pre></details>
 </main>
 <footer>Claude Haiku wrote both versions from the same input. Claude Sonnet judged the same pair in both orders under each rubric. Each pair is one trial.</footer>
@@ -104,7 +104,7 @@ footer{margin-top:15px}
 const rows=JSON.parse(document.getElementById("records").textContent);
 const el=id=>document.getElementById(id);
 const rubrics=JSON.parse(el("rubrics").textContent);
-const labels={guided:"Haiku + RTB",unaided:"Haiku alone",disagreement:"Split decision",tie:"Tie"};
+const labels={guided:"Haiku + wanna-split",unaided:"Haiku alone",disagreement:"Split decision",tie:"Tie"};
 const cases={archive:"Installing an archive",levels:"Dependency levels",symlinks:"Environment symlinks",links:"Documentation links",shipping:"Shipping quote",alerts:"Alert delivery",booking:"Room reservations"};
 const choice=el("pick");
 let index=0;
@@ -167,7 +167,7 @@ function drawJudge(r,revised){
   el("votes").replaceChildren();
   for(const vote of votes){
     const block=node("div",""),first=revised?vote.guided_first:vote.first;
-    block.append(node("strong",first?"A = Haiku + RTB  ·  B = Haiku alone":"A = Haiku alone  ·  B = Haiku + RTB"));
+    block.append(node("strong",first?"A = Haiku + wanna-split  ·  B = Haiku alone":"A = Haiku alone  ·  B = Haiku + wanna-split"));
     for(const [key,label,reason] of fields){
       block.append(node("h3",label+" · "+labels[vote[key]],"v-"+vote[key]),node("p",vote[reason]));
     }
@@ -189,7 +189,7 @@ function render(){
   el("prev").disabled=!index;el("next").disabled=index===rows.length-1;
   el("subject").textContent=r.entry+"()";
   el("about").textContent=(r.reference?"Rez excerpt":"Synthetic fixture")+"  ·  "+r.style+" guidance  ·  "+r.trial;
-  document.title=cases[r.case]+" · "+r.style+" | RTB";
+  document.title=cases[r.case]+" · "+r.style+" | wanna-split";
   document.querySelectorAll("details").forEach(d=>d.open=false);
   drawPanels(r);
   drawCode(el("input"),r.source,"full");

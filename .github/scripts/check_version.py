@@ -6,7 +6,7 @@ import re
 import subprocess
 import tomllib
 
-_MANIFEST = pathlib.Path("rtb", "Cargo.toml")
+_MANIFEST = pathlib.Path("wanna-split", "Cargo.toml")
 
 
 def _read_version(manifest: str) -> str:

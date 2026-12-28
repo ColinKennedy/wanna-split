@@ -116,7 +116,7 @@ class ViewerTests(unittest.TestCase):
             self.assertEqual(page.input_value("#layer"), "targets")
             self.assertEqual(page.locator(".ln.hi4").count(), 3)
             self.assertEqual(page.locator("#preview").count(), 0)
-            page.click('.lead [data-layer="rtb"]')
+            page.click('.lead [data-layer="wanna-split"]')
             self.assertEqual(page.locator(".ln.hi4").count(), 0)
             page.click('.pairTargets [data-jump="47"]')
             self.assertEqual(page.input_value("#layer"), "targets")
@@ -160,7 +160,7 @@ class ViewerTests(unittest.TestCase):
             page.click("#study")
             method = page.locator("#dialogBody")
             self.assertIn("Before feedback", method.inner_text())
-            self.assertIn("Current RTB", method.inner_text())
+            self.assertIn("Current wanna-split", method.inner_text())
             self.assertIn("96 functions", method.inner_text())
             page.click("#close")
             page.select_option("#subset", "history")
@@ -170,7 +170,7 @@ class ViewerTests(unittest.TestCase):
             page.reload()
             self.assertEqual(page.input_value("#layer"), "previous")
             self.assertTrue(page.is_visible(".ln.hi1"))
-            page.click('.lead [data-layer="rtb"]')
+            page.click('.lead [data-layer="wanna-split"]')
             self.assertFalse(page.is_visible(".ln.hi1"))
 
     def test_collection_tabs_and_blind_reviews(self) -> None:
@@ -344,7 +344,7 @@ class ViewerTests(unittest.TestCase):
                 page = self.open_case("0074cd/caller", size, query=query)
                 self.assertEqual(page.input_value("#subset"), "updated")
                 self.assertEqual(len(_menu_ids(page)), 29)
-                self.assertEqual(page.input_value("#layer"), "rtb")
+                self.assertEqual(page.input_value("#layer"), "wanna-split")
                 self.assertEqual(
                     _preview_calls(page),
                     (
@@ -369,9 +369,9 @@ class ViewerTests(unittest.TestCase):
                     ),
                 )
                 page.goto(f"{_PAGE}{query}#11f63b")
-                self.assertEqual(page.input_value("#layer"), "rtb")
+                self.assertEqual(page.input_value("#layer"), "wanna-split")
                 self.assertFalse(page.is_visible("#preview"))
-                self.assertIn("Current RTB · no split", page.inner_text(".stack"))
+                self.assertIn("Current wanna-split · no split", page.inner_text(".stack"))
                 page.check('[name="recommendations"][value="none"]')
                 self.assertEqual(_menu_ids(page), ("11f63b",))
                 page.check('[name="recommendations"][value="has"]')
@@ -392,7 +392,7 @@ class ViewerTests(unittest.TestCase):
                 )
                 self.assertNotIn("self._contourStarts", page.inner_text(".code"))
                 self.assertIn("sumNodes = sum(nodes)", page.inner_text(".code"))
-                self.assertIn("Current RTB", page.inner_text(".stack"))
+                self.assertIn("Current wanna-split", page.inner_text(".stack"))
                 page.click("#preview")
                 self.assertIn("self._contourStarts", page.inner_text(".code"))
                 self.assertTrue(page.url.endswith("&review=missed#0039fc/idea"))
@@ -422,16 +422,16 @@ class ViewerTests(unittest.TestCase):
                 self.assertIn("for module in prefixes:", page.inner_text(".code"))
                 self.assertEqual(page.locator(".stack .pill").first.inner_text(), "Use")
                 page.select_option("#layer", "previous")
-                self.assertIn("Earlier RTB build", page.inner_text(".stack"))
+                self.assertIn("Earlier wanna-split build", page.inner_text(".stack"))
                 self.assertFalse(page.is_visible("#preview"))
                 self.assertFalse(page.is_visible(".op"))
                 self.assertNotIn("Codex on", page.inner_text(".stack"))
-                page.select_option("#layer", "rtb")
+                page.select_option("#layer", "wanna-split")
                 self.assertEqual(page.locator(".op").count(), 2)
 
                 page.goto(f"{_PAGE}?set=second#3a9e53")
                 self.assertEqual(page.inner_text("main h2"), "VECTOR.__init__")
-                self.assertIn("Current RTB · no split", page.inner_text(".stack"))
+                self.assertIn("Current wanna-split · no split", page.inner_text(".stack"))
                 self.assertNotIn("Codex on", page.inner_text(".stack"))
                 page.select_option("#layer", "previous")
                 self.assertEqual(
@@ -444,7 +444,7 @@ class ViewerTests(unittest.TestCase):
                     ("_validate_vector_options(dim, storage_format, storage_type)",),
                 )
                 self.assertIn("self.dim = dim", page.inner_text(".code"))
-                page.click('[data-layer="rtb"]')
+                page.click('[data-layer="wanna-split"]')
                 self.assertFalse(page.is_visible(".ln.hi1"))
                 self.assertNotIn("Codex on", page.inner_text(".stack"))
 
@@ -483,7 +483,7 @@ class ViewerTests(unittest.TestCase):
                     page.get_attribute("#leaveAlone", "aria-pressed"), expected
                 )
                 # Preserve each collection's on-disk key even if two IDs coincide.
-                key = f"read-that-back-{collection}-leave-alone-1.{uid}"
+                key = f"wanna-split-{collection}-leave-alone-1.{uid}"
                 self.assertEqual(
                     page.evaluate("key => localStorage.getItem(key)", key), expected
                 )
@@ -713,7 +713,7 @@ class ViewerTests(unittest.TestCase):
                 page.select_option("#layer", "study")
                 self.assertEqual(page.locator(".op").count(), 0)
                 self.assertFalse(page.is_visible("#preview"))
-                page.select_option("#layer", "rtb")
+                page.select_option("#layer", "wanna-split")
                 self.assertEqual(page.locator(".op").count(), 5)
                 self.assertIn("tab_label", page.inner_text(".code"))
 
@@ -803,13 +803,13 @@ class ViewerTests(unittest.TestCase):
         self.assertIn("Candidate A", page.inner_text(".pair"))
         self.assertNotIn("def _walk_menu_path", page.inner_text(".pair"))
         page.click("#answer")
-        self.assertIn("RTB-guided", page.inner_text(".pair"))
+        self.assertIn("wanna-split-guided", page.inner_text(".pair"))
         self.assertIn("misleading docstring", page.inner_text(".lead"))
 
     def test_locator_comparison_keeps_the_disagreement_with_reviewers(self) -> None:
         page = self.open_case("d56976/rewrites", _SIZES[0])
         self.assertIn("23 checks each", page.inner_text(".panel"))
-        self.assertNotIn("RTB-guided", page.inner_text(".pair"))
+        self.assertNotIn("wanna-split-guided", page.inner_text(".pair"))
         page.click("#caller")
         pair = page.inner_text(".pair")
         self.assertIn("return _text_candidate(base, widget)", pair)
@@ -824,19 +824,19 @@ class ViewerTests(unittest.TestCase):
             with self.subTest(size=size):
                 page = self.open_case("8df51c/rewrites", size)
                 self.assertIn("79 checks each", page.inner_text(".panel"))
-                self.assertNotIn("RTB-guided", page.inner_text(".pair"))
+                self.assertNotIn("wanna-split-guided", page.inner_text(".pair"))
                 page.click("#answer")
                 self.assertIn("type annotations", page.inner_text(".lead"))
                 self.assertIn("Lines 605-625", page.text_content(".under"))
                 self.assertEqual(
-                    page.locator(".panel .pill").first.inner_text(), "RTB-guided"
+                    page.locator(".panel .pill").first.inner_text(), "wanna-split-guided"
                 )
                 page.select_option("#round", "1")
                 self.assertTrue(page.url.endswith("#8df51c/rewrites/2"))
                 page.reload()
                 self.assertEqual(page.input_value("#round"), "1")
                 self.assertIn("12 checks each", page.inner_text(".panel"))
-                self.assertNotIn("RTB-guided", page.inner_text("#menu"))
+                self.assertNotIn("wanna-split-guided", page.inner_text("#menu"))
                 page.click("#answer")
                 self.assertNotIn("Lines 605-625", page.text_content(".under"))
                 self.assertEqual(
@@ -845,7 +845,7 @@ class ViewerTests(unittest.TestCase):
 
     def test_batch_two_rewrites_are_anonymous_until_each_reveal(self) -> None:
         cases = (
-            ("0074cd/rewrites", 95, "RTB-guided", "Lines 381-390"),
+            ("0074cd/rewrites", 95, "wanna-split-guided", "Lines 381-390"),
             ("049a09/rewrites", 382, "Unaided", "Lines 687-689"),
             ("0beea9/rewrites", 596, "Tie", "Lines 69-77"),
             ("0beea9/rewrites/2", 596, "Unaided", "Lines 56-77"),
@@ -861,7 +861,7 @@ class ViewerTests(unittest.TestCase):
                     self.assertEqual(page.input_value("#subset"), "trials")
                     self.assertIn(f"{checks} checks each", page.inner_text(".panel"))
                     self.assertIn("Candidate A", page.inner_text(".pair"))
-                    self.assertNotIn("RTB-guided", page.inner_text("main"))
+                    self.assertNotIn("wanna-split-guided", page.inner_text("main"))
                     self.assertNotIn("Unaided", page.inner_text("#menu"))
                     page.click("#answer")
                     self.assertEqual(
@@ -881,7 +881,7 @@ class ViewerTests(unittest.TestCase):
                         self.assertNotIn("Unaided", page.inner_text("#menu"))
                         self.assertIn("Candidate A", page.inner_text(".pair"))
                     page.click("#source")
-                    self.assertIn("Current RTB", page.inner_text("main"))
+                    self.assertIn("Current wanna-split", page.inner_text("main"))
 
     def test_closure_and_captured_alias_move_after_the_validation_loop(
         self,
@@ -1021,11 +1021,11 @@ class ViewerTests(unittest.TestCase):
                 for index in range(3):
                     page.select_option("#round", str(index))
                     self.assertIn("Candidate A", page.inner_text(".pair"))
-                    self.assertNotIn("RTB-guided", page.inner_text(".pair"))
+                    self.assertNotIn("wanna-split-guided", page.inner_text(".pair"))
                     self.assertIn("changed call behavior", page.inner_text("main"))
                     page.click("#answer")
                     self.assertIn("Behavior differs", page.inner_text("main"))
-                    self.assertIn("RTB-guided", page.inner_text(".pair"))
+                    self.assertIn("wanna-split-guided", page.inner_text(".pair"))
                     self.assertIn("Pass 2", page.inner_text("main"))
 
 
