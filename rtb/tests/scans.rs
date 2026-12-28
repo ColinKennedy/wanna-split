@@ -1,0 +1,110 @@
+//! Complete scans can hide local decisions while leaving the caller's next step visible.
+use read_that_back::splits::planner::{analyze, render, Style};
+
+const LOOKUP: &str = "def post(team, identifier, events):
+    for member in team.members():
+        if member.handle == identifier:
+            break
+    else:
+        raise LookupError(identifier)
+    mailbox = address(team, member)
+    urgent = any(event.severity == 5 for event in events.pending())
+    return notify(mailbox, urgent)
+";
+
+#[test]
+fn a_search_must_find_an_item_or_raise_before_producing_the_value() {
+    let findings = analyze(LOOKUP, 1).unwrap();
+    let op = &findings[0].plans[0][0];
+    assert_eq!((op.start, op.end), (2, 7));
+    assert_eq!(op.inputs, ["identifier", "team"]);
+    assert_eq!(op.outputs, ["mailbox"]);
+    assert_eq!(op.hidden, ["member"]);
+    for source in [
+        LOOKUP.replace("address(team, member)", "address(team, identifier)"),
+        LOOKUP.replace("raise LookupError(identifier)", "pass"),
+        LOOKUP.replace("notify(mailbox, urgent)", "notify(mailbox, urgent, member)"),
+        LOOKUP.replace("events.pending()", "(fetch(k) for k in events)"),
+        LOOKUP.replace("== 5", "== identifier"),
+        format!("any = save_iterator\n{LOOKUP}"),
+    ] {
+        assert!(analyze(&source, 3).unwrap().is_empty(), "{source}");
+    }
+}
+
+const RECORDS: &str = "def index(db, candidate, at):
+    if not db.ready:
+        db.prepare()
+    for prior in db.entries:
+        if ({k.code for k in prior.keys} == {k.code for k in candidate.keys}
+                and {v.id for v in prior.tags} == {v.id for v in candidate.tags}
+                and prior.rank == candidate.rank):
+            raise Conflict(at)
+    db.entries.append(candidate)
+";
+
+#[test]
+fn compare_derived_collections_for_one_pair_without_moving_the_append() {
+    let found = analyze(RECORDS, 1).unwrap();
+    let check = &found[0].plans[0][0];
+    assert_eq!((check.start, check.end), (4, 8));
+    assert_eq!(check.inputs, ["at", "candidate", "db"]);
+    assert!(check.checks && check.outputs.is_empty());
+    assert_eq!(check.hidden, ["prior"]);
+    for source in [
+        RECORDS.replace("candidate.tags", "at.tags"),
+        RECORDS.replace("{v.id for v in prior.tags}", "prior.tags"),
+        RECORDS.replace("raise Conflict(at)", "continue"),
+        RECORDS.replace("append(candidate)", "append(prior)"),
+    ] {
+        assert!(analyze(&source, 3).unwrap().is_empty(), "{source}");
+    }
+}
+
+const TOTAL: &str = "def inspect(self, data, count):
+    total = 0
+    stops = self.offsets[1:] + [count]
+    for lo, hi in zip(self.offsets, stops):
+        values = data[lo:hi]
+        total += sum(a.price * b.price for a, b in zip(values, values[1:] + values[:1]))
+    self.cost = total / 4
+    self.average = sum(v.price * v.amount for v in data) / count
+    update(self)
+";
+
+#[test]
+fn finish_the_reduction_in_the_helper_and_publish_its_value_in_the_caller() {
+    let found = analyze(TOTAL, 1).unwrap();
+    let op = &found[0].plans[0][0];
+    assert_eq!((op.start, op.end), (2, 7));
+    assert_eq!(op.inputs, ["count", "data", "self"]);
+    assert!(op.outputs.is_empty() && op.mutates.is_empty());
+    let assignment = op.assignment.as_ref().unwrap();
+    assert_eq!(assignment.target, "self.cost");
+    assert_eq!(assignment.value, "total / 4");
+    assert!(op.hidden.contains(&"total".into()));
+    assert!(render(&found, Style::Review).contains("return total / 4"));
+}
+
+#[test]
+fn do_not_hide_a_reused_sum_or_move_a_second_calculation() {
+    for source in [
+        TOTAL.replace("update(self)", "update(self, total)"),
+        TOTAL.replace("total / 4", "total / factor()"),
+        TOTAL.replace("values[1:]", "values[index():]"),
+        TOTAL.replace("a.price", "other.price"),
+        TOTAL.replace("a.price", "a.calculate()"),
+        format!("zip = local_pairing\n{TOTAL}"),
+        format!("sum = collect\n{TOTAL}"),
+    ] {
+        assert!(
+            analyze(&source, 3)
+                .unwrap()
+                .iter()
+                .flat_map(|f| &f.plans)
+                .flatten()
+                .all(|op| op.assignment.is_none()),
+            "{source}"
+        );
+    }
+}

@@ -1,6 +1,7 @@
-//! A loop can ask for a new value without handing the helper its write target.
-//! Keep the store at the original iteration, after evaluating the entire RHS.
-use super::{scope::ScopeBarriers, Dataflow, IndexedAssignment, Split, Syntax};
+//! Keep the final store in the caller, after evaluating the entire RHS.
+use super::{
+    assignment, scope::ScopeBarriers, siblings, CallerAssignment, Dataflow, Split, Syntax,
+};
 use ruff_python_ast::{Expr, Stmt, StmtFor};
 use ruff_text_size::{Ranged, TextRange, TextSize};
 use std::collections::HashMap;
@@ -27,7 +28,7 @@ impl<'a> Stores<'a> {
         flow: &Dataflow,
         source: &str,
         split: &Split,
-    ) -> Option<(TextRange, IndexedAssignment)> {
+    ) -> Option<(TextRange, CallerAssignment)> {
         let node = self.0.get(&split.range.end())?;
         let [output] = split.outputs.as_slice() else {
             return None;
@@ -105,10 +106,67 @@ impl<'a> Stores<'a> {
         }
         Some((
             range,
-            IndexedAssignment {
+            CallerAssignment {
                 target: source[target.range()].to_owned(),
                 value: source[store.value.range()].to_owned(),
             },
         ))
     }
+}
+
+/// Finalizing a numeric accumulator belongs with its loop. Keep the
+/// attribute assignment alongside the caller's other stores. Preserve
+/// repeated field reads by passing the owner, not a precomputed attribute.
+pub(super) fn field_total(
+    body: &[Stmt],
+    syntax: &Syntax,
+    barriers: &ScopeBarriers,
+    source: &str,
+    split: &Split,
+) -> Option<(TextRange, CallerAssignment)> {
+    let [output] = split.outputs.as_slice() else {
+        return None;
+    };
+    let [init, .., Stmt::For(scan)] = siblings(body, split.range)? else {
+        return None;
+    };
+    let (name, initial) = assignment(init)?;
+    let Stmt::AugAssign(add) = scan.body.last()? else {
+        return None;
+    };
+    let after = body.partition_point(|s| s.end() <= split.range.end());
+    let Stmt::Assign(store) = body.get(after)? else {
+        return None;
+    };
+    let [Expr::Attribute(field)] = store.targets.as_slice() else {
+        return None;
+    };
+    let owner = field.value.as_name_expr()?.id.as_str();
+    let scale = store.value.as_bin_op_expr()?;
+    let range = split.range.cover(store.range());
+    if name != output
+        || !initial.is_number_literal_expr()
+        || !scan.orelse.is_empty()
+        || add.target.as_name_expr()?.id.as_str() != output
+        || scale.left.as_name_expr()?.id.as_str() != output
+        || !scale.right.is_number_literal_expr()
+        || !split.inputs.iter().any(|n| n == owner)
+        || !split.updated.is_empty()
+        || split.moved.len() < 2
+        || !syntax.confined(output, range)
+    {
+        return None;
+    }
+    let mut extended = split.clone();
+    extended.range = range;
+    if barriers.excludes(&extended) {
+        return None;
+    }
+    Some((
+        range,
+        CallerAssignment {
+            target: source[field.range()].to_owned(),
+            value: source[store.value.range()].to_owned(),
+        },
+    ))
 }

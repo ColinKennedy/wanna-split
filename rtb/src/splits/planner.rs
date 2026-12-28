@@ -16,6 +16,7 @@ mod related;
 mod repeated;
 mod resolution;
 mod reuse;
+mod scans;
 mod scope;
 mod sections;
 mod strategies;
@@ -103,6 +104,14 @@ fn assignment(stmt: &Stmt) -> Option<(&str, &Expr)> {
         _ => return None,
     };
     Some((target.as_name_expr()?.id.as_str(), value))
+}
+
+/// Require a complete sequence here, not a subsequence of an inner suite.
+fn siblings(body: &[Stmt], range: TextRange) -> Option<&[Stmt]> {
+    let first = body.partition_point(|s| s.end() <= range.start());
+    let rest = &body[first..];
+    let run = &rest[..rest.partition_point(|s| s.end() <= range.end())];
+    (run.first()?.start() == range.start() && run.last()?.end() == range.end()).then_some(run)
 }
 
 /// A comprehension variable with the same spelling is not evidence.
@@ -464,7 +473,7 @@ pub struct OwnedClosure {
 }
 
 #[derive(Clone, Debug, Serialize)]
-pub struct IndexedAssignment {
+pub struct CallerAssignment {
     pub target: String,
     pub value: String,
 }
@@ -478,9 +487,9 @@ pub struct Operation {
     /// Pass these objects directly. Their mutations are visible to the caller.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub mutates: Vec<String>,
-    /// The final RHS belongs to the helper. The indexed store stays in the loop.
+    /// The final RHS belongs to the helper. The store stays in the caller.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub assignment: Option<IndexedAssignment>,
+    pub assignment: Option<CallerAssignment>,
     /// Evaluate this append receiver in the caller after constructing the record.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub caller_append: Option<String>,
@@ -771,7 +780,8 @@ fn candidate(
     };
     let section = appends_to.is_some();
     let traversal = split.outputs.len() == 3;
-    let effect = !scoped_effect
+    let effect = !checks
+        && !scoped_effect
         && !section
         && split.outputs.is_empty()
         && syntax.loop_bodies.contains_key(&last.range)
@@ -779,6 +789,7 @@ fn candidate(
         && (size == 1
             || (!uses[0].written.and(&last_uses.touched).is_empty() && !statements[0].is_compound));
     let validated = resolution::selection(body, &split)
+        || (size == 2 && split.raises && scans::lookup(body, &split, &hidden))
         || (size == 2
         && !split.inputs.is_empty()
         // A debug assertion alone does not make a lookup a separate job.
@@ -795,12 +806,17 @@ fn candidate(
         && !effect
         && !section
         && split.returns == Returns::Never;
-    let projection = syntax.stores.finish(syntax, barriers, flow, source, &split);
+    let projection = syntax
+        .stores
+        .finish(syntax, barriers, flow, source, &split)
+        .or_else(|| projection::field_total(body, syntax, barriers, source, &split));
+    let comparison = checks && size == 1 && scans::duplicate_check(body, &split, &hidden);
     if (ordinary
+        && !comparison
         && (size < 2
             || (split.inputs.len() > 3 && !traversal && projection.is_none())
             || (!checks && split.outputs.is_empty())))
-        || (checks && size < 3)
+        || (checks && size < 3 && !comparison)
     {
         return None;
     }

@@ -351,6 +351,13 @@ impl<'a> ScopeBarriers<'a> {
         // mapping function can be a module binding. It must not be another
         // local whose lifetime or binding the outlined loop would change.
         if self.builtin(&call.func, "sum") && rest.is_empty() {
+            if generator.elt.is_bin_op_expr()
+                && clause.ifs.is_empty()
+                && simple_reads(generator, clause, None)
+                && !ruff_python_ast::helpers::any_over_expr(&generator.elt, Expr::is_call_expr)
+            {
+                return self.local_iterable(&clause.iter) || self.paired_slices(&clause.iter);
+            }
             let Expr::Call(map) = generator.elt.as_ref() else {
                 return false;
             };
@@ -374,6 +381,24 @@ impl<'a> ScopeBarriers<'a> {
         // A short-circuiting test over literal alternatives cannot keep
         // the temporary iterator alive across the helper boundary.
         if self.builtin(&call.func, "any") || self.builtin(&call.func, "all") {
+            // A call producing the iterable is eager. Only the per-item
+            // comparison runs later, and it must have no outside reads.
+            if clause.iter.is_call_expr() {
+                return rest.is_empty()
+                    && generator.elt.is_compare_expr()
+                    && simple_reads(generator, clause, None)
+                    && !ruff_python_ast::helpers::any_over_expr(&clause.iter, |e| {
+                        matches!(
+                            e,
+                            Expr::Named(_)
+                                | Expr::Generator(_)
+                                | Expr::Lambda(_)
+                                | Expr::ListComp(_)
+                                | Expr::SetComp(_)
+                                | Expr::DictComp(_)
+                        )
+                    });
+            }
             let alternatives = match &clause.iter {
                 Expr::List(l) => &l.elts,
                 Expr::Tuple(t) => &t.elts,
@@ -407,6 +432,26 @@ impl<'a> ScopeBarriers<'a> {
 
     pub(super) fn builtin(&self, func: &Expr, name: &str) -> bool {
         matches!(func, Expr::Name(n) if n.id.as_str() == name) && !self.shadowed.contains(name)
+    }
+
+    /// Both iterables come from the same local. Keep the two slices,
+    /// their concatenation and the zip call exactly where they were.
+    fn paired_slices(&self, value: &Expr) -> bool {
+        let Expr::Call(zip) = value else { return false };
+        let [Expr::Name(items), Expr::BinOp(pair)] = zip.arguments.args.as_ref() else {
+            return false;
+        };
+        self.builtin(&zip.func, "zip")
+            && zip.arguments.keywords.is_empty()
+            && self.locals.contains(items.id.as_str())
+            && pair.op == ruff_python_ast::Operator::Add
+            && [&pair.left, &pair.right].iter().all(|side| {
+                matches!(side.as_ref(), Expr::Subscript(s)
+                    if matches!(s.value.as_ref(), Expr::Name(n) if n.id == items.id)
+                    && matches!(s.slice.as_ref(), Expr::Slice(bounds)
+                        if [&bounds.lower, &bounds.upper, &bounds.step].iter()
+                            .all(|x| x.as_deref().is_none_or(Expr::is_number_literal_expr))))
+            })
     }
 
     fn local_iterable(&self, iterable: &Expr) -> bool {
