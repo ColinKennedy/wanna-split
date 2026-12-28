@@ -7,7 +7,8 @@ Whenever you write a new feature, look at `documentation/` first.
 
 ## Checks
 
-Run all of these before calling work done.
+Run all of these before calling work done. For each PR, [bump the CLI
+version](documentation/designs/releases.md) and commit the updated lockfile.
 
 - `cargo fmt --all -- --check`
 - `cargo clippy --all-targets -- -D warnings`
