@@ -12,22 +12,20 @@ They can follow the operation at the call site or open the helper to learn
 how it works. A new name earns its place when the reader can make that
 choice without first reading the helper.
 
-## Three questions about the same function
+## Two questions about the same function
 
 | Question | Evidence | Who decides |
 |---|---|---|
-| Where does a reader spend time? | Words a person would say aloud | The optional reading-time model estimates length. |
 | What has to travel with these lines? | Values and control flow across the proposed boundary | wanna-split describes the work the caller inherits. |
 | What does the reader learn from the new call? | The name, its arguments and the steps around it | The person or AI revising the code judges the result. |
 
-The distinction matters in both directions. A long list of command line
-options can be easy to skim. A short workflow can bury its purpose in the
-mechanics of one step. A time limit is useful for deciding where to look.
-It cannot settle either case.
+A long list of command line options can be easy to skim. A short workflow
+can bury its purpose in the mechanics of one step. In both cases, look at
+which details the caller can stop tracking after an extraction.
 
 ## Read the caller before choosing the lines
 
-The [package bump example](../../wanna-split/tests/splitting.rs) starts with three lines
+The [package bump example](../../wanna-split/src/splits/tests.rs) starts with three lines
 that already describe the checks.
 
 ```python
@@ -77,10 +75,9 @@ overall sequence harder to see.
 ## How to interpret a recommendation
 
 [Split selection](splits.md) uses local dependencies and control flow.
-The CLI considers short functions too. [Reading time](reading_time.md)
-remains available as a separate library measurement. The planner can
-decline to recommend any split. A proposal describes what might move
-together. An editor still checks the effects and chooses names.
+The CLI considers short functions too. The planner can decline to
+recommend any split. A proposal describes what might move together.
+An editor still checks the effects and chooses names.
 
 [Self-evaluation](self_evaluation.md) checks whether the proposed ranges
 recover known helpers and whether a blind judge prefers the resulting

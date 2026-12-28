@@ -1,4 +1,4 @@
-//! Break source text into the words a person would say out loud.
+//! Identify words in Python names for the data-flow analysis.
 
 /// Split an identifier such as `getURLFor_user2` into `get`, `url`, `for`, `user2`.
 #[must_use]
@@ -7,20 +7,6 @@ pub fn split_identifier(identifier: &str) -> Vec<String> {
         .split(|character: char| !character.is_alphanumeric())
         .flat_map(split_camel_case)
         .collect()
-}
-
-/// Split the text of a string, ignoring escape sequences such as `\n`.
-#[must_use]
-pub fn split_text(text: &str) -> Vec<String> {
-    split_identifier(&without_escapes(text))
-}
-
-/// Get the text inside of a string literal, without its prefix and quotes.
-#[must_use]
-pub fn strip_quotes(literal: &str) -> &str {
-    literal
-        .trim_start_matches(|character: char| character.is_ascii_alphabetic())
-        .trim_matches(['"', '\''])
 }
 
 fn split_camel_case(chunk: &str) -> Vec<String> {
@@ -57,22 +43,6 @@ fn starts_word(characters: &[char], index: usize) -> bool {
     !follows_acronym || begins_lowercase
 }
 
-fn without_escapes(text: &str) -> String {
-    let mut output = String::new();
-    let mut characters = text.chars();
-
-    while let Some(character) = characters.next() {
-        if character == '\\' {
-            characters.next();
-            output.push(' ');
-        } else {
-            output.push(character);
-        }
-    }
-
-    output
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -94,14 +64,5 @@ mod tests {
         for (identifier, expected) in cases {
             assert_eq!(split_identifier(identifier).join(" "), expected);
         }
-    }
-
-    #[test]
-    fn reads_only_the_words_of_a_string() {
-        assert_eq!(strip_quotes("rb'''fizz buzz'''"), "fizz buzz");
-        assert_eq!(
-            split_text(r#"No "{name}".\nStop"#).join(" "),
-            "no name stop"
-        );
     }
 }

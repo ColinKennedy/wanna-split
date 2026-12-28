@@ -1084,8 +1084,7 @@ fn list_candidates(
     let mut kinds = Kinds::default();
     kinds.visit_body(&node.body);
     let total_lines = count_lines(source, flow);
-    let mut subject = Subject::new(source, flow, &[]);
-    subject.planning = true;
+    let subject = Subject::new(source, flow);
     let Some(safety) = Safety::new(node, &subject, enclosing) else {
         return vec![];
     };

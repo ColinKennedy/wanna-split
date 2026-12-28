@@ -1,4 +1,4 @@
-//! Rank contiguous producer groups independently of reading time.
+//! Rank contiguous groups of statements by what a helper can own.
 mod branch_bodies;
 mod branch_operations;
 mod callable;
@@ -1397,8 +1397,7 @@ fn recognize<'a>(
     let barriers = scopes.barriers(node, flow, &syntax);
     let body = flow.blocks.first()?;
     let substantive = syntax.substantive_span(body.statements.iter().map(|st| st.range))?;
-    let mut subject = Subject::new(source, flow, &[]);
-    subject.planning = true;
+    let mut subject = Subject::new(source, flow);
     subject.guarded_result = resolution::guarded_result(&node.body);
     let useful = |c: &Candidate| {
         let misleads = |call: &TextRange| c.range.contains_range(*call);

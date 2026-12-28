@@ -438,5 +438,6 @@ These examples inform the rules and the rubric. The 16
 comparisons span seven starting functions and include repeated baselines.
 The differences show sensitivity to grading and model variability. They
 give no estimate of how much a planner change helps on unseen functions.
-Review is the provisional default. No time gate applies during these
-experiments. The results do not establish a CI cutoff.
+Review is the default style. The CLI and the evaluation runner both use
+the [split planner](splits.md). The [report comparison](../../experiments/results/reading_time.md#checking-the-replacement)
+checks that the same inputs produce the same recommendations across releases.
