@@ -52,12 +52,32 @@ def send_alerts(batch, config, send):               def send_alerts(batch, confi
 After the first [release](https://github.com/ColinKennedy/wanna-split/releases), install with `python -m pip install wanna-split`. With Rust installed, you can build directly from a checkout today with `cargo install --locked --path wanna-split`.
 
 ```sh
-wanna-split alerts.py
-wanna-split --style caller alerts.py
-wanna-split --maximum-plans 3 --json alerts.py
+wanna-split experiments/cases/alerts/source.py
+wanna-split --style caller src/
+wanna-split --maximum-plans 3 --json "src/**/*.py"
+wanna-split --rules
 ```
 
 One plan can contain several helpers. `--maximum-plans 3` asks for up to three alternative plans. Text output stays silent when there is no suggestion. The linter never edits your files.
+
+## Configuration
+
+Set project defaults in `pyproject.toml`. A single `*` stays in one folder.
+`**` includes subfolders.
+
+```toml
+[tool.wanna-split]
+include = ["src/**/*.py", "tests/*.py"]
+extend-exclude = ["generated"]
+
+[tool.wanna-split.lint]
+ignore = ["WS213"]  # Helpers returning multiple values
+```
+
+Put `# wanna-split: ignore[WS201, WS208]` on a `def` line to silence
+those rules for the function. Put it directly above a block to silence
+just that block. See the [CLI guide](documentation/designs/cli.md) for
+per-file ignores, rule selection and overrides.
 
 ## How it fits with other tools
 

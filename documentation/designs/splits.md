@@ -899,9 +899,10 @@ change its variable. These are not noticed:
 
 ## Codes
 
-Every kind of finding has a code. WS1xx is about reading time and WS2xx is
-about splits. The code always comes right after `file:line:`, and JSON has it in
-`code`.
+The CLI identifies each suggested helper with a WS2xx code before the line
+range and in the JSON `code` field. The [CLI guide](cli.md) explains how to
+select or ignore these rules. WS1xx belongs to the separate reading-time
+library.
 
 | Code | Finding | What the reader does |
 |---|---|---|
@@ -914,9 +915,20 @@ about splits. The code always comes right after `file:line:`, and JSON has it in
 | WS205 | Finishes the function | Moves the lines and returns the result |
 | WS206 | Returns early, never `None` | Tests the result for `None` |
 | WS207 | Returns early, possibly `None` | Leaves it or adds a signal |
+| WS208 | Side effects | Calls the helper at the original site |
+| WS209 | Input mutation | Passes the original object and preserves updates |
+| WS210 | Repeated work | Calls one helper at the original sites |
+| WS211 | Generator body | Delegates with `yield from` |
+| WS212 | Local function | Keeps the definition with its captures |
+| WS213 | Multiple outputs | Checks that the results describe one step |
 
-WS204 to WS207 come before WS201 to WS203, because skipping what they ask
-for breaks the code. The confidence is still next to them.
+The planner assigns one code to the final helper interface. It identifies
+shared helpers and generators first, then special returns and checks,
+closures, mutations, multiple outputs and side effects. Ordinary value
+producers keep their data-flow classification. Selection happens after
+ranking, so ignoring a suggestion does not invite a replacement a line
+away. A suppressed parent takes its children with it. Suppressing a shared
+helper at one site removes its other calls from the same plan.
 
 A code never changes its meaning once it is assigned. A finding that goes away
 retires its code. A new kind of finding gets the next free number.

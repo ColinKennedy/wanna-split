@@ -350,10 +350,8 @@ if the planner or list changes.
 - Reconsider the [existing split rules](../designs/splits.md), weights,
   thresholds and codes as needed. Keep old results reproducible and avoid
   silently assigning new meanings to old diagnostics.
-- Leave the role of [reading time](../designs/reading_time.md) open.
-  Measure its effect on discovery, ranking, reporting and CI separately.
-  A confident split and an independent warning about length answer different
-  questions.
+- Keep planner output stable through the [removal of the unused
+  reading-time estimator](reading_time_and_splits.md).
 
 ## Work backward from the caller
 
@@ -686,7 +684,7 @@ blind preference vote and one example cannot establish which display wins.
    alongside overall preference. Distinguish extracting a recommended
    helper from gains in local simplification, comments or docstrings.
    Report coverage and precision. Track hidden names, interface
-   sizes, helper count, depth, reading time, cost and instruction adherence
+   sizes, helper count, depth, cost and instruction adherence
    as diagnostics. A shorter caller or closer adherence alone cannot win.
    Inspect disagreements and confirm on fresh examples before setting
    thresholds.
