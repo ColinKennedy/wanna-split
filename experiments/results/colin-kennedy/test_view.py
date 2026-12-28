@@ -210,6 +210,61 @@ class ViewerTests(unittest.TestCase):
         self.assertEqual(page.locator(".op").count(), 1)
         self.assertIn("sonnet on this study plan", page.inner_text(".stack").lower())
 
+    def test_rendering_is_one_direct_return_after_the_last_failure_check(self) -> None:
+        page = self.open_case("fe2413", _SIZES[0])
+        highlighted = page.locator(".ln.hi1")
+        self.assertEqual(highlighted.count(), 30)
+        self.assertEqual(highlighted.first.get_attribute("data-row"), "303")
+        self.assertEqual(highlighted.last.get_attribute("data-row"), "332")
+        self.assertNotIn("Runs for its side effects", page.inner_text(".stack"))
+        page.click("#preview")
+        self.assertEqual(
+            page.inner_text(".preview .txt").strip(),
+            "return self._build_code_nodes(result, include_documentation=is_link_requested, "
+            "include_source=is_source_requested)",
+        )
+        caller = page.inner_text(".code")
+        self.assertIn("if not result:", caller)
+        self.assertNotIn("return results", caller)
+        page.select_option("#layer", "study")
+        self.assertEqual(highlighted.count(), 0)
+        self.assertIn("return results", page.inner_text(".code"))
+
+    def test_hierarchy_resolution_keeps_name_and_cache_in_the_caller(self) -> None:
+        page = self.open_case("692aea/caller", _SIZES[0])
+        self.assertEqual(
+            page.inner_text(".preview .txt").strip(),
+            "hierarchy = _resolve_hierarchy(action, context)",
+        )
+        caller = page.inner_text(".code")
+        self.assertIn("name = action.name", caller)
+        self.assertIn("ways.ACTION_CACHE[hierarchy][assignment][name] = action", caller)
+        self.assertNotIn("get_hierarchy()", caller)
+        self.assertIn("context.get_hierarchy()", page.inner_text(".lead"))
+
+    def test_strategy_selection_stays_visible_with_all_three_direct_returns(
+        self,
+    ) -> None:
+        for size in _SIZES:
+            with self.subTest(size=size):
+                page = self.open_case("d56976/caller", size)
+                self.assertEqual(
+                    page.locator(".preview .txt").all_text_contents(),
+                    [
+                        "        return _object_name_candidate(widget, base)",
+                        "        return _accessible_candidate(widget, base)",
+                        "    return _text_candidate(widget, base)",
+                    ],
+                )
+                caller = page.inner_text(".code")
+                self.assertIn('if strategy == "object_name":', caller)
+                self.assertIn('if strategy == "accessible":', caller)
+                self.assertNotIn("return base", caller)
+                self.assertNotIn("Runs for its side effects", page.inner_text(".stack"))
+                page.select_option("#layer", "study")
+                self.assertIn("Study · no split", page.inner_text(".stack"))
+                self.assertEqual(page.locator(".op").count(), 0)
+
     def test_menu_walk_replaces_only_the_lookup_in_the_current_caller(self) -> None:
         page = self.open_case("ce577d", _SIZES[0])
         highlighted = page.locator(".ln.hi1")
@@ -235,6 +290,31 @@ class ViewerTests(unittest.TestCase):
         page.click("#answer")
         self.assertIn("RTB-guided", page.inner_text(".pair"))
         self.assertIn("misleading docstring", page.inner_text(".lead"))
+
+    def test_locator_comparison_keeps_the_disagreement_with_reviewers(self) -> None:
+        page = self.open_case("d56976/rewrites", _SIZES[0])
+        self.assertIn("23 checks each", page.inner_text(".panel"))
+        self.assertNotIn("RTB-guided", page.inner_text(".pair"))
+        page.click("#caller")
+        pair = page.inner_text(".pair")
+        self.assertIn("return _text_candidate(base, widget)", pair)
+        self.assertIn("text = _static_text(widget)", pair)
+        self.assertNotIn("def _text_candidate", pair)
+        page.click("#answer")
+        self.assertIn("Unaided", page.locator(".panel .pill").first.inner_text())
+        self.assertIn("rejection rules", page.inner_text(".lead"))
+
+    def test_open_questions_do_not_create_recommendations_or_rewrite_the_study(
+        self,
+    ) -> None:
+        page = self.open_case("9f5a91", _SIZES[0])
+        self.assertIn("does not compare them for reuse", page.inner_text(".lead"))
+        self.assertEqual(page.locator(".op").count(), 0)
+        page.select_option("#layer", "study")
+        self.assertIn("nested definition disables planning", page.inner_text(".lead"))
+        page.goto(f"{_PAGE}#ea742b")
+        page.wait_for_selector("main .lead:has-text('vim_force_python_version')")
+        self.assertEqual(page.locator(".op").count(), 0)
 
     def test_rewrite_trials_hide_the_winner_and_disclose_behavior_changes(self) -> None:
         for size in _SIZES:

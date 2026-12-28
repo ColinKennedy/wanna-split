@@ -47,6 +47,9 @@ class GalleryRefreshTests(unittest.TestCase):
             "8df51c": ((586, 601),),  # _canonicalize
             "a81240": ((785, 793), (801, 812), (814, 820), (822, 841), (843, 859)),
             "ce577d": ((1643, 1670),),  # menu_path
+            "fe2413": ((303, 332),),  # Directive.run
+            "692aea": ((347, 368),),  # add_action
+            "d56976": ((204, 210), (212, 217), (218, 225)),  # _simple_candidate
             "06b0fb": ((45, 54),),  # _help_map_lines
             "110771": (),  # _numbers
             "028444": (),  # _build_palette
@@ -83,6 +86,30 @@ class GalleryRefreshTests(unittest.TestCase):
                     )
                     self.assertEqual(first[3]["outputs"], ["tab_refs"])
                     self.assertEqual(first[4]["outputs"], ["buddies"])
+                if uid == "fe2413":
+                    (build,) = first
+                    self.assertEqual(
+                        build["inputs"],
+                        ["is_link_requested", "is_source_requested", "result", "self"],
+                    )
+                    self.assertEqual(build["hidden"], ["node", "results"])
+                    self.assertEqual(build["returns"], "results")
+                    self.assertEqual(build["outputs"], [])
+                if uid == "692aea":
+                    (resolve,) = first
+                    self.assertEqual(resolve["inputs"], ["action", "context"])
+                    self.assertEqual(resolve["outputs"], ["hierarchy"])
+                    self.assertEqual(resolve["resolved_from"], "context")
+                    self.assertEqual(resolve["hidden"], [])
+                if uid == "d56976":
+                    self.assertEqual(
+                        [op["hidden"] for op in first],
+                        [["name"], ["accessible"], ["text"]],
+                    )
+                    for arm in first:
+                        self.assertEqual(arm["inputs"], ["base", "widget"])
+                        self.assertEqual(arm["outputs"], [])
+                        self.assertEqual(arm["fills"], "base")
                 if uid == "ce577d":
                     (walk,) = first
                     self.assertEqual(

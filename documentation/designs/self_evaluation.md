@@ -259,17 +259,22 @@ judgment. Blind review hides recommendations until the reader asks to see
 them. A vote about a specific plan only appears with that same plan.
 
 The [gallery tests](../../experiments/test_gallery_refresh.py) compare all
-160 displayed plans with the real planner. Thirteen examples also have
+160 displayed plans with the real planner. Sixteen examples also have
 independent expectations for exact ranges or silence. The tests check the
 stored rewrite pairs and verify that a refresh leaves the study untouched.
 The [spacing tests](../../experiments/test_spacing.py) exercise empty input,
 call order and failures on two reviewed implementations. The
 [menu tests](../../experiments/test_menu_path.py) compare both reviewed
-rewrites with the original using a stand-in menu tree. The optional browser
-tests use Playwright for Python and a local Chrome installation.
+rewrites with the original using a stand-in menu tree. The
+[locator tests](../../experiments/test_simple_candidate.py) check each
+strategy's fields, rejection reasons and callback failures against the
+original. [Review feedback](../../experiments/results/colin-kennedy/feedback.md)
+records requested boundaries and open questions separately from the
+blind judgments. The optional browser tests use Playwright for Python
+and a local Chrome installation.
 
 ```powershell
-python -B -m unittest experiments.test_gallery_refresh experiments.test_spacing experiments.test_menu_path
+python -B -m unittest experiments.test_gallery_refresh experiments.test_spacing experiments.test_menu_path experiments.test_simple_candidate
 python -B experiments/results/colin-kennedy/test_view.py
 ```
 

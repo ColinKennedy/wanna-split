@@ -1,12 +1,13 @@
 # Checking the revised suggestions
 
-[Browse the current plans](index.html) · [Inspect the new comparisons](revisions.json) · [Read the original study](findings.md)
+[Browse the current plans](index.html) · [Review feedback](feedback.md) · [Inspect the new comparisons](revisions.json) · [Read the original study](findings.md)
 
 The blind readers agreed that 21 functions were clear. The study build
-flagged four. The current build leaves all 21 quiet. On the 15 functions both
-readers wanted to split, the number with a suggestion rises from seven to
-ten. A flag only means the planner found an operation. The proposed
-boundary can still differ from what a reader wanted.
+flagged four. The current build flags one, [the locator dispatcher](index.html#d56976).
+On the 15 functions both readers wanted to split, the number with a
+suggestion rises from seven to eleven. A flag only means the planner
+found an operation. The proposed boundary can still differ from what a
+reader wanted.
 
 The counts include every example in each sample. **Leave alone** hides
 marked examples when browsing and has no effect on the analyzer or votes.
@@ -16,6 +17,9 @@ marked examples when browsing and has no effect on the analyzer or votes.
 | [Block spacing](index.html#8728ed/caller) | 141–146 and 156–169 | The class method can take `blocks` and return `lines`. Header and footer choices stay visible. The block lookup remains a separate suggestion. |
 | [Alias validation](index.html#8df51c/caller) | 586–601 | A helper can report a problem without deciding when to report the error or delete the alias. The nested resolver remains in its original scope. |
 | [Menu traversal](index.html#ce577d/caller) | 1643–1670 | Both readers chose this range. The lookup, label matching and submenu traversal move together. The caller keeps the empty-path, list, check and trigger decisions. |
+| [Code include](index.html#fe2413/caller) | 303–332 | The caller handles lookup failures, then returns the result of building nodes and optional links. The helper keeps the conditional unindent and all logging in place. |
+| [Action hierarchy](index.html#692aea/caller) | 347–368 | Both readers chose this range. The caller sees one validated cache key. The second lookup can replace the result of the first. |
+| [Locator strategies](index.html#d56976/caller) | 204–210, 212–217 and 218–225 | All three choices stay visible. Each helper can return either a populated record or a reason for rejection. The two blind readers liked the original. |
 | [Layout report](index.html#a81240/caller) | 785–793, 801–812, 814–820, 822–841 and 843–859 | Both readers independently chose the tab-order range at 822–841. RTB also suggests measurement, rows, columns and label pairs. The last two sections both append text and return structured data. |
 | [Recursive help](index.html#06b0fb/caller) | 45–54 | Usage formatting moves behind one call. Traversal and recursion stay together. |
 | [Numbers](index.html#110771), [palette](index.html#028444) and [summary](index.html#a48786) | No suggestion | Inspect **Study** to see the former guard-only caller, split palette updates and final join. |
@@ -34,13 +38,14 @@ The two orders are a check for presentation bias on one pair.
 | [Layout](index.html#a81240/rewrites) | Guided | Guided | Guided | 14 per version |
 | [Widget aliases](index.html#8df51c/rewrites) | Unaided | Different votes | Unaided | 12 per version |
 | [Menu traversal](index.html#ce577d/rewrites) | Guided | Unaided, tie | Guided | 29 scenarios and 828 injected failures per version |
+| [Locator strategies](index.html#d56976/rewrites) | Unaided | Unaided, tie | Unaided | 10 scenarios and 13 injected failures per version |
 
 The guided layout caller names all five operations and also separates
 the header and tab selection. The unaided version keeps the report
 inline. Both alias rewrites extract the same `_alias_problem` helper.
 The unaided version also names `resolve_change` in a later loop, which
 both votes favored. In [separate comparisons](read-change.md) against the
-originals, both rewrites of all three functions won in both orders.
+originals, both rewrites of the layout, alias and menu functions won in both orders.
 
 For `menu_path`, the guided caller replaces the traversal with one
 `_walk_menu_path` call. The unaided caller keeps the loop and extracts
@@ -50,6 +55,16 @@ rule easier to edit. The other ties the implementations. Both identify
 the same misleading docstring in the guided helper. After a match,
 `current` can be the newly opened menu or submenu. The comparison keeps
 the submitted text intact.
+
+For `_simple_candidate`, Haiku follows all three ranges. Its unaided
+version adds spacing and renames two locals. Sonnet prefers seeing the
+rejection rules and fields in one place in both orders. It also points
+out the cost of passing a partially built dictionary to each helper.
+Against the original, the split wins once and ties once. The unaided
+version ties twice. The [locator tests](../../test_simple_candidate.py)
+check the returned fields in order, rejection messages and failed
+widget lookups. The two requests share the runner's instructions to
+preserve behavior, evaluation order and the public API.
 
 The checks use controlled stand-ins. They compare results, mutations,
 ordered calls and failures. The layout scenarios assume a stable registry.
@@ -91,21 +106,21 @@ The **Study** choice retains the original proposals, votes and comparisons.
 ## How often did a first plan change?
 
 The rerun uses the same 361 parseable files from 21 pinned repositories.
-Of 4,057 definitions, 303 received a suggestion originally and 288 receive
-one now. There are 26 new abstentions, eleven new suggestions and five
+Of 4,057 definitions, 303 received a suggestion originally and 291 receive
+one now. There are 26 new abstentions, fourteen new suggestions and five
 changed first plans on previously flagged functions. The 1,068 definitions
-with 12–60 body lines have 181 suggestions in the study and 183 now.
+with 12–60 body lines have 181 suggestions in the study and 185 now.
 
 | Independent readings of each original | Study flagged | Current flagged | Current quiet |
 | --- | ---: | ---: | ---: |
-| Both clear | 4 | 0 | 21 |
-| Both want a split | 7 | 10 | 5 |
+| Both clear | 4 | 1 | 20 |
+| Both want a split | 7 | 11 | 4 |
 | Both want another change | 4 | 4 | 4 |
-| Different verdicts | 11 | 10 | 14 |
-| **Total** | **26** | **24** | **44** |
+| Different verdicts | 11 | 11 | 13 |
+| **Total** | **26** | **27** | **41** |
 
 The 92 additional follow-up reviews concentrate on short callers and
-matched comparisons. Across all 160 excerpts, 24 first plans change.
+matched comparisons. Across all 160 excerpts, 27 first plans change.
 Nineteen become quiet. Sonnet previously rated 17 of those proposals
 **skip** and two **revise**. The 160 excerpts match the first plans
 from their complete files. The [refresh command](../../../documentation/designs/self_evaluation.md#reviewing-recommendations-on-original-functions)
