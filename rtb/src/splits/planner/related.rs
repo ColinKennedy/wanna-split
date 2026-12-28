@@ -17,7 +17,7 @@ pub(super) fn top_level<'a>(body: &'a [Stmt], split: &Split) -> Option<(&'a [Stm
         .then_some((inside, after))
 }
 
-fn reads(expr: &Expr, name: &str) -> bool {
+pub(super) fn reads(expr: &Expr, name: &str) -> bool {
     inputs(expr).any(|n| n == name)
 }
 

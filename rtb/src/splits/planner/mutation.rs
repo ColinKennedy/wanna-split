@@ -51,7 +51,12 @@ pub(super) fn changes_container(expr: &Expr) -> bool {
 /// Check a value or condition that must not perform another write.
 /// Include nested calls, such as a default popped inside a reader call.
 pub(super) fn has_write(expr: &Expr) -> bool {
-    any_over_expr(expr, |e| e.is_named_expr() || changes_container(e))
+    any_over_expr(expr, writes)
+}
+
+/// A write within an expression, including a call used as a value.
+pub(super) fn writes(expr: &Expr) -> bool {
+    expr.is_named_expr() || changes_container(expr)
 }
 
 pub(super) fn target(

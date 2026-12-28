@@ -70,6 +70,7 @@ fn update(body: &[Stmt]) -> Option<(&str, &str)> {
             .any(|k| k.arg.is_none() || !k.value.is_literal_expr())
         || !(field.slice.is_name_expr() || field.slice.is_literal_expr())
         || has_write(&write.value)
+        || has_write(&finish.value)
         || !reads_field(&write.value, item, &field.slice)
         || !is_dotted_name(&call.func)
         || !call.arguments.keywords.is_empty()

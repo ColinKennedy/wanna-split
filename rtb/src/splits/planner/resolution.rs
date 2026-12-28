@@ -62,9 +62,7 @@ pub(super) fn guarded_result(body: &[Stmt]) -> Option<ruff_text_size::TextRange>
         || ComparableExpr::from(first.func.as_ref()) != ComparableExpr::from(second.func.as_ref())
         || !matches!(second.arguments.args.as_ref(), [arg] if ComparableExpr::from(arg) == ComparableExpr::from(default))
         || field.value.as_name_expr()?.id != name
-        || ruff_python_ast::helpers::any_over_body(&body[..5], |e| {
-            e.is_named_expr() || super::mutation::changes_container(e)
-        })
+        || ruff_python_ast::helpers::any_over_body(&body[..5], super::mutation::writes)
     {
         return None;
     }

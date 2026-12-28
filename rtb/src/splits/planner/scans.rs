@@ -1,15 +1,12 @@
 //! A complete search or duplicate check can own a single loop variable.
 //! Require evidence from the test, the exit and the result of the scan.
-use super::{assignment, inputs, siblings, Split};
-use crate::dataflow::has_assignment;
-use ruff_python_ast::{BoolOp, CmpOp, Expr, Stmt};
+use super::{assignment, inputs, mutation::writes, siblings, Split};
+use ruff_python_ast::{helpers::any_over_body, BoolOp, CmpOp, Expr, Stmt};
 
 pub(super) fn lookup(body: &[Stmt], split: &Split, hidden: &[String]) -> bool {
-    let (Some([Stmt::For(scan), finish]), [item], [out]) = (
-        siblings(body, split.range),
-        hidden,
-        split.outputs.as_slice(),
-    ) else {
+    let (Some(run @ [Stmt::For(scan), finish]), [item], [out]) =
+        (siblings(body, split), hidden, split.outputs.as_slice())
+    else {
         return false;
     };
     let [Stmt::If(found)] = scan.body.as_slice() else {
@@ -23,20 +20,17 @@ pub(super) fn lookup(body: &[Stmt], split: &Split, hidden: &[String]) -> bool {
         && matches!(scan.orelse.as_slice(), [Stmt::Raise(_)])
         && found.elif_else_clauses.is_empty()
         && matches!(found.body.as_slice(), [Stmt::Break(_)])
-        && !has_assignment(&found.test)
+        && !any_over_body(run, writes)
         && inputs(&found.test).any(|name| name == item)
         && assignment(finish).is_some_and(|(name, value)| {
-            name == out
-                && !value.is_name_expr()
-                && !has_assignment(value)
-                && inputs(value).any(|n| n == item)
+            name == out && !value.is_name_expr() && inputs(value).any(|n| n == item)
         })
 }
 
 /// Equalities must compare the same two records throughout. Require
 /// derived collections on both sides, not just a short list of fields.
 pub(super) fn duplicate_check(body: &[Stmt], split: &Split, hidden: &[String]) -> bool {
-    let (Some([Stmt::For(scan)]), [item]) = (siblings(body, split.range), hidden) else {
+    let (Some(run @ [Stmt::For(scan)]), [item]) = (siblings(body, split), hidden) else {
         return false;
     };
     let [Stmt::If(guard)] = scan.body.as_slice() else {
@@ -52,7 +46,7 @@ pub(super) fn duplicate_check(body: &[Stmt], split: &Split, hidden: &[String]) -
         || !matches!(guard.body.as_slice(), [Stmt::Raise(_)])
         || test.op != BoolOp::And
         || test.values.len() < 2
-        || has_assignment(&guard.test)
+        || any_over_body(run, writes)
         || split.inputs.len() > 3
     {
         return false;
@@ -66,14 +60,12 @@ pub(super) fn duplicate_check(body: &[Stmt], split: &Split, hidden: &[String]) -
         let [right] = pair.comparators.as_ref() else {
             return false;
         };
-        let Some(peer) = split
-            .inputs
-            .iter()
-            .find(|n| inputs(right).any(|id| id == *n))
-        else {
+        let mut peers = inputs(right).filter(|n| split.inputs.iter().any(|input| n == input));
+        let Some(peer) = peers.next() else {
             return false;
         };
-        if pair.ops.as_ref() != [CmpOp::Eq]
+        if peers.next().is_some()
+            || pair.ops.as_ref() != [CmpOp::Eq]
             || !inputs(&pair.left).any(|n| n == item)
             || compared.replace(peer).is_some_and(|prev| prev != peer)
         {

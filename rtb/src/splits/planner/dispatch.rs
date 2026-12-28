@@ -49,8 +49,7 @@ pub(super) fn ordered(body: &[Stmt], split: &Split, hidden: &[String]) -> bool {
     {
         return false;
     }
-    let Some(run @ [Stmt::If(choice), setup @ .., Stmt::For(step)]) = siblings(body, split.range)
-    else {
+    let Some(run @ [Stmt::If(choice), setup @ .., Stmt::For(step)]) = siblings(body, split) else {
         return false;
     };
     let ([filtered], [other]) = (choice.body.as_slice(), choice.elif_else_clauses.as_slice())
@@ -79,6 +78,7 @@ pub(super) fn ordered(body: &[Stmt], split: &Split, hidden: &[String]) -> bool {
         || clause.is_async
         || ComparableExpr::from(source) != ComparableExpr::from(&clause.iter)
         || !reads(&step.iter, items)
+        || !super::scope::simple_target(&step.target)
         || step.is_async
         || !step.orelse.is_empty()
         || !hidden.iter().any(|name| name == items)
@@ -88,11 +88,19 @@ pub(super) fn ordered(body: &[Stmt], split: &Split, hidden: &[String]) -> bool {
                 hidden.iter().any(|h| h == n) && (v.is_literal_expr() || reads(v, items))
             })
         })
-        || any_over_body(run, |e| e.is_named_expr() || mutation::changes_container(e))
+        || any_over_body(run, mutation::writes)
     {
         return false;
     }
+    // A repeated label unrelated to the selected item is not a reason
+    // to include selection or claim a five-argument operation.
+    let item = match step.target.as_ref() {
+        Expr::Tuple(pair) => pair.elts.last().and_then(Expr::as_name_expr),
+        expr => expr.as_name_expr(),
+    };
+    let Some(item) = item else { return false };
     let mut deliveries = 0;
+    let mut sends_item = false;
     for stmt in &step.body {
         let local = |s| assignment(s).is_some_and(|(n, _)| hidden.iter().any(|h| h == n));
         match stmt {
@@ -112,13 +120,18 @@ pub(super) fn ordered(body: &[Stmt], split: &Split, hidden: &[String]) -> bool {
                 {
                     return false;
                 }
+                sends_item |= send
+                    .arguments
+                    .args
+                    .iter()
+                    .any(|a| reads(a, item.id.as_str()));
                 deliveries += 1;
             }
             _ if local(stmt) => {}
             _ => return false,
         }
     }
-    deliveries >= 2
+    deliveries >= 2 && sends_item
 }
 
 pub(super) fn populates(body: &[Stmt], split: &Split, hidden: &[String]) -> bool {

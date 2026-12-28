@@ -21,7 +21,7 @@ fn staged_map(list: &ExprListComp, source: &str) -> bool {
     };
     !outer.is_async
         && !inner.is_async
-        && pair.elts.len() == 2
+        && matches!(pair.elts.as_slice(), [Expr::Name(a), Expr::Name(b)] if a.id != b.id)
         && values.elts.len() == 2
         && inputs(&inner.iter).any(|n| n == source)
         && values.elts.iter().all(|e| reads(e, &inner.target))
@@ -59,7 +59,7 @@ pub(super) fn staged(body: &[Stmt], split: &Split) -> bool {
     if !split.updated.is_empty() || split.raises {
         return false;
     }
-    match (siblings(body, split.range), split.returns) {
+    match (siblings(body, split), split.returns) {
         (Some([step]), Returns::Never) if split.moved.is_empty() => {
             let (Some((output, expr)), [result]) = (assignment(step), split.outputs.as_slice())
             else {

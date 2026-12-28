@@ -4,8 +4,8 @@ mod partition;
 
 use super::{
     assignment, inputs,
-    mutation::{changes_container, has_write},
-    related::top_level,
+    mutation::{changes_container, has_write, writes},
+    related::{reads, top_level},
     scope::{simple_target, ScopeBarriers},
     sections::append_receiver,
     Operation, Returns, Split, Syntax,
@@ -41,10 +41,6 @@ pub(super) fn collects(call: &ExprCall, barriers: &ScopeBarriers) -> bool {
         && !clause.is_async
         && simple_target(&clause.target)
         && !has_write(argument)
-}
-
-fn writes(expr: &Expr) -> bool {
-    expr.is_named_expr() || changes_container(expr)
 }
 
 /// A table or list can be filled explicitly. An update to an input,
@@ -89,10 +85,6 @@ pub(super) fn hidden_writes(body: &[Stmt], split: &Split, syntax: &Syntax) -> bo
         }
         _ => writes(e),
     })
-}
-
-fn reads(expr: &Expr, name: &str) -> bool {
-    inputs(expr).any(|n| n == name)
 }
 
 /// A single private series can connect a lookup table and a formatted

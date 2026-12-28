@@ -1,10 +1,19 @@
 //! Keep the final store in the caller, after evaluating the entire RHS.
-use super::{
-    assignment, scope::ScopeBarriers, siblings, CallerAssignment, Dataflow, Split, Syntax,
-};
+use super::{assignment, scope::ScopeBarriers, CallerAssignment, Dataflow, Split, Syntax};
 use ruff_python_ast::{Expr, Stmt, StmtFor};
 use ruff_text_size::{Ranged, TextRange, TextSize};
 use std::collections::HashMap;
+
+/// Ruff excludes redundant parentheses from expression ranges. If they
+/// enabled implicit line continuation, restore it in the suggested return.
+fn expression(source: &str, range: TextRange) -> String {
+    let text = &source[range];
+    if text.contains('\n') {
+        format!("({text})")
+    } else {
+        text.to_owned()
+    }
+}
 
 #[derive(Default)]
 pub(super) struct Stores<'a>(HashMap<TextSize, &'a StmtFor>);
@@ -107,8 +116,8 @@ impl<'a> Stores<'a> {
         Some((
             range,
             CallerAssignment {
-                target: source[target.range()].to_owned(),
-                value: source[store.value.range()].to_owned(),
+                target: expression(source, target.range()),
+                value: expression(source, store.value.range()),
             },
         ))
     }
@@ -127,15 +136,13 @@ pub(super) fn field_total(
     let [output] = split.outputs.as_slice() else {
         return None;
     };
-    let [init, .., Stmt::For(scan)] = siblings(body, split.range)? else {
+    let (run @ [init, .., Stmt::For(scan)], [Stmt::Assign(store), ..]) =
+        super::related::top_level(body, split)?
+    else {
         return None;
     };
     let (name, initial) = assignment(init)?;
     let Stmt::AugAssign(add) = scan.body.last()? else {
-        return None;
-    };
-    let after = body.partition_point(|s| s.end() <= split.range.end());
-    let Stmt::Assign(store) = body.get(after)? else {
         return None;
     };
     let [Expr::Attribute(field)] = store.targets.as_slice() else {
@@ -147,6 +154,8 @@ pub(super) fn field_total(
     if name != output
         || !initial.is_number_literal_expr()
         || !scan.orelse.is_empty()
+        || !super::scope::simple_target(&scan.target)
+        || ruff_python_ast::helpers::any_over_body(run, super::mutation::writes)
         || add.target.as_name_expr()?.id.as_str() != output
         || scale.left.as_name_expr()?.id.as_str() != output
         || !scale.right.is_number_literal_expr()
@@ -165,8 +174,8 @@ pub(super) fn field_total(
     Some((
         range,
         CallerAssignment {
-            target: source[field.range()].to_owned(),
-            value: source[store.value.range()].to_owned(),
+            target: expression(source, field.range()),
+            value: expression(source, store.value.range()),
         },
     ))
 }

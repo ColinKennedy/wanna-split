@@ -56,6 +56,7 @@ fn direct_indexed_updates_also_share_a_helper() {
 
 #[test]
 fn a_shared_write_includes_the_receiver_and_the_exact_following_action() {
+    no_shared_helper(&RESTORE.replace("notify.changed", "notify.pop"));
     for (old, new) in [
         ("notify.changed(result)", "notify.changed(source)"),
         ("notify.changed(result)", "notify.saved(result)"),

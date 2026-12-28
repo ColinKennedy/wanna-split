@@ -48,6 +48,14 @@ fn a_sort_key_must_be_local_and_the_whole_loop_must_consume_the_selection() {
         ORDERED.replace("enumerate(tracks", "enumerate(album.tracks"),
         ORDERED.replace("self.preview", "another.preview"),
         ORDERED.replace("marker + song.name", "colors.pop()"),
+        ORDERED
+            .replace("for i, song", "for i, album.current")
+            .replace("song.name", "album.current.name")
+            .replace(
+                "stream, song, colors",
+                "stream, marker, album.current, colors",
+            ),
+        ORDERED.replace("stream, song, colors", "stream, marker, colors"),
     ] {
         assert!(
             analyze(&source, 3)
@@ -82,6 +90,12 @@ fn a_search_must_find_an_item_or_raise_before_producing_the_value() {
     assert_eq!(op.hidden, ["member"]);
     for source in [
         LOOKUP.replace("address(team, member)", "address(team, identifier)"),
+        LOOKUP.replace("address(team, member)", "team.pop(member)"),
+        LOOKUP.replace(
+            "address(team, member)",
+            "address(team, member, 'events' in dir())",
+        ),
+        LOOKUP.replace("== identifier:", "== identifier.pop():"),
         LOOKUP.replace("raise LookupError(identifier)", "pass"),
         LOOKUP.replace("notify(mailbox, urgent)", "notify(mailbox, urgent, member)"),
         LOOKUP.replace("events.pending()", "(fetch(k) for k in events)"),
@@ -113,6 +127,11 @@ fn compare_derived_collections_for_one_pair_without_moving_the_append() {
     assert_eq!(check.hidden, ["prior"]);
     for source in [
         RECORDS.replace("candidate.tags", "at.tags"),
+        RECORDS.replace("candidate.tags", "candidate.tags.pop()"),
+        RECORDS.replace("Conflict(at)", "Conflict(at.pop())"),
+        RECORDS
+            .replace("candidate.tags}", "db.tags if at}")
+            .replace("candidate.keys}", "candidate.keys if at}"),
         RECORDS.replace("{v.id for v in prior.tags}", "prior.tags"),
         RECORDS.replace("raise Conflict(at)", "continue"),
         RECORDS.replace("append(candidate)", "append(prior)"),
@@ -144,6 +163,14 @@ fn finish_the_reduction_in_the_helper_and_publish_its_value_in_the_caller() {
     assert_eq!(assignment.value, "total / 4");
     assert!(op.hidden.contains(&"total".into()));
     assert!(render(&found, Style::Review).contains("return total / 4"));
+    let wrapped = TOTAL.replace("total / 4", "(total\n        / 4)");
+    let found = analyze(&wrapped, 1).unwrap();
+    let assignment = found[0].plans[0][0].assignment.as_ref().unwrap();
+    let function = format!("def calculate():\n    return {}\n", assignment.value);
+    assert!(
+        ruff_python_parser::parse_module(&function).is_ok(),
+        "{function}"
+    );
 }
 
 #[test]
@@ -151,6 +178,7 @@ fn do_not_hide_a_reused_sum_or_move_a_second_calculation() {
     for source in [
         TOTAL.replace("update(self)", "update(self, total)"),
         TOTAL.replace("total / 4", "total / factor()"),
+        TOTAL.replace("data[lo:hi]", "data.pop(lo)"),
         TOTAL.replace("values[1:]", "values[index():]"),
         TOTAL.replace("a.price", "other.price"),
         TOTAL.replace("a.price", "a.calculate()"),

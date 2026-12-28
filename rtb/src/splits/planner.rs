@@ -113,11 +113,8 @@ fn assignment(stmt: &Stmt) -> Option<(&str, &Expr)> {
 }
 
 /// Require a complete sequence here, not a subsequence of an inner suite.
-fn siblings(body: &[Stmt], range: TextRange) -> Option<&[Stmt]> {
-    let first = body.partition_point(|s| s.end() <= range.start());
-    let rest = &body[first..];
-    let run = &rest[..rest.partition_point(|s| s.end() <= range.end())];
-    (run.first()?.start() == range.start() && run.last()?.end() == range.end()).then_some(run)
+fn siblings<'a>(body: &'a [Stmt], split: &Split) -> Option<&'a [Stmt]> {
+    related::top_level(body, split).map(|(run, _)| run)
 }
 
 /// A comprehension variable with the same spelling is not evidence.
@@ -416,6 +413,13 @@ impl<'a> Visitor<'a> for Syntax<'a> {
             }
         }
         match expr {
+            Expr::Call(call)
+                if call.arguments.is_empty()
+                    && matches!(call.func.as_ref(), Expr::Name(n) if n.id == "dir") =>
+            {
+                self.sensitive = true;
+                return;
+            }
             Expr::Call(sort) if !self.nested_scope && dispatch::sorted_input(sort).is_some() => {
                 // The key reads only its own parameter. Neither binding is
                 // an input or a local of the surrounding function.
@@ -723,7 +727,7 @@ fn candidate(
         return Some(Candidate {
             range,
             substantive: Some(range),
-            size: siblings(body, range)?.len(),
+            size: siblings(body, &split)?.len(),
             value: 4 * hidden.len() - split.inputs.len(),
             op: Operation {
                 start,
@@ -750,7 +754,7 @@ fn candidate(
         return Some(Candidate {
             range,
             substantive: Some(range),
-            size: siblings(body, range)?.len(),
+            size: siblings(body, &split)?.len(),
             value: 4,
             op: Operation {
                 start,
@@ -780,13 +784,13 @@ fn candidate(
             let [output] = split.outputs.as_slice() else {
                 return None;
             };
-            let run = siblings(body, range)?;
+            let run = siblings(body, &split)?;
             if assignment(run.last()?)?.0 != output
                 || split.inputs.len() != 1
                 || !split.updated.is_empty()
                 || split.moved.len() < 4
                 || split.raises
-                || !split.moved.iter().all(|n| syntax.confined(n, range))
+                || hidden != split.moved
                 || barriers.excludes(&split)
             {
                 return None;

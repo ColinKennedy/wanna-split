@@ -19,6 +19,9 @@ fn finish_all_lookups_before_constructing_records() {
     assert!(op.hidden.is_empty() && !op.returns_branch);
     for source in [
         PAIRS.replace("lookup(entry)", "lookup(policy)"),
+        PAIRS
+            .replace("entry, result", "entry, entry")
+            .replace("result", "entry"),
         PAIRS.replace("lookup(entry)", "schema.pop(entry)"),
         PAIRS.replace("lookup(entry)", "(later := lookup(entry))"),
         PAIRS.replace(
