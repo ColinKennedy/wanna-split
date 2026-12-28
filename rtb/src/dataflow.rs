@@ -350,6 +350,7 @@ impl Tracer {
         let locals = nested.find_locals().without(&nested.flow.shared);
         self.record_nested(&nested, &locals, &function.name);
         self.record_write(&function.name, true);
+        self.record_own_capture(&nested, &locals, &function.name);
     }
 
     fn visit_class(&mut self, class: &StmtClassDef) {
@@ -367,6 +368,21 @@ impl Tracer {
         nested.visit_block(&class.body);
         self.record_nested(&nested, &NameSet::default(), &class.name);
         self.record_write(&class.name, true);
+        self.record_own_capture(&nested, &NameSet::default(), &class.name);
+    }
+
+    /// Record that code which refers to itself notices when its name is replaced,
+    /// as in `visit = cache(visit)`.
+    fn record_own_capture(&mut self, nested: &Tracer, locals: &NameSet, own_name: &str) {
+        let refers_to_itself = nested.flow.steps.iter().any(|step| {
+            matches!(step.event, Event::Read(name)
+                if !locals.contains(name) && nested.flow.names[name] == own_name)
+        });
+
+        if refers_to_itself {
+            let id = self.find_id(own_name);
+            self.add_step(Event::Capture([id].into_iter().collect()));
+        }
     }
 
     /// Record what the code in `nested` uses from the function around it.
@@ -415,6 +431,12 @@ impl Tracer {
 
         if !self.finished.contains(&range) {
             self.record_capture(start);
+            // A generator can still write `last` in `(last := item)` much later.
+            for index in start..self.flow.steps.len() {
+                if let Event::Write(name) = self.flow.steps[index].event {
+                    self.flow.entangled.insert(name);
+                }
+            }
         }
     }
 
@@ -557,6 +579,7 @@ impl Tracer {
 
         for item in &node.items {
             self.visit_with_item(item);
+            self.await_if(node.is_async);
             self.add_risky_step(Event::Nothing);
         }
 
@@ -649,7 +672,12 @@ impl Tracer {
                 self.record_write(name, true);
             }
 
+            let left = self.jumps.len();
             self.visit_block(&details.body);
+
+            if let Some(name) = &details.name {
+                self.expire_on_jumps(left, name);
+            }
 
             if let Some(name) = details.name.as_ref().filter(|_| !self.open.is_empty()) {
                 let id = self.find_id(name);
@@ -677,6 +705,24 @@ impl Tracer {
             self.tries -= 1;
             self.visit_finally(first, &node.finalbody);
         }
+    }
+
+    /// End `name` for the jumps since `first`, which leave its `except ... as` early.
+    fn expire_on_jumps(&mut self, first: usize, name: &str) {
+        let id = self.find_id(name);
+        let open = std::mem::take(&mut self.open);
+
+        for kind in Jump::ALL {
+            let from = self.take_jumps(first, kind);
+
+            if !from.is_empty() {
+                self.land(&from, kind.route());
+                self.add_step(Event::Expire(id));
+                self.jump(kind);
+            }
+        }
+
+        self.open = open;
     }
 
     /// Visit `body` once for each way to reach it, since it then goes on that way.
@@ -791,6 +837,32 @@ fn is_calling_functions_now(call: &ExprCall) -> bool {
     match call.func.as_ref() {
         Expr::Name(name) => matches!(name.id.as_str(), "sorted" | "min" | "max"),
         Expr::Attribute(attribute) => attribute.attr.as_str() == "sort",
+        _ => false,
+    }
+}
+
+/// Check if a call uses up a generator before it returns. Anything else, such as
+/// `chain`, may hold on to the generator and read its variables later.
+fn is_using_up_generators(call: &ExprCall) -> bool {
+    match call.func.as_ref() {
+        Expr::Name(name) => matches!(
+            name.id.as_str(),
+            "all"
+                | "any"
+                | "dict"
+                | "frozenset"
+                | "list"
+                | "max"
+                | "min"
+                | "next"
+                | "set"
+                | "sorted"
+                | "sum"
+                | "tuple"
+        ),
+        Expr::Attribute(attribute) => {
+            matches!(attribute.attr.as_str(), "extend" | "join" | "update")
+        }
         _ => false,
     }
 }
@@ -1005,12 +1077,14 @@ impl<'a> Visitor<'a> for Tracer {
             }
             Expr::Call(call) => {
                 let calls_functions = is_calling_functions_now(call);
+                let uses_generators = is_using_up_generators(call);
                 let arguments = call.arguments.iter_source_order();
                 self.finished.extend(
                     arguments
                         .map(ruff_python_ast::ArgOrKeyword::value)
                         .filter(|value| {
-                            value.is_generator_expr() || (calls_functions && value.is_lambda_expr())
+                            (uses_generators && value.is_generator_expr())
+                                || (calls_functions && value.is_lambda_expr())
                         })
                         .map(Ranged::range),
                 );

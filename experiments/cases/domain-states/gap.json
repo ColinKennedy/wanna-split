@@ -1,0 +1,10 @@
+{
+  "source": {
+    "found": [[8, 17], [19, 32]],
+    "reason": "Finds the second and third helper. The first hides only a small function."
+  },
+  "reference": {
+    "found": [[7, 10]],
+    "reason": "The range is the whole inner loop."
+  }
+}

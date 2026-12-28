@@ -1,0 +1,10 @@
+{
+  "source": {
+    "found": [[11, 19], [20, 29], [35, 49]],
+    "reason": "Finds the first helper. A range that also takes the `if` around the second wins. The last suggestion is the main loop of the function."
+  },
+  "reference": {
+    "found": [[74, 99]],
+    "reason": "The range is the main loop of a long function along with its setup."
+  }
+}

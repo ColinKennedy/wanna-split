@@ -543,14 +543,18 @@ class _Inliner:
             raise Unsupported(ast.unparse(call))
         _Rename(choices.locals).visit(helper)
         arguments = helper.args
+        if arguments.vararg or arguments.kwarg:
+            raise Unsupported(f"{helper.name} collects its arguments")
         formals = [item.arg for item in (*arguments.posonlyargs, *arguments.args)]
         decorators = set(map(ast.unparse, helper.decorator_list))
         if decorators - {"staticmethod", "classmethod"}:
             raise Unsupported(f"Inlining {helper.name} loses {sorted(decorators)}")
         is_static = "staticmethod" in decorators
         receiver = getattr(call.func, "value", None)
-        if receiver and not is_static and formals.pop(0) != receiver.id:
-            raise Unsupported(f"{helper.name} renames {receiver.id}")
+        if receiver and not is_static:
+            if formals[:1] != [receiver.id]:
+                raise Unsupported(f"{helper.name} renames {receiver.id}")
+            formals = formals[1:]
         given = dict(zip(formals, call.args))
         for keyword in call.keywords:
             given[choices.locals.get(keyword.arg, keyword.arg)] = keyword.value

@@ -1,4 +1,5 @@
 //! Exercise the new planner independently of reading-time scores and model calls.
+use read_that_back::splits::planner::evidence::names::survey;
 use read_that_back::splits::planner::{analyze, render, Operation, Style};
 
 const SHIPPING: &str = include_str!("../../experiments/cases/shipping/source.py");
@@ -203,13 +204,36 @@ fn renaming_locals_does_not_move_boundaries() {
 }
 
 #[test]
-fn dynamic_scope_and_stored_generators_block_extraction() {
-    for expression in ["locals ()", "(rate for _ in items)"] {
-        let source = SHIPPING.replace(
-            "return max(cost, carrier[\"minimum\"])",
-            &format!("return {expression}"),
+fn dynamic_scope_blocks_extraction_and_a_returned_generator_does_not() {
+    let ending = "return max(cost, carrier[\"minimum\"])";
+    let source = SHIPPING.replace(ending, "return locals ()");
+    assert!(analyze(&source, 3).unwrap().is_empty());
+    let source = SHIPPING.replace(ending, "return (rate for _ in items)");
+    let findings = analyze(&source, 1).unwrap();
+    assert_eq!(ranges(&findings[0].plans[0]), [(2, 9), (11, 18)]);
+}
+
+#[test]
+fn a_range_cannot_take_a_value_that_delayed_code_reads_too_early() {
+    let ending = "return max(cost, carrier[\"minimum\"])";
+    for expression in ["lambda: rate", "(rate for _ in items)"] {
+        // Nothing replaces the rate before it is read, so a helper can find it.
+        let source = SHIPPING.replace(ending, &format!("return {expression}"));
+        let movable = survey(&source).unwrap();
+        assert!(movable.iter().any(|r| (r.start, r.end) == (2, 9)));
+        // Here the delayed code has to see a rate that is only found later.
+        let source = source.replacen(
+            "    destination =",
+            &format!("    rate = 0\n    delayed = {expression}\n    destination ="),
+            1,
         );
-        assert!(analyze(&source, 3).unwrap().is_empty(), "{expression}");
+        for range in survey(&source).unwrap() {
+            let takes_delayed = (range.start..=range.end).contains(&3);
+            assert!(
+                range.end < 3 || takes_delayed || range.outputs != ["rate"],
+                "{expression}: {range:?}"
+            );
+        }
     }
 }
 

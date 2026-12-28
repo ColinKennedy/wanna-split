@@ -256,7 +256,10 @@ struct Uses {
     changed: NameSet,
     /// Everything that is read, written or changed.
     touched: NameSet,
+    /// Left without a value by `del` or at the end of `except ... as`.
     deleted: NameSet,
+    /// Left without a value at the end of `except ... as`, but not by `del`.
+    expired: NameSet,
     raises: bool,
     returns: bool,
     awaits: bool,
@@ -281,7 +284,11 @@ impl Uses {
                 Event::Raise => uses.raises = true,
                 // Leaving an exception handler clears its target, even if
                 // that name previously held a value the caller still reads.
-                Event::Delete(name) | Event::Expire(name) => uses.deleted.insert(name),
+                Event::Delete(name) => uses.deleted.insert(name),
+                Event::Expire(name) => {
+                    uses.deleted.insert(name);
+                    uses.expired.insert(name);
+                }
                 Event::Await => uses.awaits = true,
                 Event::Nothing | Event::NotNone(_) | Event::Capture(_) => {}
             }
@@ -316,6 +323,8 @@ struct Crossing {
     unready: NameSet,
     /// Written, and then needed by code that an error or a `return` leads to.
     lost: NameSet,
+    /// Needed by code that an error or a `return` leads to, no matter who wrote it.
+    needed_early: NameSet,
     /// Used by a nested function from before the run.
     captured_before: NameSet,
     /// Used by a nested function from the run, and given another value later.
@@ -474,13 +483,26 @@ impl Run<'_> {
     /// Check if both sides would have their own copy of what must be one variable.
     fn is_torn(&self, crossing: &Crossing) -> bool {
         let written = self.join(|uses| &uses.written);
-        let deleted = self.join(|uses| &uses.deleted);
 
-        !crossing.lost.is_empty()
+        self.misses_update(crossing)
             || !crossing.changed_after_capture.is_empty()
             || !written.and(&crossing.captured_before).is_empty()
-            || !deleted.and(&crossing.needed).is_empty()
             || self.is_entangled()
+    }
+
+    /// Check if the code around this run would miss what happened to a name.
+    ///
+    /// Both sides hold the same object, so changing it in place needs nothing
+    /// back. A name that gets another value, even by `+=`, is an output and its
+    /// old value is an input wherever a path keeps it. Neither works if an error
+    /// leads to code that reads the new value, because a function that raises
+    /// gives nothing back, or if the name has no value once the run is over.
+    fn misses_update(&self, crossing: &Crossing) -> bool {
+        let unbound = self.join(|uses| &uses.deleted);
+
+        !crossing.lost.is_empty()
+            || !unbound.and(&crossing.needed).is_empty()
+            || !unbound.and(&crossing.needed_early).is_empty()
     }
 
     /// Check if a nested function changes a variable that is used on both sides.
@@ -705,6 +727,7 @@ impl Crossing {
             self.kept.extend(&needed.without(&after.written));
         } else {
             self.lost.extend(&after.maybe_written.and(needed));
+            self.needed_early.extend(needed);
         }
     }
 
@@ -745,3 +768,4 @@ fn ends_paragraph(source: &str, offset: TextSize) -> bool {
 }
 
 pub mod planner;
+mod safety;

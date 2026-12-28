@@ -1,0 +1,6 @@
+{
+  "source": {
+    "found": [[8, 10], [14, 18]],
+    "reason": "Finds the first helper. The second needs three inputs and returns from the function, which is weak evidence. The sentence that it starts with is suggested instead."
+  }
+}

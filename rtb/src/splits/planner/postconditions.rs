@@ -162,6 +162,7 @@ pub(super) fn finish(
     op.hidden = syntax.hidden(subject.flow, &split);
     op.outputs = split.outputs;
     Some(Candidate {
+        is_known: true,
         range,
         op,
         size,

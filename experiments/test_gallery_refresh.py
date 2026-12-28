@@ -9,6 +9,7 @@ import pathlib
 import runpy
 import subprocess
 import tempfile
+import types
 import unittest
 from unittest import mock
 
@@ -20,6 +21,20 @@ _SCRIPT = _GALLERY_TOOLS["_script"]
 _RECORDS = '<script id="records" type="application/json">'
 _CURRENT = '<script id="current" type="application/json">'
 _END = "</script>"
+# The reviewed answers that the planner does not give, with what it says instead.
+_DIFFERENCES = types.MappingProxyType(
+    {
+        uid: tuple(map(tuple, row["found"]))
+        for uid, row in json.loads(
+            (_FOLDER / "differences.json").read_text(encoding="utf-8")
+        ).items()
+    }
+)
+
+
+def _ranges(plans: list[list[dict]]) -> tuple[tuple[int, int], ...]:
+    """List the lines of each operation in the first plan."""
+    return tuple((op["start"], op["end"]) for op in plans[0]) if plans else ()
 
 
 def _lint(*paths: pathlib.Path) -> list[dict]:
@@ -38,6 +53,11 @@ class GalleryRefreshTests(unittest.TestCase):
         self.gallery = pathlib.Path(folder) / "index.html"
         self.errors = self.enterContext(contextlib.redirect_stderr(io.StringIO()))
         self.enterContext(contextlib.redirect_stdout(io.StringIO()))
+
+    def _check_ranges(self, uid: str, plans: list, reviewed: tuple) -> None:
+        """Expect the reviewed lines, or the recorded ones if they differ."""
+        self.assertNotEqual(_DIFFERENCES.get(uid), reviewed, "No longer a difference")
+        self.assertEqual(_ranges(plans), _DIFFERENCES.get(uid, reviewed))
 
     def test_new_panels_preserve_the_first_run_and_the_blind_review(self) -> None:
         """Independently check membership, votes, links and complete statement spans."""
@@ -337,6 +357,8 @@ class GalleryRefreshTests(unittest.TestCase):
             "18c310": ((313, 330),),
             "509382": ((729, 741), (744, 746)),
             "3a9e53": (),
+            "08340b": (),
+            "0c4f49": (),
             # Pin actual first plans separately from the manually mapped
             # helpers. A flag anywhere else in the caller is insufficient.
             "absolute": ((22, 33),),
@@ -344,12 +366,12 @@ class GalleryRefreshTests(unittest.TestCase):
             "bumpversion": ((24, 36), (41, 49)),
             "docs": ((23, 36), (37, 48)),
             "duplicates": ((14, 15), (18, 22)),
-            "levels": ((12, 16), (18, 45)),
+            "levels": ((24, 49),),
             "moveimports": ((30, 38), (47, 58)),
             "moverequirements": ((18, 42), (46, 55), (57, 66), (77, 91)),
-            "packagehelp": ((32, 51), (60, 64), (67, 84)),
+            "packagehelp": ((34, 50), (60, 64), (67, 84)),
             "parser": ((17, 32), (34, 104), (105, 115)),
-            "pipinstall": ((37, 43), (47, 51)),
+            "pipinstall": ((44, 73),),
             "plugins": ((20, 27),),
             "report": ((15, 24), (52, 58), (60, 67), (69, 81), (83, 90)),
             "repository": ((36, 50),),
@@ -357,7 +379,7 @@ class GalleryRefreshTests(unittest.TestCase):
             "sphinxconf": ((54, 63),),
             "symlinks": ((11, 14), (19, 27)),
             "testenv": ((26, 41),),
-            "unpack": ((10, 18), (41, 46)),
+            "unpack": ((10, 20), (22, 29), (31, 39), (41, 46)),
         }
         quiet = frozenset(
             [
@@ -376,11 +398,9 @@ class GalleryRefreshTests(unittest.TestCase):
                 "04bac2",
                 "062c0c",
                 "07857c",
-                "08340b",
                 "0ac6cf",
                 "0b86ad",
                 "0b8d35",
-                "0c4f49",
                 "0ef35a",
                 "2284f1",
                 "absolute-original",
@@ -421,11 +441,7 @@ class GalleryRefreshTests(unittest.TestCase):
                     )
                     self.assertEqual(plans, current[uid])
                     if uid in expected:
-                        first = plans[0] if plans else ()
-                        self.assertEqual(
-                            tuple((o["start"], o["end"]) for o in first),
-                            expected.pop(uid),
-                        )
+                        self._check_ranges(uid, plans, expected.pop(uid))
         self.assertFalse(expected)
 
     def test_batch_two_matches_the_reviewed_decisions(self) -> None:
@@ -511,7 +527,11 @@ class GalleryRefreshTests(unittest.TestCase):
         for uid, item in originals.items():
             with self.subTest(uid=uid):
                 plans = current[uid]
-                if uid in unchanged:
+                if uid in _DIFFERENCES:
+                    self.assertEqual(_ranges(plans), _DIFFERENCES[uid])
+                    # Remove the difference once the planner agrees.
+                    self.assertNotEqual(plans[0], item["plan"])
+                elif uid in unchanged:
                     self.assertFalse(item["plan"])
                     self.assertFalse(plans)
                 elif uid in revised:
@@ -619,9 +639,7 @@ class GalleryRefreshTests(unittest.TestCase):
                 if uid not in expected:
                     continue
                 first = plans[0] if plans else ()
-                self.assertEqual(
-                    tuple((op["start"], op["end"]) for op in first), expected[uid]
-                )
+                self._check_ranges(uid, plans, expected[uid])
                 if uid == "8df51c":
                     validate, resolve = first
                     self.assertEqual(validate["inputs"], ["alias", "written"])

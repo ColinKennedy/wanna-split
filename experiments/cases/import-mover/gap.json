@@ -1,0 +1,10 @@
+{
+  "source": {
+    "found": [[2, 9], [12, 22], [23, 33], [34, 39]],
+    "reason": "Finds four of the five helpers. The last needs three inputs and has no result."
+  },
+  "reference": {
+    "found": [[24, 29], [33, 39]],
+    "reason": "Each range joins one call with the check of its result."
+  }
+}

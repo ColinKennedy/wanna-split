@@ -267,6 +267,14 @@ impl<'a> ScopeBarriers<'a> {
         name
     }
 
+    /// Say if a helper would hide something that the caller has to show, such as
+    /// a type test that picks a local function or what a `lambda` reads later.
+    pub(super) fn pins(&self, range: TextRange, outputs: &[String]) -> bool {
+        self.type_test.is_some()
+            || self.captures.iter().any(|at| range.contains_range(*at))
+            || outputs.iter().any(|name| self.lambdas.captures(name))
+    }
+
     pub(super) fn excludes(&self, split: &Split) -> bool {
         self.excludes_except(split, Ownership::Ordinary)
     }

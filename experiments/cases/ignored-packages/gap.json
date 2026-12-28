@@ -1,0 +1,6 @@
+{
+  "source": {
+    "found": [[6, 17], [31, 41]],
+    "reason": "Finds the second helper. The first gives back three values, so only a loop inside it is suggested."
+  }
+}

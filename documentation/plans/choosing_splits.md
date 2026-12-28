@@ -499,15 +499,16 @@ editor's actual rewrite.
 
 Keep the [mechanical recovery cases](../designs/self_evaluation.md#2-does-rtb-find-the-boundaries-of-readable-functions)
 separate from the [rematch pairs](../../experiments/results/colin-kennedy/rematch.md).
-The first set still misses 59 of 75 helper ranges. Thirteen of its 37
+The first set still misses 28 of 75 helper ranges. Three of its 37
 inlined callers have no plan and nine original callers get a suggestion.
+The [report](../../experiments/results/recovery.md) gives the reason for
+each miss, and the [TODO](recovery_todo.md) lists what to try next.
 The rematch set has plans for all 19 inlined callers, with 22 of 53
 manually marked ranges recovered. The suites share source material and
 sometimes inline different helpers from the same function.
 
 | What to check | Example | Review question |
 | --- | --- | --- |
-| Reused temporary names | `import-mover` | Does each expansion overwrite all temporary state before using it? |
 | A final log after a result | `test-request` | Does logging belong to the computation or the caller? |
 | A context that can suppress failure | `bump-results` | Would a failed call leave a previous result in place? |
 | A single checked lookup | `testenv` | Does a new helper hide enough beyond the existing call? |

@@ -120,25 +120,34 @@ These targeted checks stay separate from the independent sample.
 ## 2. Does RTB find the boundaries of readable functions?
 
 The recovery cases take a readable function, replace each call to a helper
-with the helper's body and ask RTB for the original boundaries. The
+with the helper's body and ask RTB for the original boundaries. The tests are
+offline and need no neighboring checkout.
+
+There are two sets. The
 [19-pair gallery](../../experiments/results/colin-kennedy/rematch.md)
 includes saved modules and hand-mapped ranges. Run
-`python -B -m unittest experiments.test_gallery_refresh` to check them.
-The separate, extended recovery suite uses 37 pairs and mechanically
-generated ranges. The following commands require that fixture set and
-its test harness in the checkout.
+`python -B -m unittest experiments.test_gallery_refresh` to check them. The
+separate recovery suite uses 37 pairs and mechanically generated ranges. The
+rest of this section is about that suite.
 
 ```powershell
 cargo test -p read-that-back --test recovery
 python -B experiments/test_recovery.py
 python -B experiments/test_inline.py
+python -B experiments/test_extract.py
 ```
 
-RTB gets every boundary of a function right in 7 of 37 cases and finds 16 of
-75 boundaries. Thirteen inlined functions get no suggestion. The cases
-overlap with examples used in development. The
-[independent sample](../../experiments/results/colin-kennedy/detection.md)
-measures detection outside these fixtures.
+RTB gets every boundary of a function right in 16 of 37 cases and finds 47 of
+75 boundaries. Of its suggestions, 77% are a boundary that the author chose.
+The [report](../../experiments/results/recovery.md) lists every boundary.
+These cases informed the rules, so they overstate how well RTB does elsewhere.
+[Unfamiliar code](#real-functions-that-informed-nothing) gives a fairer number.
+
+The [independent sample](../../experiments/results/colin-kennedy/detection.md)
+measures detection outside these fixtures. RTB finds 18 of the 39 splits that
+its readers want and flags 4 of the 42 functions that they leave alone. These
+numbers may flatter RTB, because they were visible when the two limits on
+[evidence](splits.md#when-evidence-needs-support) were chosen.
 
 The first line of each `reference.py` names its origin. Most cases come from
 `rez_developer_packages` at commit `33d13d42`, seven from Rez and one from
@@ -185,9 +194,32 @@ expected lines. An extra suggestion counts as a miss. It also expects silence
 on the original caller, which RTB gives in 28 of 37 cases. A miss needs a
 `gap.json`. The test fails if RTB suggests anything other than what that file
 says, including the right answer. **A passing run means that nothing changed.
-It does not mean that every boundary is found.** The
-[plan](../plans/choosing_splits.md#boundaries-that-recovery-misses) groups the
-misses by cause.
+It does not mean that every boundary is found.**
+
+Some boundaries leave no room for taste. The helper has a clear result, and
+moving an edge by a line would split something that belongs together.
+[`clear.json`](../../experiments/cases/clear.json) names 48 of them and lists
+the 7 that RTB still misses under `missed`. Losing any of the other 41 fails
+the test, whatever `gap.json` says. Finding a missed one also fails until its
+name leaves the list. The [TODO](../plans/recovery_todo.md) says what each of
+them needs.
+
+Both files can be generated again, and that would accept a loss. So
+`recovery_never_gets_worse` holds limits that do not follow. They cover the
+boundaries found, the wrong suggestions, the disturbed callers and the clear
+boundaries that are missed. Tighten them after an improvement.
+
+The rules behind these results have small tests of their own.
+[`complete.rs`](../../rtb/tests/complete.rs) checks what makes a range a whole
+step, [`steps.rs`](../../rtb/tests/steps.rs) covers copies, neighbors and last
+steps, and [`constructs.rs`](../../rtb/tests/constructs.rs) covers what is safe
+to move. [`combine.rs`](../../rtb/tests/combine.rs) checks
+[which suggestion wins](splits.md#how-the-planner-chooses-operations), a
+recognized operation, evidence or a plausible shape.
+[`caller_rules.rs`](../../rtb/tests/caller_rules.rs) checks what stays because the
+caller needs it. Most tests pair an example
+with one that differs in a single detail. After adding a rule, take it out again
+and check that a test fails.
 
 ### Add a case
 
@@ -199,6 +231,39 @@ misses by cause.
    snapshots and check them.
 4. Run the Rust test. If it misses, record the suggestion and the reason in
    `gap.json`. Keep the case either way.
+
+### Real functions that informed nothing
+
+[`corpus.py`](../../experiments/corpus.py) inlines helpers in bulk, from any
+folder of Python code. It divides the modules into a `tune` and a `confirm`
+half. [`fit_evidence.py`](../../experiments/fit_evidence.py) learns the
+[planner's weights](splits.md#the-best-choice) from `tune` alone. The
+`confirm` half shows how RTB does on code that informed neither the weights
+nor the rules.
+
+```powershell
+python -B experiments/corpus.py path/to/packages --out runs/packages
+python -B experiments/fit_evidence.py runs/packages/tune
+```
+
+On 1,220 such functions RTB gets every boundary right in 120 and finds 247 of
+1,536 boundaries. Of its suggestions, 27% are a boundary that the author chose.
+It disturbs 302 of the 1,220 original callers. An author's choice is only one
+good answer, so a different suggestion is not always a bad one.
+
+### Suggestions have to keep the behavior
+
+[`check_extraction.py`](../../experiments/check_extraction.py) carries out
+each suggestion in the recovery cases and runs the scenarios of the case
+before and after. [`extract.py`](../../experiments/extract.py) checks the
+interface of every suggestion in a folder without running any of its code.
+Both need the path of an RTB executable, and Python 3.12 or later.
+
+```powershell
+cargo build --release
+python -B experiments/check_extraction.py target/release/read-that-back.exe
+python -B experiments/extract.py target/release/read-that-back.exe runs/packages/tune
+```
 
 ## 3. Does guidance recover a readable caller after inlining?
 
@@ -302,9 +367,16 @@ them. A vote about a specific plan only appears with that same plan.
 The [gallery tests](../../experiments/test_gallery_refresh.py) compare all
 556 examples and their alternatives with the real planner. All 66 Batch 2
 examples have independent expectations for silence, exact ranges or
-preservation of the complete approved plan. Tests also pin representative
-interfaces, mutation targets and nested recommendations. The tests check
-stored rewrite pairs and verify that a refresh leaves the study untouched.
+preservation of the complete approved plan. RTB differs from five reviewed
+answers. It flags one function that should stay whole, picks other lines in
+three and lists an extra hidden name in one.
+[`differences.json`](../../experiments/results/colin-kennedy/differences.json)
+records what it says instead and why. The tests expect that answer, and fail
+once RTB agrees with the review, so the entry has to go.
+
+Tests also pin representative interfaces, mutation targets and nested
+recommendations. They check stored rewrite pairs and verify that a refresh
+leaves the study untouched.
 The [spacing tests](../../experiments/test_spacing.py) exercise empty input,
 call order and failures on two reviewed implementations. The
 [menu tests](../../experiments/test_menu_path.py) compare both reviewed
@@ -360,7 +432,7 @@ benefit from a separate search function inside that operation. The example
 also compares what the editor actually extracts with the suggested nesting.
 
 RTB recovers all six boundaries of the four Rez cases in this pilot and stays
-silent on their original callers. It does much worse on
+silent on their original callers. It does worse on
 [other functions](#2-does-rtb-find-the-boundaries-of-readable-functions).
 These examples inform the rules and the rubric. The 16
 comparisons span seven starting functions and include repeated baselines.

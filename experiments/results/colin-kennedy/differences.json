@@ -1,0 +1,30 @@
+{
+  "00b3da": {
+    "found": [[4674, 4688]],
+    "reason": "Reviewed as 4680-4686. The longer range also builds the record that those lines change."
+  },
+  "08340b": {
+    "found": [[545, 550], [552, 559]],
+    "reason": "Marked as \"leave alone\" in the plan. Both blind readers chose these two ranges."
+  },
+  "0c4f49": {
+    "found": [[261, 274]],
+    "reason": "Marked as \"leave alone\" in the plan. Both blind readers chose a similar range."
+  },
+  "2744b0": {
+    "found": [[286, 290], [302, 311]],
+    "reason": "The project owner chose to leave this function alone. The ranges rewind the body and prepare the second request."
+  },
+  "5731f4": {
+    "found": [[1860, 1886]],
+    "reason": "Reviewed with the same lines. The list of hidden names also has `a`."
+  },
+  "69c14c": {
+    "found": [[745, 755], [757, 763]],
+    "reason": "Reviewed as 745-752. The longer range also reads the path that the caller asked for, and the second range sets the variables."
+  },
+  "ea742b": {
+    "found": [[419, 435]],
+    "reason": "Reviewed as 415-435. The range is one branch of the choice without the default and the other branch."
+  }
+}

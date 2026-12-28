@@ -10,6 +10,7 @@ mod configuration;
 mod conversion;
 mod dispatch;
 mod emission;
+pub mod evidence;
 mod fields;
 mod mapping_sections;
 mod mutation;
@@ -37,7 +38,7 @@ use crate::{dataflow, functions::find_functions};
 use clap::ValueEnum;
 use ruff_python_ast::{
     visitor::{self, Visitor},
-    BoolOp, Expr, ExprCall, Stmt,
+    BoolOp, Expr, ExprCall, Stmt, StmtFunctionDef,
 };
 use ruff_python_parser::parse_module;
 use ruff_text_size::Ranged;
@@ -81,6 +82,8 @@ struct Syntax<'a> {
     calls: HashSet<TextRange>,
     loop_bodies: HashMap<TextRange, TextRange>,
     after_scan: HashMap<TextSize, &'a [Stmt]>,
+    /// Calls such as `warn(..., stacklevel=2)`, which a helper would mislead.
+    counts_callers: Vec<TextRange>,
     discarded_calls: Vec<&'a ExprCall>,
     argument_setup: HashSet<TextRange>,
     forwarding: HashSet<TextRange>,
@@ -450,6 +453,9 @@ impl<'a> Visitor<'a> for Syntax<'a> {
                 return;
             }
             Expr::Call(call) => {
+                if safety::counts_callers(call) {
+                    self.counts_callers.push(call.range());
+                }
                 let callee = match call.func.as_ref() {
                     Expr::Name(name) => Some(name.id.as_str()),
                     Expr::Attribute(method) => {
@@ -599,6 +605,10 @@ pub struct Operation {
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub print_section: bool,
     pub checks: bool,
+    /// Inputs that the operation may change in place. No rule has checked
+    /// them, unlike `mutates`.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub changed: Vec<String>,
     pub children: Vec<Operation>,
 }
 
@@ -614,6 +624,40 @@ struct Candidate {
     op: Operation,
     value: usize,
     size: usize,
+    /// A rule knows what these lines do. Otherwise they only look like one
+    /// operation, and the evidence has to decide.
+    is_known: bool,
+}
+
+/// A range that competes for a place in a plan.
+struct Choice {
+    range: TextRange,
+    substantive: Option<TextRange>,
+    op: Operation,
+    value: f64,
+    size: usize,
+    /// The statement before these lines, if they are a long last step.
+    follows: Option<TextRange>,
+}
+
+/// More than any evidence is worth, so a known operation always goes first.
+const KNOWN: f64 = 1000.0;
+
+impl From<Candidate> for Choice {
+    fn from(c: Candidate) -> Self {
+        Self {
+            range: c.range,
+            substantive: c.substantive,
+            op: c.op,
+            value: if c.is_known {
+                KNOWN + evidence::facts::number(c.value)
+            } else {
+                evidence::facts::SHAPE_LEAST * evidence::facts::number(c.value)
+            },
+            size: c.size,
+            follows: None,
+        }
+    }
 }
 
 fn feeds_outputs(
@@ -750,6 +794,7 @@ fn candidate(
         let (start, end) = whole_lines(subject.source, range, newlines)?;
         return Some(Candidate {
             range,
+            is_known: true,
             substantive: Some(range),
             size: siblings(body, &split)?.len(),
             value: 4 * hidden.len() - split.inputs.len(),
@@ -777,6 +822,7 @@ fn candidate(
         let (start, end) = whole_lines(subject.source, range, newlines)?;
         return Some(Candidate {
             range,
+            is_known: true,
             substantive: Some(range),
             size: siblings(body, &split)?.len(),
             value: 4,
@@ -822,6 +868,7 @@ fn candidate(
             let (start, end) = whole_lines(subject.source, range, newlines)?;
             return Some(Candidate {
                 range,
+                is_known: true,
                 substantive: Some(range),
                 size: run.len(),
                 value: 4 * split.moved.len() - 5,
@@ -864,6 +911,7 @@ fn candidate(
         let (start, end) = whole_lines(source, range, newlines)?;
         return Some(Candidate {
             range,
+            is_known: true,
             substantive: Some(range),
             size,
             value: 4 * hidden.len() - split.inputs.len(),
@@ -910,6 +958,7 @@ fn candidate(
         let (start, end) = whole_lines(source, range, newlines)?;
         return Some(Candidate {
             range,
+            is_known: true,
             substantive: Some(range),
             size,
             value: 4 * op.hidden.len() - op.inputs.len(),
@@ -1158,6 +1207,7 @@ fn candidate(
     if value <= price {
         return None;
     }
+    let (is_series, is_record) = (series.is_some(), record.is_some());
     let mut outputs = record
         .or_else(|| series.map(|(_, pair)| pair))
         .unwrap_or(split.outputs);
@@ -1165,6 +1215,23 @@ fn candidate(
         hidden.append(&mut outputs);
         hidden.sort();
     }
+    let is_known = setup
+        || edits_replacement
+        || scoped_effect
+        || section
+        || traversal
+        || comparison
+        || builds
+        || writer.is_some()
+        || cursor.is_some()
+        || callback.is_some()
+        || owned_closure.is_some()
+        || resolved_from.is_some()
+        || assignment.is_some()
+        || returns.is_some()
+        || converts.is_some()
+        || is_series
+        || is_record;
     let op = Operation {
         start,
         end,
@@ -1188,6 +1255,7 @@ fn candidate(
     };
     Some(Candidate {
         range,
+        is_known,
         substantive: syntax.substantive_span(statements.iter().map(|st| st.range)),
         op,
         size,
@@ -1197,11 +1265,30 @@ fn candidate(
 
 #[derive(Clone, Default)]
 struct Plan {
-    score: usize,
+    score: f64,
     items: Vec<usize>,
 }
 
-fn similar(a: &Plan, b: &Plan, pool: &[Candidate]) -> bool {
+/// What candidate `i` adds to a plan. A last step is worth more right after
+/// another helper, if it works on nothing but the result of that helper.
+fn gain(plan: &Plan, i: usize, pool: &[Choice]) -> f64 {
+    let inputs = &pool[i].op.inputs;
+    let is_supported = pool[i].follows.is_some_and(|before| {
+        plan.items.last().is_some_and(|&j| {
+            let made = &pool[j].op.outputs;
+            pool[j].range.contains_range(before)
+                && !inputs.is_empty()
+                && inputs.iter().all(|name| made.contains(name))
+        })
+    });
+    if is_supported {
+        pool[i].value + evidence::facts::last_step_credit()
+    } else {
+        pool[i].value
+    }
+}
+
+fn similar(a: &Plan, b: &Plan, pool: &[Choice]) -> bool {
     a.items.len() == b.items.len()
         && a.items.iter().zip(&b.items).all(|(&x, &y)| {
             let left = &pool[x].op;
@@ -1212,19 +1299,22 @@ fn similar(a: &Plan, b: &Plan, pool: &[Candidate]) -> bool {
 
 // Weighted interval scheduling. Keep a short list of distinct alternatives
 // at each prefix so the editor never has to reconcile overlapping findings.
-fn choose(pool: &[Candidate], indices: &[usize], limit: usize) -> Vec<Plan> {
+fn choose(pool: &[Choice], indices: &[usize], limit: usize) -> Vec<Plan> {
     let mut table = vec![vec![Plan::default()]];
     for (pos, &i) in indices.iter().enumerate() {
         let before =
             indices[..pos].partition_point(|&j| pool[j].range.end() <= pool[i].range.start());
         let mut choices = table[pos].clone();
         for base in &table[before] {
-            let mut next = base.clone();
-            next.items.push(i);
-            next.score += pool[i].value;
-            choices.push(next);
+            let gain = gain(base, i, pool);
+            if gain > 0.0 {
+                let mut next = base.clone();
+                next.items.push(i);
+                next.score += gain;
+                choices.push(next);
+            }
         }
-        choices.sort_by_key(|p| std::cmp::Reverse(p.score));
+        choices.sort_by(|a, b| b.score.total_cmp(&a.score));
         let mut best = Vec::new();
         for p in choices {
             if !best.iter().any(|other| similar(&p, other, pool)) {
@@ -1239,7 +1329,7 @@ fn choose(pool: &[Candidate], indices: &[usize], limit: usize) -> Vec<Plan> {
     table.pop().unwrap()
 }
 
-fn nested(i: usize, pool: &[Candidate]) -> Operation {
+fn nested(i: usize, pool: &[Choice]) -> Operation {
     let parent = &pool[i];
     let mut op = parent.op.clone();
     let inside: Vec<_> = (0..i)
@@ -1261,6 +1351,145 @@ fn nested(i: usize, pool: &[Candidate]) -> Operation {
     op
 }
 
+/// What the rules make of one function.
+#[derive(Default)]
+struct Recognized<'a> {
+    barriers: Option<scope::ScopeBarriers<'a>>,
+    /// A plan for the whole function, which no other range can join.
+    group: Option<Vec<Operation>>,
+    /// Calls of one shared helper. Everything else has to go around them.
+    updates: Option<Vec<Operation>>,
+    pool: Vec<Choice>,
+}
+
+/// Look for operations that one of the rules knows.
+fn recognize<'a>(
+    node: &'a StmtFunctionDef,
+    flow: &'a Dataflow,
+    scopes: &scope::Scopes<'a>,
+    source: &'a str,
+    newlines: &[usize],
+) -> Option<Recognized<'a>> {
+    let mut syntax = Syntax {
+        function_name: Some(node.name.as_str()),
+        shadows_measurement: scopes.shadows_measurement(),
+        ..Syntax::default()
+    };
+    syntax.visit_body(&node.body);
+    if syntax.sensitive {
+        return None;
+    }
+    if !syntax.yields.is_empty() {
+        let plan = branch_bodies::generators::plan(node, &syntax, scopes, source, newlines)?;
+        return Some(Recognized {
+            group: Some(plan),
+            ..Recognized::default()
+        });
+    }
+    syntax.lists.retain_local_lists(flow);
+    syntax.mapping_sections = mapping_sections::Sections::find(&node.body, &syntax);
+    let barriers = scopes.barriers(node, flow, &syntax);
+    let body = flow.blocks.first()?;
+    let substantive = syntax.substantive_span(body.statements.iter().map(|st| st.range))?;
+    let mut subject = Subject::new(source, flow, &[]);
+    subject.planning = true;
+    subject.guarded_result = resolution::guarded_result(&node.body);
+    let useful = |c: &Candidate| {
+        let misleads = |call: &TextRange| c.range.contains_range(*call);
+        !caller::would_empty_or_fragment_caller(node, &c.op, c.range)
+            && !syntax.counts_callers.iter().any(misleads)
+    };
+    let mut pool = Vec::new();
+    for block in flow.blocks.iter().filter(|b| b.statements.len() <= 120) {
+        for split in subject.find_candidates(block) {
+            if split.range.contains_range(substantive) {
+                continue;
+            }
+            let found = candidate(
+                &node.body, &syntax, &barriers, &subject, block, split, newlines,
+            );
+            if let Some(c) = found.filter(useful) {
+                let complete =
+                    postconditions::finish(&c, &syntax, &barriers, &subject, block, newlines)
+                        .filter(|next| !next.range.contains_range(substantive) && useful(next));
+                pool.push(complete.unwrap_or(c));
+            }
+        }
+    }
+    sections::keep_complete_sections(&mut pool);
+    resolution::keep_substantial_lookups(&mut pool, &syntax, body);
+    // Each exit is useful alongside its peers. Never rank a subset
+    // of the alternatives as independent helper suggestions.
+    let group = reuse::plan(&node.body, &syntax, &subject, &barriers, newlines)
+        .or_else(|| strategies::plan(&node.body, &syntax, &subject, &barriers, newlines))
+        .or_else(|| branch_bodies::dispatch(&node.body, &syntax, &subject, &barriers, newlines))
+        .or_else(|| passes::plan(&node.body, &syntax, &subject, &barriers, newlines));
+    let updates = reuse::record_updates(&node.body, &syntax, &subject, &barriers, newlines)
+        .or_else(|| configuration::parallel(&node.body, &syntax, &subject, &barriers, newlines))
+        .or_else(|| printing::sections(&node.body, &syntax, &subject, &barriers, newlines));
+    Some(Recognized {
+        group,
+        updates,
+        pool: pool.into_iter().map(Choice::from).collect(),
+        barriers: Some(barriers),
+    })
+}
+
+/// A function with fewer statements than this is easy to follow as it is.
+const SHORT_FUNCTION: usize = 17;
+
+/// A helper with more than this share of the lines is the function itself.
+const LARGEST_SHARE: f64 = 0.85;
+
+impl Recognized<'_> {
+    /// Add the ranges that evidence speaks for.
+    ///
+    /// Knowing what an operation does beats any evidence. A range that only
+    /// looks like an operation is the weakest reason to suggest it, so it only
+    /// fills the gaps.
+    fn combine(
+        mut self,
+        node: &StmtFunctionDef,
+        flow: &Dataflow,
+        source: &str,
+        weighed: Vec<Choice>,
+    ) -> Self {
+        let is_known = self.group.is_some()
+            || self.updates.is_some()
+            || self.pool.iter().any(|c| c.value >= KNOWN);
+        let statements: usize = flow.blocks.iter().map(|b| b.statements.len()).sum();
+        if is_known || statements < SHORT_FUNCTION {
+            return self;
+        }
+        let largest = LARGEST_SHARE * evidence::count_lines(source, flow) as f64;
+        let mut pool: Vec<_> = weighed
+            .into_iter()
+            .filter(|c| {
+                let lines = c.op.end - c.op.start + 1;
+                lines as f64 <= largest || self.pool.iter().any(|other| overlaps(c, other))
+            })
+            .filter(|c| !caller::would_empty_or_fragment_caller(node, &c.op, c.range))
+            .filter(|c| {
+                !self
+                    .barriers
+                    .as_ref()
+                    .is_some_and(|b| b.pins(c.range, &c.op.outputs))
+            })
+            .collect();
+        self.pool.retain(|c| {
+            !pool
+                .iter()
+                .any(|other| other.value > 0.0 && overlaps(c, other))
+        });
+        self.pool.append(&mut pool);
+        self
+    }
+}
+
+fn overlaps(left: &Choice, right: &Choice) -> bool {
+    left.range.start() < right.range.end() && right.range.start() < left.range.end()
+}
+
 pub fn analyze(
     source: &str,
     maximum: usize,
@@ -1272,77 +1501,22 @@ pub fn analyze(
     }
     let mut findings = vec![];
     let scopes = scope::Scopes::new(&parsed.syntax().body);
+    let mut around = evidence::Scopes::default();
     for function in find_functions(&parsed.syntax().body) {
-        let mut syntax = Syntax {
-            function_name: Some(function.node.name.as_str()),
-            shadows_measurement: scopes.shadows_measurement(),
-            ..Syntax::default()
-        };
-        syntax.visit_body(&function.node.body);
-        if syntax.sensitive {
-            continue;
-        }
-        if !syntax.yields.is_empty() {
-            if let Some(plan) =
-                branch_bodies::generators::plan(function.node, &syntax, &scopes, source, &newlines)
-            {
-                findings.push(Finding {
-                    function: function.name,
-                    plans: vec![plan],
-                });
-            }
-            continue;
-        }
-        let flow = dataflow::trace_for_planning(function.node);
-        syntax.lists.retain_local_lists(&flow);
-        syntax.mapping_sections = mapping_sections::Sections::find(&function.node.body, &syntax);
-        let barriers = scopes.barriers(function.node, &flow, &syntax);
-        let Some(body) = flow.blocks.first() else {
-            continue;
-        };
-        let Some(substantive) = syntax.substantive_span(body.statements.iter().map(|st| st.range))
-        else {
-            continue;
-        };
-        let mut subject = Subject::new(source, &flow, &[]);
-        subject.planning = true;
-        subject.guarded_result = resolution::guarded_result(&function.node.body);
-        let useful =
-            |c: &Candidate| !caller::would_empty_or_fragment_caller(function.node, &c.op, c.range);
-        let mut pool = Vec::new();
-        for block in &flow.blocks {
-            if block.statements.len() > 120 {
-                continue;
-            }
-            for split in subject.find_candidates(block) {
-                if split.range.contains_range(substantive) {
-                    continue;
-                }
-                if let Some(c) = candidate(
-                    &function.node.body,
-                    &syntax,
-                    &barriers,
-                    &subject,
-                    block,
-                    split,
-                    &newlines,
-                )
-                .filter(useful)
-                {
-                    let complete =
-                        postconditions::finish(&c, &syntax, &barriers, &subject, block, &newlines)
-                            .filter(|next| !next.range.contains_range(substantive) && useful(next));
-                    pool.push(complete.unwrap_or(c));
-                }
-            }
-        }
-        sections::keep_complete_sections(&mut pool);
-        resolution::keep_substantial_lookups(&mut pool, &syntax, body);
+        let node = function.node;
+        let flow = dataflow::trace(node);
+        let cautious = dataflow::trace_for_planning(node);
+        let enclosing = around.enter(node, &flow);
+        let recognized = recognize(node, &cautious, &scopes, source, &newlines).unwrap_or_default();
+        let weighed =
+            evidence::choices(source, parsed.tokens(), &newlines, node, &flow, &enclosing);
+        let Recognized {
+            group,
+            updates,
+            mut pool,
+            ..
+        } = recognized.combine(node, &flow, source, weighed);
         // Rank independent operations around groups that belong together.
-        let suite = &function.node.body;
-        let updates = reuse::record_updates(suite, &syntax, &subject, &barriers, &newlines)
-            .or_else(|| configuration::parallel(suite, &syntax, &subject, &barriers, &newlines))
-            .or_else(|| printing::sections(suite, &syntax, &subject, &barriers, &newlines));
         if let Some(sites) = &updates {
             pool.retain(|c| {
                 sites
@@ -1353,7 +1527,7 @@ pub fn analyze(
         pool.sort_by_key(|c| c.range.end());
         let ranked = choose(&pool, &(0..pool.len()).collect::<Vec<_>>(), maximum)
             .into_iter()
-            .filter(|p| p.score > 0 || updates.is_some())
+            .filter(|p| p.score > 0.0 || updates.is_some())
             .map(|p| {
                 let mut plan: Vec<_> = p.items.iter().map(|&i| nested(i, &pool)).collect();
                 if let Some(sites) = &updates {
@@ -1362,27 +1536,7 @@ pub fn analyze(
                 }
                 plan
             });
-        // Each exit is useful alongside its peers. Never rank a subset
-        // of the alternatives as independent helper suggestions.
-        let group = reuse::plan(&function.node.body, &syntax, &subject, &barriers, &newlines)
-            .or_else(|| {
-                strategies::plan(&function.node.body, &syntax, &subject, &barriers, &newlines)
-            })
-            .or_else(|| {
-                branch_bodies::dispatch(
-                    &function.node.body,
-                    &syntax,
-                    &subject,
-                    &barriers,
-                    &newlines,
-                )
-            })
-            .or_else(|| passes::plan(&function.node.body, &syntax, &subject, &barriers, &newlines));
-        let plans = group
-            .into_iter()
-            .chain(ranked)
-            .take(maximum)
-            .collect::<Vec<_>>();
+        let plans: Vec<_> = group.into_iter().chain(ranked).take(maximum).collect();
         if !plans.is_empty() {
             findings.push(Finding {
                 function: function.name,
@@ -1559,6 +1713,14 @@ fn describe(text: &mut String, op: &Operation, style: Style, depth: usize) {
                 )
                 .unwrap();
             }
+        }
+        if !op.changed.is_empty() {
+            writeln!(
+                text,
+                "{indent}  This may change {} in place. The caller sees that without a result.",
+                op.changed.join(", ")
+            )
+            .unwrap();
         }
     }
     if matches!(style, Style::Caller | Style::Deep) && !op.hidden.is_empty() {

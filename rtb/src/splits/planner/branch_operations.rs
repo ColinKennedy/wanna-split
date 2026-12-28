@@ -700,6 +700,7 @@ pub(super) fn candidate(
         _ => return None,
     }
     Some(Candidate {
+        is_known: true,
         range: split.range,
         substantive: None,
         size: match site {

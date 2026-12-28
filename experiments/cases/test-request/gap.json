@@ -1,0 +1,6 @@
+{
+  "source": {
+    "found": [[6, 12]],
+    "reason": "Stops one line before the end of the helper, which only logs the result."
+  }
+}

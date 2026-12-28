@@ -1,0 +1,6 @@
+{
+  "source": {
+    "found": [[2, 4], [8, 28]],
+    "reason": "Finds the helper, and also suggests moving the lookup and the check before it."
+  }
+}

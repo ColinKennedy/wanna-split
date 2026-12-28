@@ -9,68 +9,216 @@ The five text styles are described in [self-evaluation](self_evaluation.md).
 
 ## How the planner chooses operations
 
-The planner considers adjacent statements in each block of up to 120
-statements. This cap bounds the number of ranges per block. It uses the
-control-flow checks below without a word threshold. A helper that accounts
-for every exit from a branch or the final step can return directly. An
-early exit followed by more work needs an explicit caller protocol.
-Most operations allow up to three inputs and two outputs. Some complete
+The planner considers every run of neighboring statements in each block of
+up to 120 statements. Two parts of it look for helpers.
+
+- The **recognizers** each know one kind of operation, such as a section of
+  a report. They are the modules in
+  [`planner/`](../../rtb/src/splits/planner/).
+- **[Evidence](../../rtb/src/splits/planner/evidence.rs)** needs no name for
+  an operation. It adds up facts about each range that can move.
+
+They decide in this order.
+
+1. **Recognized operations win.** A recognizer can be sure of a range, find
+   ranges that belong together or find several places for one shared helper.
+   Evidence then has no say in that function.
+2. **Evidence comes next.** In every other function of at least 17
+   statements, the ranges compete on [facts](#the-best-choice).
+3. **Plausible shapes fill the gaps.** Some ranges only look like one
+   operation to a recognizer. RTB uses them where nothing stronger overlaps.
+
+The order matters. With plausible shapes before evidence, RTB loses 16 of
+the
+[clear boundaries](self_evaluation.md#2-does-rtb-find-the-boundaries-of-readable-functions).
+
+### When evidence needs support
+
+A function with fewer than 17 statements, including nested ones, is easy to
+follow as it is. Evidence has no say there and the recognizers decide alone.
+
+A range with more than 85% of the function's lines is nearly the function
+itself. Evidence can only suggest it if it overlaps a range that a recognizer
+finds plausible.
+
+### Ranges that can move
+
+For evidence, [`safety.rs`](../../rtb/src/splits/safety.rs) and the
+[path analysis](#following-every-path) decide this alone. How useful a range
+looks never matters here. The recognizers share the path analysis and add
+[their own rules](#which-scopes-can-move). A range stays if any of these
+hold.
+
+- It needs more than four inputs, gives back more than two values or shares
+  a line with other code.
+- It returns on some paths and carries on after others.
+- A nested function, an error handler or a `with` could see a different value
+  of a variable than before. A plain `open` is no such `with`.
+- It needs a value that only an earlier `with` sets. The `with` could hide an
+  error, and the value would be missing.
+- It contains `yield`, `await`, `global` or `nonlocal`.
+- It depends on the function that runs it, as `super()`, `sys._getframe()`
+  and `warn(..., stacklevel=2)` do. The recognizers check for calls that
+  count their callers too.
+
+Functions with a `with`, a nested function, a lambda or a generator get
+suggestions like any other. Only the ranges that such code ties down stay. A
+function that can look up all its variables by name, as `locals()` and
+`eval()` do, gets none.
+
+A range that always ends the function with a value can move too. The caller
+then returns the helper's result, and JSON has `"returns_branch"`. Inputs
+that a helper may change in place are not results. JSON lists them in
+`mutates` if a recognizer has checked the changes and in `changed` if not.
+
+### Ranges that the caller needs
+
+Some ranges could move, but the caller would be harder to follow without
+them. Evidence never suggests these.
+
+- A recursive call, or a range that gives back a nested function.
+- Fewer than six lines inside or around a `with`. They lose the reason for it.
+- The one branch that does all the work of a function.
+- A range that starts with a value that nothing reads. A plain default may
+  come along with the branches that replace it.
+- A range that leaves behind the default of its own result. `name = None`
+  says little without those branches.
+- A `raise` that a handler right around the range catches. It is a jump to
+  that handler.
+- A result that a `lambda` reads.
+- A test that calls a function for each item, such as
+  `any(is_valid(item) for item in items)`.
+- Anything in a function with a test like
+  `any(isinstance(item, Kind) for item in items)`. Such a test can pick
+  between two local functions.
+
+### Complete operations
+
+Evidence only speaks for a range that is one whole step.
+
+- It has more than one statement, or a single loop, branch, `try` or `with`.
+- It has at most three inputs and two results.
+- It hides at least two names that the caller no longer sees. One is enough
+  if the range has five lines or more and is not a lone `try` that fills a
+  branch. A name counts as hidden if its value never leaves the range, even
+  if other code reuses the name.
+- It gives something back, ends the function or ends with an effect. Plain
+  statements with nothing but effects, such as setting fields, are no step.
+- The line before it does not merely prepare one of its inputs, and the line
+  after it does not merely rename its result.
+- It is more than a sequence of assignments of calls. Those already read as
+  a list of steps, like the body of
+  [`levels`](../../experiments/cases/levels/reference.py).
+- It does not join two complete operations that need nothing from each other.
+
+### The best choice
+
+No single fact settles whether a range is one operation.
+[`facts.rs`](../../rtb/src/splits/planner/evidence/facts.rs) collects 49 of
+them, such as the number of inputs, whether only the next step needs the
+result, and the share of the function that would move. A few combine two
+others, because a fact can mean more beside another one. A range that fills
+a whole branch says little by itself, but it is a natural helper if it also
+ends the function. Each fact has a weight, and the sum says how strongly the
+evidence speaks for the range. RTB suggests nothing below zero.
+
+Two long steps can hand over a single value, as in
+[`github-pull-request`](../../experiments/cases/github-pull-request/source.py).
+Lines 18–28 find the maintainers and lines 29–41 find the reviewers. One
+helper could hold both, but that counts against it.
+
+Ending the function also counts against a range, because the caller would
+lose its result. A last step of 6 lines or more gets most of that back if it
+directly follows another helper in the plan and needs nothing but the result
+of that helper. In
+[`dependencies`](../../experiments/cases/dependencies/source.py), lines 8–24
+collect the namespaces and lines 25–42 find their files, so the caller only
+names its steps.
+
+The [weights](../../rtb/src/splits/planner/evidence/weights.rs) come from
+[`fit_evidence.py`](../../experiments/fit_evidence.py). It learns them from
+about 2,000 functions whose authors had already written the helpers. Run it
+again after changing a fact. Never edit `weights.rs` by hand. The
+[self-evaluation](self_evaluation.md#real-functions-that-informed-nothing)
+explains where the functions come from.
+
+A few shapes read as one operation because of how they are written. They are
+a value followed by its failure guard, checks that protect a computation,
+groups of at least three raising checks, loops that perform work in place
+and values that several steps build together. A shape adds a little to the
+evidence. In a function without a `with`, a nested function, a lambda or a
+generator, a shape is always worth something, even if the evidence says
+less.
+
+[Copies](../../rtb/src/splits/planner/evidence/repeats.rs) of nine lines or
+more add to the evidence with every line. They call the same functions and
+methods in the same order. Their local names, their constants and the
+attributes that they read from a local can differ, as in
+[`import-mover`](../../experiments/cases/import-mover/source.py), where
+lines 12–22 and 23–33 expand two arguments. All copies get the same value,
+so a plan never cuts them differently.
+
+Weighted interval scheduling, a search for the best set of ranges without
+overlaps, picks the ranges of a plan. It drops alternatives whose
+corresponding boundaries differ by only one line. Within each selected
+operation the same search considers smaller ranges whose hidden names and
+outputs stay internal to the parent. Nested interfaces come from the
+original source. The planner does not notice two names for one object, or an
+object that cleans up when its last name disappears, such as
+`TemporaryDirectory`.
+
+### What the recognizers accept
+
+Most recognizers allow up to three inputs and two results. Some complete
 loops, branch bodies and builders accept a fourth input. Repeated updates
-and an ordered display loop can use five, counting the receiver. Returning
-more than two values requires evidence that they describe the same result.
-A tracked update crossing the boundary needs an explicit interface.
+and an ordered display loop can use five, counting the receiver, the object
+that a method belongs to. More than two results have to describe the same
+thing. The interface has to spell out a change to an input, and an early
+exit that more work follows.
 
-An ordinary extraction needs a result and usually at least two local names
-that the caller can forget. A repeatedly updated accumulator or a parameter
-whose uses move together can justify a single hidden name. A two-way
-choice can also qualify when each arm assigns the same private local and
-the next calculation produces one result for two later statements. The
-planner stops counting uses at a write, mutation or deletion. For example,
+A plausible range usually gives a result and hides at least two local names.
+One name is enough if several statements update an accumulator, a variable
+that collects a result, or if the uses of a parameter move together. A
+two-way choice also qualifies when each arm assigns the same private local
+and the next calculation produces one result for two later statements. The
+count of uses stops at a write, mutation or deletion. For example,
 [the duplicate warning](../../experiments/results/colin-kennedy/index.html?set=rematch#duplicates)
-chooses a singular or plural phrase, then builds a summary used in both
-the explanation and the return value. The row lookup, code constructor
-and text lookup stay in their original order. A call between two
-related statements may have effects or raise an exception.
+chooses a singular or plural phrase, then builds a summary used in both the
+explanation and the return value. The row lookup, code constructor and text
+lookup stay in their original order, because a call between two related
+statements may have effects or raise an exception.
 
-Each producer must contribute to the result through internal dependencies.
-The planner
-distinguishes assignments to the same name. Rebuilding two unrelated
-collections with the same scratch names gives them no common producers.
-A literal default can move with its result even if the following branches
-always replace it. An independent function call gets no such exemption.
-An ordinary pair of outputs needs at least two common internal producers
-accounting for at least half the hidden names. One materialized sequence
-also suffices when a comprehension and a loop each iterate that same
-private sequence to produce the two results. Reusing a variable name
-after replacing its contents does not establish that connection.
-A sequence of simple named calls generally reads like a workflow already.
-One exception is an encoded record with a private aggregate and several
-fields derived from the same data.
-Special cases include a value followed by a conditional failure guard,
-checks that protect a computation, groups of at least three raising checks
-and loops that perform work in place. An `assert` alone after a lookup
-does not justify a helper. A direct one-input lookup followed by a
-missing-value error normally stays visible. A leading lookup can still
-pair with a final builder that consumes its result. A computed argument
-or a test of the result's contents provides additional evidence.
+Each statement that makes a value must contribute to the result. Assignments
+to the same name count separately, so two unrelated collections that reuse
+the same scratch names stay unrelated. A literal default can move with its
+result even if the following branches always replace it. An independent
+function call gets no such exemption. Two results need at least two common
+internal values that account for at least half the hidden names. One
+finished sequence also suffices when a comprehension and a loop each iterate
+over it to produce the two results. A sequence of simple named calls already
+reads like a workflow. One exception is an encoded record with a private
+aggregate and several fields derived from the same data.
 
-After a search, the planner checks whether the next raising guard
-belongs to that search. It can absorb a failure check on a private flag
-or a required result, and can finish a checked collection lookup when
-each step feeds the next check or result. The longer range must pass
-dataflow and scope checks with the same inputs and one output. Adjacent
-failure checks stay together. The
+The [shapes](#the-best-choice) that add to the evidence are plausible ranges
+too. An `assert` alone after a lookup does not justify a helper. The
+recognizers leave a direct one-input lookup and its missing-value error in
+the caller. Such a lookup can still pair with a final builder that consumes
+its result. A computed argument or a test of the result's contents is a
+reason to move it.
+
+After a search, a recognizer checks whether the next raising guard belongs
+to that search. It can absorb a failure check on a private flag or a
+required result, and can finish a checked collection lookup when each step
+feeds the next check or result. The longer range must pass the dataflow and
+scope checks with the same inputs and one output. Adjacent failure checks
+stay together. The
 [repository fallback](../../experiments/results/colin-kennedy/index.html?set=rematch#repository)
 returns the repository, keeping the intermediate link collection private.
 
-Candidate value rewards hidden names up to ten and boundaries at existing
-paragraphs. It charges for inputs, each extra output and ending mid-update.
-Weighted interval scheduling compares disjoint plans and drops alternatives
-whose corresponding boundaries differ by only one line. Within each
-selected operation the same search considers smaller ranges whose hidden
-names and outputs stay internal to the parent. Nested interfaces come
-from the original source. This is a heuristic. It does not simulate
-the edited program or resolve arbitrary aliasing.
+Points rank the plausible ranges. A range gains them for hidden names, up to
+ten, and for edges at existing paragraphs. It pays for inputs, each extra
+output and ending in the middle of an update. The next section covers every
+suggestion. Most of those after it describe single recognizers.
 
 ### Does the caller still explain something?
 
@@ -105,9 +253,14 @@ or an operation that uses another value can justify a split.
 
 ### Which scopes can move?
 
-An inner function normally protects its definition and the names it
-mentions, including decorators, defaults and annotations. An unrelated
-operation elsewhere can still qualify. In
+This section covers the recognizers. Evidence follows only the rules for
+[ranges that can move](#ranges-that-can-move) and
+[ranges that the caller needs](#ranges-that-the-caller-needs). It can still
+suggest a range that a recognizer holds back here.
+
+For a recognizer, an inner function normally protects its definition and the
+names it mentions, including decorators, defaults and annotations. An
+unrelated operation elsewhere can still qualify. In
 [`_canonicalize`](../../experiments/results/colin-kennedy/index.html#8df51c/caller)
 lines 586–601 accept `alias` and `written` and return `problem`. The loop
 still reports and removes invalid entries before the second call.
@@ -124,43 +277,44 @@ Reassignment, default arguments, decorators, delayed iteration, a
 callback used as a value, another local function or a further enclosing
 function rule out this pattern.
 
-The planner skips classes inside functions, awaits, nonlocal declarations
-and direct references to dynamic scope operations such as `locals`,
-`super` and zero-argument `dir()`. A lambda protects its own range
-and the names it captures. Unrelated operations can still qualify.
-An unshadowed `sorted` can use a key that reads a single attribute of
-its own parameter. Separate rules handle a lambda in the caller that
-consumes one output of a partition and a print section's item-only sort
-key. An explicit `global` declaration and the
-references to that binding stay in the caller. In
+The recognizers skip a whole function if it has a class inside, an `await`,
+a `nonlocal` declaration or a direct reference to a dynamic scope operation
+such as `locals`, `super` or zero-argument `dir()`. A short function like
+that gets no suggestion, because evidence has no say there. A lambda
+protects its own range and the names it captures. Unrelated operations can
+still qualify. An unshadowed `sorted` can use a key that reads a single
+attribute of its own parameter. Separate rules handle a lambda in the caller
+that consumes one output of a partition and a print section's item-only sort
+key. An explicit `global` declaration and the references to that binding
+stay in the caller. In
 [`get_environment`](../../experiments/results/colin-kennedy/index.html#ea742b/caller)
-the cache lookup and update surround one independent calculation. The
-uncorrected version string is the sole input and remains the cache key.
+the caller keeps the cache lookup and update. Lines 419–435 find the
+environment for a given version. The uncorrected version string is the sole
+input and remains the cache key.
 
-A context manager can suppress exceptions, leaving an assignment
-incomplete. The planner traces the possible path past a suppressed error.
-A range outside a `with` can qualify independently if all its arguments
-are available. A binding that exists only after a successful context
-body cannot be assumed to exist afterward. The planner also protects an
-earlier local read that could become a global lookup if the assignment
-were moved. In
+A context manager can suppress exceptions, leaving an assignment incomplete.
+The recognizers trace the possible path past a suppressed error. A range
+outside a `with` can qualify independently if all its arguments are
+available. A binding that exists only after a successful context body cannot
+be assumed to exist afterward. The recognizers also protect an earlier local
+read that could become a global lookup if the assignment were moved. In
 [`_generate_readme_text`](../../experiments/results/colin-kennedy/index.html#382772/caller)
 the file read stays in the caller. A later operation uses the parsed
 plugins, root and sort order to produce the table section. In
 [`write_agentic_html`](../../experiments/results/colin-kennedy/index.html#156886/caller)
 the builder computes `tags` and uses it both directly and in the summary.
-The row comprehensions, encoding and escaping stay with those fields.
-The caller validates the rows and writes the template.
+The row comprehensions, encoding and escaping stay with those fields. The
+caller validates the rows and writes the template.
 
-An operation can own a whole context when it also owns its handle and
-the effects that depend on it. Examples include reading or writing a
-resource per iteration, and reading a file, transforming its contents
-and writing back to the same path. The latter requires an unshadowed
-`open` for the read, private handles and data, and no caller result.
-Each path lookup stays in place. In the
+A recognized operation can own a whole context when it also owns its handle
+and the effects that depend on it. Examples include reading or writing a
+resource per iteration, and reading a file, transforming its contents and
+writing back to the same path. The latter requires an unshadowed `open` for
+the read, private handles and data, and no caller result. Each path lookup
+stays in place. In the
 [namespace builder](../../experiments/results/colin-kennedy/index.html?set=rematch#shared)
-the final selection takes place only after the marker writes. An
-enclosing context could observe partial work and prevents this rule.
+the final selection takes place only after the marker writes. An enclosing
+context could observe partial work and prevents this rule.
 
 A temporary generator expression requires a single synchronous loop
 with a simple name or tuple target.
@@ -168,33 +322,33 @@ For an unshadowed `min` or `max`, or `join` on a literal string, the
 generator must be the only argument, iterate over a name and read only
 its own loop bindings in the filters and element.
 
-An unshadowed `next` can take a temporary generator and an optional
-literal default. The iterator can be a local name or an unshadowed
-`zip` of local names with an optional boolean `strict`. A filter such
-as `label.casefold() == wanted` can read a local search key. The
-ordinary dataflow checks determine whether that key belongs in the
-helper or must be passed in. An iteration variable in an independent
-nested generator does not capture the caller's same-named variable.
-The iterable is still a real read. For an unknown consumer, RTB only
-allows a direct generator argument inside the complete record builder
-described above. Its delayed expressions can only read the iteration
-bindings. Stored generators and delayed assignments remain excluded.
-Static checks cannot account for runtime replacement of builtins.
+An unshadowed `next` can take a temporary generator and an optional literal
+default. The iterator can be a local name or an unshadowed `zip` of local
+names with an optional boolean `strict`. A filter such as
+`label.casefold() == wanted` can read a local search key. The ordinary
+dataflow checks determine whether that key belongs in the helper or must be
+passed in. An iteration variable in an independent nested generator does not
+capture the caller's same-named variable. The iterable is still a real read.
+For an unknown consumer, they only allow a direct generator argument inside
+the complete record builder described above. Its delayed expressions can
+only read the iteration bindings. Any other stored generator stops the
+recognizers. Static checks cannot account for runtime replacement of
+builtins.
 
-The planner recognizes arithmetic in `sum`, a comparison in
-`any` or `all`, and immediate collection by `tuple` or `sorted`.
-Eager `set` and `list` consumers can also use a local or fallback
-iterable. A protected generator expression or row mutation can stay in
-the caller while a disjoint operation moves. A repeated effectful
-operation must not become a short-circuit test. In the
+The recognizers also know arithmetic in `sum`, a comparison in `any` or
+`all`, and immediate collection by `tuple` or `sorted`. Eager `set` and
+`list` consumers can also use a local or fallback iterable. A protected
+generator expression or row mutation can stay in the caller while a disjoint
+operation moves. A repeated effectful operation must not become a
+short-circuit test. In the
 [plugin scan](../../experiments/results/colin-kennedy/index.html?set=rematch#plugins)
-`complete_scans` requires both passes to finish before dispatch.
-The planner checks known consumer names against module and local
-bindings. It keeps a paired slice and both reads in their original
-positions. The [contour calculation](../../experiments/results/colin-kennedy/index.html?set=second#0039fc/caller)
-returns `area / 2` from a method. The caller assigns `self.area`.
-Reading `self._contourStarts` once as a call argument would lose a
-second access that the original code performs.
+`complete_scans` requires both passes to finish before dispatch. The
+recognizers check known consumer names against module and local bindings.
+They keep a paired slice and both reads in their original positions. The
+[contour calculation](../../experiments/results/colin-kennedy/index.html?set=second#0039fc/caller)
+returns `area / 2` from a method. The caller assigns `self.area`. Reading
+`self._contourStarts` once as a call argument would lose a second access
+that the original code performs.
 
 Eager nested lists finish evaluating before the
 next stage. RTB can group a list of resolved pairs with the constructor
@@ -205,12 +359,13 @@ in one expression. Fusing the stages would change evaluation order.
 
 ### Returning a branch result or a final conversion
 
-The JSON flag `returns_branch` tells the editor to return the helper
-result directly, keeping all returns and exception handlers inside.
+The JSON flag `returns_branch` tells the editor to return the helper result
+directly, keeping all returns and exception handlers inside. Evidence sets
+it for each range that always ends the function with a value.
 `returns_or_none` also permits falling through to `None`. When a caller
 starts with a known `None` default and a handled failure leaves it
-untouched, `fallback_none` describes the helper's result on that path.
-An ordinary return from the helper resumes the caller in this last case.
+untouched, `fallback_none` describes the helper's result on that path. An
+ordinary return from the helper resumes the caller in this last case.
 
 In the [version command](../../experiments/results/colin-kennedy/index.html?set=second#0beea9/caller)
 the caller decides between showing and changing the version. The change
@@ -219,14 +374,15 @@ replacement of `version` stays inside the operation because no later
 statement reads it. The save operation is optional inside that helper.
 The dry-run check still precedes the first file access.
 
-The [base-class lookup](../../experiments/results/colin-kennedy/index.html?set=second#05aa54/caller)
-can leave the whole function before it produces a value. A search with
-bare exits, a lookup, a checked fallback and a final projection can
-use `success_flag`. The helper returns `False, None` on either stop
-and `True, base_info` on success. The caller tests the flag before
-continuing. This preserves even a successful read of `None`. The flag
-name avoids parameters, existing reads, bindings and protected names.
-The general reading-time model continues to exclude this mixed exit.
+The
+[base-class lookup](../../experiments/results/colin-kennedy/index.html?set=second#05aa54/caller)
+can leave the whole function before it produces a value. A search with bare
+exits, a lookup, a checked fallback and a final projection can use
+`success_flag`. The helper returns `False, None` on either stop and
+`True, base_info` on success. The caller tests the flag before continuing.
+This preserves even a successful read of `None`. The flag name avoids
+parameters, existing reads, bindings and protected names. Evidence and the
+reading-time model exclude this mixed exit.
 
 An entire branch that streams results can use `yield_from`. The caller
 keeps the version tests in [the platform tag generator](../../experiments/results/colin-kennedy/index.html?set=fresh#091177/caller).
@@ -288,13 +444,14 @@ source and accumulator roles.
 
 ### Repeated sections
 
-The planner groups repeated report sections. Each `print_section`
-owns an empty message, heading and formatted row loop. Templates, sort
-keys and option reads stay under their original branch. The
+One recognizer groups repeated report sections. Each `print_section` owns an
+empty message, heading and formatted row loop. Templates, sort keys and
+option reads stay under their original branch. The
 [report caller](../../experiments/results/colin-kennedy/index.html?set=rematch#report)
-retains the literal separators. The planner also recognizes repeated
-configuration calls on sibling receivers, keeping each receiver's action
-registration with its settings.
+retains the literal separators. Another groups repeated configuration calls
+on sibling receivers, keeping each receiver's action registration with its
+settings. In [`pip-options`](../../experiments/cases/pip-options/source.py),
+lines 9–18 set up one command and lines 19–21 the other.
 
 ### Building a result after a checked lookup
 
@@ -458,13 +615,15 @@ parameter helps and where the operation is too small.
 ### Replacing a local value
 
 The same name can appear in `inputs` and `outputs` when a single final
-assignment replaces the incoming value. The helper takes the old value
-and returns the replacement on success. The call stays in the same block.
-An exception while computing the new value leaves the caller's original
-binding intact. Earlier assignments to inputs, augmented assignment,
-tracked mutation, deletion and direct method calls on the replaced
-variable rule out this case. An unbound local read needs its binding
-inside the helper or the name could resolve to a global.
+assignment replaces the incoming value. The helper takes the old value and
+returns the replacement on success. The call stays in the same block. An
+exception while computing the new value leaves the caller's original binding
+intact. For the recognizers, earlier assignments to inputs, augmented
+assignment, tracked mutation, deletion and direct method calls on the
+replaced variable rule out this case. Evidence also accepts a value that
+changes along the way, unless an error could lead to code that reads it. An
+unbound local read needs its binding inside the helper or the name could
+resolve to a global.
 
 In [version editing](../../experiments/results/colin-kennedy/index.html?set=rematch#bumpversion)
 `edits_replacement` marks a top-level call that replaces a local followed
@@ -509,8 +668,8 @@ the same owner. The reference object remains available to the caller.
 
 ### Related writes
 
-The planner recognizes several ways an operation can finish without a
-return value. Each requires evidence of one job and work left in the caller.
+The recognizers know several ways an operation can finish without a return
+value. Each needs signs of one job and work left in the caller.
 
 - [Publishing settings](../../experiments/results/colin-kennedy/index.html#a0b392/caller)
   follows a change to a record. The ending acquires a receiver, reads
@@ -544,13 +703,14 @@ return value. Each requires evidence of one job and work left in the caller.
 
 ### Loops that perform work in place
 
-An ordinary `for` loop with no output needs a call whose return value is unused
-in its body. The operation can include one preceding statement that
-prepares a value for the loop. At least two local names must disappear.
-Tracked mutations, explicit deletions and reassignments to inputs rule
-it out. A handler's implicit cleanup is local when its exception name
-is hidden, bound once, read only in the handler and then expired.
-A parameter, a captured name or a second binding fails this check.
+This shape is an ordinary `for` loop with no output. Its body needs a call
+whose return value is unused. The operation can include one preceding
+statement that prepares a value for the loop. At least two local names must
+disappear. Tracked mutations, explicit deletions and reassignments to inputs
+rule out the shape, though evidence can still speak for such a loop. For the
+recognizers, a handler's implicit cleanup is local when its exception name
+is hidden, bound once, read only in the handler and then expired. A
+parameter, a captured name or a second binding fails this check.
 
 For four inputs, the loop body must contain exactly one standalone call.
 One input must be the function called directly, used only as the callee
@@ -690,7 +850,8 @@ except KeyError:
   on in that direction.
 - `with` is assumed to let errors through. The exceptions are a name with
   `suppress` or `raises` in it, and a body that never gets to its end while more
-  code follows it.
+  code follows it. The planner is more careful and expects
+  [any `with` to hide an error](#ranges-that-can-move).
 - `while True` only ends with `break`. A `match` can match nothing unless its
   last case takes everything.
 
@@ -732,7 +893,7 @@ change its variable. These are not noticed:
 
 - Two variables that refer to the same object.
 - A generator which outlives the call that it was given to.
-- Any other `with` that hides errors.
+- Any other `with` that hides errors, in the reading-time model.
 - A call that never returns, such as `sys.exit()`. The code after it is assumed
   to run, which can only lower the confidence.
 

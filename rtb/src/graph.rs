@@ -254,7 +254,7 @@ pub fn find_needed(steps: &[Step]) -> Vec<NameSet> {
 #[must_use]
 pub fn find_rewritten(steps: &[Step]) -> Vec<NameSet> {
     look_ahead(steps, |names, event| match event {
-        Event::Write(name) | Event::Delete(name) => names.insert(*name),
+        Event::Write(name) | Event::Delete(name) | Event::Expire(name) => names.insert(*name),
         _ => {}
     })
 }
