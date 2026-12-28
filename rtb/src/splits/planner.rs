@@ -8,6 +8,7 @@ mod conversion;
 mod dispatch;
 mod emission;
 mod fields;
+mod mapping_sections;
 mod mutation;
 mod payload;
 mod projection;
@@ -48,6 +49,7 @@ struct Syntax<'a> {
     shadows_measurement: bool,
     repeated: repeated::Calls<'a>,
     lists: sections::Lists<'a>,
+    mapping_sections: mapping_sections::Sections<'a>,
     stores: projection::Stores<'a>,
     branches: emission::Branches<'a>,
     // Include references in enclosing conditions, even outside candidate blocks.
@@ -702,7 +704,8 @@ fn candidate(
     };
     let builds = size == 2 && payload::builds(body, &split, &hidden);
     let owned_closure = closure::owned(body, syntax, flow, &split);
-    let mutation = mutation::target(body, &split, &hidden, flow, &uses);
+    let mutation = mutation::target(body, &split, &hidden, flow, &uses)
+        .or_else(|| syntax.mapping_sections.target(&split, &hidden, flow, &uses));
     let callback = closure::adapter(body, flow, &split);
     let ownership = if callback.is_some() {
         scope::Ownership::Adapter
@@ -1063,6 +1066,7 @@ pub fn analyze(
         }
         let flow = dataflow::trace(function.node);
         syntax.lists.retain_local_lists(&flow);
+        syntax.mapping_sections = mapping_sections::Sections::find(&function.node.body, &syntax);
         let barriers = scopes.barriers(function.node, &flow, &syntax);
         let Some(body) = flow.blocks.first() else {
             continue;
