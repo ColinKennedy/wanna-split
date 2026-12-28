@@ -73,6 +73,33 @@ fn keep_the_local_binding_of_an_earlier_context_read() {
 }
 
 #[test]
+fn later_loops_can_reuse_the_name_of_an_earlier_context_target() {
+    let source = "def publish(rows, catalog):
+    with updating():
+        for key in rows:
+            unregister(key)
+    pending = []
+    for value in catalog.initial:
+        if value.id in rows:
+            pending.append(value)
+    for key in rows:
+        try:
+            value = catalog[key]
+        except KeyError:
+            pass
+        else:
+            pending.append(value)
+    save(pending)
+";
+    let found = analyze(source, 1).unwrap();
+    let op = &found[0].plans[0][0];
+    assert_eq!((op.start, op.end), (5, 15));
+    assert_eq!(op.inputs, ["catalog", "rows"]);
+    assert_eq!(op.outputs, ["pending"]);
+    assert_eq!(op.hidden, ["value"]);
+}
+
+#[test]
 fn leave_async_contexts_alone() {
     let source = PUBLISH
         .replace("def publish", "async def publish")

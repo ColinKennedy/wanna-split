@@ -127,19 +127,6 @@ impl<'a> Scopes<'a> {
         }
         barriers.locals = local;
         barriers.visit_body(&function.body);
-        // Moving the only binding of a name read in an earlier context
-        // would turn an unbound local into a global lookup.
-        if !barriers.contexts.is_empty() {
-            for (&name, mentions) in &syntax.mentions {
-                if barriers
-                    .contexts
-                    .iter()
-                    .any(|range| mentions.iter().any(|at| range.contains_range(*at)))
-                {
-                    barriers.context_names.insert(name);
-                }
-            }
-        }
         if barriers.protected.contains("__class__")
             || !shared.is_disjoint(&barriers.protected)
             || barriers
@@ -249,7 +236,6 @@ pub(super) struct ScopeBarriers<'a> {
     definitions: Vec<TextRange>,
     enclosed: bool,
     contexts: Vec<TextRange>,
-    context_names: HashSet<&'a str>,
     custom_generator: Option<TextRange>,
     collected: Vec<TextRange>,
     lambdas: lambdas::Lambdas<'a>,
@@ -362,10 +348,6 @@ impl<'a> ScopeBarriers<'a> {
         self.contexts
             .iter()
             .all(|range| range.intersect(split.range).is_none())
-            && !split
-                .moved
-                .iter()
-                .any(|name| self.context_names.contains(name.as_str()))
     }
 
     pub(super) fn selected_source(&self, test: &Expr) -> Option<&'a str> {
