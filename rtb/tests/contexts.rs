@@ -144,6 +144,9 @@ fn no_partial_or_escaping_resource_loops() {
             .replace("output.write", "paths.write"),
         COLLECT.replace("source.read().splitlines()", "source"),
         COLLECT.replace("source.read().splitlines()", "source.pop()"),
+        COLLECT
+            .replace("values, records", "values, records, errors")
+            .replace("except OSError:", "except errors.pop():"),
         COLLECT.replace("ignored.add(item)", "records.add(item)"),
         COLLECT.replace("pass", "ignored.clear()"),
         COLLECT.replace("set()", "records"),

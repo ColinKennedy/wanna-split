@@ -52,7 +52,7 @@ fn alternatives<'a>(stmt: &'a Stmt, item: &str) -> Option<(&'a [Stmt], &'a [Stmt
             let [ExceptHandler::ExceptHandler(handler)] = t.handlers.as_slice() else {
                 return None;
             };
-            (handler.name.is_none() && !has_assignment(handler.type_.as_deref()?))
+            (handler.name.is_none() && !has_write(handler.type_.as_deref()?))
                 .then_some((&t.body, &handler.body))
         }
         Stmt::If(choice) if reads(&choice.test, item) => {

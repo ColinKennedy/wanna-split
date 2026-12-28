@@ -291,6 +291,36 @@ fn an_eager_collection_can_read_a_fallback_iterable_in_place() {
 }
 
 #[test]
+fn collecting_items_cannot_hide_a_destructive_read() {
+    for expression in [
+        "list(row.pop() for row in rows)",
+        "set(row.name for row in rows if row.pop())",
+        "set(row.name for row in rows.pop() or [])",
+    ] {
+        let source = format!(
+            "def render(rows):
+    entries = {expression}
+    normalized = clean(entries)
+    label = normalized.name
+    return display(label)
+"
+        );
+        for finding in analyze(&source, 3).unwrap() {
+            for op in finding.plans.iter().flatten() {
+                assert!(op.start > 2, "{expression}\n{op:?}");
+            }
+        }
+        let source = PREPARE.replace(
+            "def prepare(item):",
+            &format!("def prepare(item, rows):\n    consume({expression})"),
+        );
+        let result = analyze(&source, 1).unwrap();
+        let op = &result[0].plans[0][0];
+        assert_eq!((op.start, op.end), (3, 5));
+    }
+}
+
+#[test]
 fn immediately_consumed_iteration_variables_do_not_cross_the_interface() {
     let findings = analyze(ROW, 1).unwrap();
     let op = &findings[0].plans[0][0];

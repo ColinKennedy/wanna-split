@@ -411,6 +411,11 @@ impl<'a> ScopeBarriers<'a> {
             && (self.builtin(&call.func, "set") || self.builtin(&call.func, "list"))
             && simple_reads(generator, clause, None)
         {
+            // Iteration can mutate a caller-owned row. Keep the call in
+            // place without vetoing unrelated work on either side of it.
+            if super::mutation::has_write(&call.arguments.args[0]) {
+                self.captures.push(call.range());
+            }
             self.visit_expr(&clause.iter);
             return true;
         }
