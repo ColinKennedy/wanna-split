@@ -1,6 +1,87 @@
 //! The same terminal computation can be named once and called in two places.
 use read_that_back::splits::planner::{analyze, render, Style};
 
+const RESTORE: &str = "def restore(source, field, fallback, high, adjustment):
+    result = transform(source)
+    for _, _, entry in source.records(active=True):
+        entry[field] = high - (entry.get(field, fallback) - adjustment)
+    notify.changed(source)
+    for _, _, row in result.records(active=True):
+        row[field] = high - (row.get(field, fallback) - adjustment)
+    notify.changed(result)
+    return result
+";
+
+#[test]
+fn repeated_updates_take_different_owners_and_finish_each_before_the_next() {
+    let found = analyze(RESTORE, 1).unwrap();
+    let [a, b] = found[0].plans[0].as_slice() else {
+        panic!("{found:?}")
+    };
+    assert_eq!((a.start, a.end, b.start, b.end), (3, 5, 6, 8));
+    for (op, receiver) in [(a, "source"), (b, "result")] {
+        assert_eq!(op.reuse, Some(3));
+        assert_eq!(
+            op.inputs,
+            [receiver, "adjustment", "fallback", "field", "high"]
+        );
+        assert_eq!(op.mutates, [receiver]);
+        assert!(op.outputs.is_empty() && op.returns.is_none());
+    }
+    let report = render(&found, Style::Review);
+    assert!(report.contains("one shared private helper"));
+    assert!(report.contains("nested helper can capture adjustment, fallback, field, high"));
+    assert!(!report.contains("return shared_helper"));
+}
+
+#[test]
+fn direct_indexed_updates_also_share_a_helper() {
+    let source = "def apply(first, second, factor):
+    for item in first.values():
+        item['cost'] = item['cost'] * factor
+    flush(first)
+    for item in second.values():
+        item['cost'] = item['cost'] * factor
+    flush(second)
+";
+    let found = analyze(source, 1).unwrap();
+    let [a, b] = found[0].plans[0].as_slice() else {
+        panic!("{found:?}")
+    };
+    assert_eq!(a.reuse, Some(2));
+    assert_eq!(b.reuse, a.reuse);
+    assert_eq!(a.inputs, ["first", "factor"]);
+    assert_eq!(b.inputs, ["second", "factor"]);
+}
+
+#[test]
+fn a_shared_write_includes_the_receiver_and_the_exact_following_action() {
+    for (old, new) in [
+        ("notify.changed(result)", "notify.changed(source)"),
+        ("notify.changed(result)", "notify.saved(result)"),
+        ("notify.changed(result)", "notify.changed(result, field)"),
+        (
+            "result.records(active=True)",
+            "result.records(active=False)",
+        ),
+        ("row.get(field, fallback)", "row.get(field, 0)"),
+        ("row[field]", "row['other']"),
+        ("return result", "return row"),
+        (
+            "notify.changed(source)",
+            "notify.changed(source)\n    trace(entry)",
+        ),
+        (
+            "result = transform(source)",
+            "if fallback:\n        result = transform(source)",
+        ),
+    ] {
+        no_shared_helper(&RESTORE.replace(old, new));
+    }
+    no_shared_helper(&RESTORE.replace(" - adjustment", " - adjustment.pop()"));
+    no_shared_helper(&RESTORE.replace("result", "source"));
+}
+
 const LABELS: &str = r#"def labels(raw, selected):
     def default():
         return tuple()

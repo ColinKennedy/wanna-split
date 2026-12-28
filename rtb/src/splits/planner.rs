@@ -631,11 +631,14 @@ fn terminal_split(subject: &Subject, body: &[Stmt]) -> Option<Split> {
         b.statements.len() <= 120 && b.statements.last().is_some_and(|s| s.range == last)
     })?;
     let statements = &block.statements[block.statements.len().checked_sub(body.len())?..];
+    sibling_split(subject, statements, body.first()?.range().cover(last))
+}
+
+fn sibling_split(subject: &Subject, statements: &[Statement], range: TextRange) -> Option<Split> {
     let uses: Vec<_> = statements
         .iter()
         .map(|st| Uses::new(subject.flow, st))
         .collect();
-    let range = body.first()?.range().cover(last);
     subject
         .find_candidates_from(statements, &uses)
         .into_iter()
@@ -1102,11 +1105,24 @@ pub fn analyze(
             }
         }
         sections::keep_complete_sections(&mut pool);
+        // A shared update earns its place only as a pair. Keep independent
+        // operations (e.g. computing its parameters) in the same plan.
+        let updates = reuse::adjacent(&function.node.body, &syntax, &subject, &barriers, &newlines);
+        if let Some([first, last]) = &updates {
+            pool.retain(|c| c.op.end < first.start || c.op.start > last.end);
+        }
         pool.sort_by_key(|c| c.range.end());
         let ranked = choose(&pool, &(0..pool.len()).collect::<Vec<_>>(), maximum)
             .into_iter()
-            .filter(|p| p.score > 0)
-            .map(|p| p.items.iter().map(|&i| nested(i, &pool)).collect());
+            .filter(|p| p.score > 0 || updates.is_some())
+            .map(|p| {
+                let mut plan: Vec<_> = p.items.iter().map(|&i| nested(i, &pool)).collect();
+                if let Some(pair) = &updates {
+                    plan.extend_from_slice(pair);
+                    plan.sort_by_key(|op| op.start);
+                }
+                plan
+            });
         // Each exit is useful alongside its peers. Never rank a subset
         // of the alternatives as independent helper suggestions.
         let group = reuse::plan(&function.node.body, &syntax, &subject, &barriers, &newlines)
@@ -1151,6 +1167,8 @@ fn describe(text: &mut String, op: &Operation, style: Style, depth: usize) {
             "return helper({}) (fall through to None in the helper)",
             op.inputs.join(", ")
         )
+    } else if op.reuse.is_some() && !op.mutates.is_empty() {
+        format!("shared_helper({})", op.inputs.join(", "))
     } else if op.reuse.is_some() {
         format!("return shared_helper({})", op.inputs.join(", "))
     } else if let Some(input) = &op.converts {
@@ -1343,7 +1361,17 @@ pub fn render(findings: &[Finding], style: Style) -> String {
         }
         for (i, plan) in finding.plans.iter().enumerate() {
             writeln!(text, "Plan {}", i + 1).unwrap();
-            if plan.iter().any(|op| op.reuse.is_some()) {
+            if let Some(update) = plan
+                .iter()
+                .find(|op| op.reuse.is_some() && !op.mutates.is_empty())
+            {
+                text.push_str("Use one shared private helper for the repeated updates only. Keep each loop and its following call together. Call it in the original order on the two objects.\n");
+                if let [_, shared @ ..] = update.inputs.as_slice() {
+                    if !shared.is_empty() {
+                        writeln!(text, "A nested helper can capture {} and take just the object being updated.", shared.join(", ")).unwrap();
+                    }
+                }
+            } else if plan.iter().any(|op| op.reuse.is_some()) {
                 text.push_str("Use one shared private helper for all the following ranges. The same operation uses different local names. Keep each call at its original return site, with its own input. Preserve the loop, filtering and return conversion.\n");
             }
             if plan.iter().any(|op| op.fills.is_some()) {

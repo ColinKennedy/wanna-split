@@ -1,5 +1,6 @@
-//! Recognize one computation at multiple exits without merging the decisions
-//! that lead to those exits. Only proven local roles may change spelling.
+//! Recognize repeated operations at separate exits or adjacent write sites.
+//! Only proven local roles may change spelling.
+mod updates;
 use super::{
     inputs, scope::ScopeBarriers, terminal_split, whole_lines, Operation, Returns, Subject, Syntax,
 };
@@ -13,6 +14,7 @@ use ruff_python_ast::{
 use ruff_text_size::{Ranged, TextRange};
 use std::cell::Cell;
 use std::collections::HashMap;
+pub(super) use updates::adjacent;
 
 #[derive(Default)]
 struct Tails<'a>(Vec<&'a [Stmt]>);
