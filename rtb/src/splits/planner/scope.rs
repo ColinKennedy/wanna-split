@@ -9,7 +9,7 @@ use ruff_python_ast::{
 use ruff_text_size::{Ranged, TextRange, TextSize};
 use std::collections::{HashMap, HashSet};
 
-const BUILTINS: [&str; 12] = [
+const BUILTINS: [&str; 13] = [
     "any",
     "all",
     "min",
@@ -22,6 +22,7 @@ const BUILTINS: [&str; 12] = [
     "set",
     "list",
     "tuple",
+    "sorted",
 ];
 
 #[derive(Default, Clone, Copy)]
@@ -516,6 +517,9 @@ impl<'a> Visitor<'a> for ScopeBarriers<'a> {
     fn visit_expr(&mut self, expr: &'a Expr) {
         match expr {
             Expr::Call(call) if self.consumes_generator(call) => {}
+            Expr::Call(sort) if super::dispatch::sorted_input(sort).is_some() => {
+                self.blocked |= !self.builtin(&sort.func, "sorted");
+            }
             // List expansion exhausts this generator in place. Its outer
             // iterable is evaluated immediately in the enclosing scope.
             Expr::List(list) => {

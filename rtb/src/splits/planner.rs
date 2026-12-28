@@ -414,6 +414,13 @@ impl<'a> Visitor<'a> for Syntax<'a> {
             }
         }
         match expr {
+            Expr::Call(sort) if !self.nested_scope && dispatch::sorted_input(sort).is_some() => {
+                // The key reads only its own parameter. Neither binding is
+                // an input or a local of the surrounding function.
+                self.visit_expr(&sort.func);
+                self.visit_expr(&sort.arguments.args[0]);
+                return;
+            }
             Expr::Call(call) => {
                 let callee = match call.func.as_ref() {
                     Expr::Name(name) => Some(name.id.as_str()),
@@ -682,7 +689,7 @@ fn candidate(
     let range = split.range;
     if !split.unset.is_empty()
         || split.awaits
-        || split.inputs.len() > 4
+        || split.inputs.len() > 5
         || split.outputs.len() > 5
         // Keep the recursive step visible with its stopping conditions.
         || syntax.recursive.iter().any(|call| range.contains_range(*call))
@@ -698,6 +705,28 @@ fn candidate(
         })
         .cloned()
         .collect();
+    if dispatch::ordered(body, &split, &hidden) {
+        if barriers.excludes(&split) {
+            return None;
+        }
+        let (start, end) = whole_lines(subject.source, range, newlines)?;
+        return Some(Candidate {
+            range,
+            substantive: Some(range),
+            size: siblings(body, range)?.len(),
+            value: 4 * hidden.len() - split.inputs.len(),
+            op: Operation {
+                start,
+                end,
+                inputs: split.inputs,
+                hidden,
+                ..Operation::default()
+            },
+        });
+    }
+    if split.inputs.len() > 4 {
+        return None;
+    }
     if let Some(operation) =
         branch_operations::candidate(body, syntax, barriers, subject, &split, &hidden, newlines)
     {

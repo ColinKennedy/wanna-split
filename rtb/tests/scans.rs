@@ -1,6 +1,66 @@
 //! Complete scans can hide local decisions while leaving the caller's next step visible.
 use read_that_back::splits::planner::{analyze, render, Style};
 
+const ORDERED: &str = "def show(self, stream, album, colors, requested):
+    stream.title(album.title)
+    if requested:
+        tracks = [t for t in album.tracks if t.genre == requested]
+    else:
+        tracks = album.tracks
+        tracks = sorted(tracks, key=lambda track: track.title)
+    marker = '-'
+    count = len(tracks)
+    for i, song in enumerate(tracks, 1):
+        if i == count:
+            marker = '+'
+        caption = marker + song.name
+        self.write(stream, caption)
+        self.preview(stream, song, colors)
+";
+
+#[test]
+fn the_heading_stays_in_the_caller_when_the_selected_rows_have_their_own_display() {
+    let found = analyze(ORDERED, 1).unwrap();
+    let op = &found[0].plans[0][0];
+    assert_eq!((op.start, op.end), (3, 15));
+    assert_eq!(
+        op.inputs,
+        ["album", "colors", "requested", "self", "stream"]
+    );
+    assert_eq!(
+        op.hidden,
+        ["caption", "count", "i", "marker", "song", "tracks"]
+    );
+    assert!(op.outputs.is_empty() && !op.returns_branch);
+    let smaller = ORDERED.replace(", colors", "");
+    assert_eq!(analyze(&smaller, 1).unwrap()[0].plans[0][0].start, 3);
+}
+
+#[test]
+fn a_sort_key_must_be_local_and_the_whole_loop_must_consume_the_selection() {
+    for source in [
+        format!("sorted = remember\n{ORDERED}"),
+        ORDERED.replace("requested):", "requested, sorted):"),
+        ORDERED.replace("track.title", "requested.title"),
+        ORDERED.replace("lambda track:", "lambda track=other:"),
+        ORDERED.replace("track.title", "track.title()"),
+        ORDERED.replace("tracks = album.tracks", "tracks = album.all"),
+        ORDERED.replace("enumerate(tracks", "enumerate(album.tracks"),
+        ORDERED.replace("self.preview", "another.preview"),
+        ORDERED.replace("marker + song.name", "colors.pop()"),
+    ] {
+        assert!(
+            analyze(&source, 3)
+                .unwrap()
+                .iter()
+                .flat_map(|f| &f.plans)
+                .flatten()
+                .all(|op| op.start != 3),
+            "{source}"
+        );
+    }
+}
+
 const LOOKUP: &str = "def post(team, identifier, events):
     for member in team.members():
         if member.handle == identifier:

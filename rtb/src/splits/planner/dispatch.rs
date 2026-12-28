@@ -1,12 +1,124 @@
 //! Updating a component also counts as changing its owner in dataflow.
 //! Only allow the one call delivering the item to cross that boundary.
-use super::{assignment, inputs, Split};
+use super::{assignment, inputs, mutation, siblings, Returns, Split};
 use crate::dataflow::has_assignment;
-use ruff_python_ast::{Expr, Stmt};
+use ruff_python_ast::{comparable::ComparableExpr, helpers::any_over_body, Expr, ExprCall, Stmt};
 use ruff_text_size::Ranged;
 
 fn reads(value: &Expr, name: &str) -> bool {
     !has_assignment(value) && inputs(value).any(|n| n == name)
+}
+
+/// A key that reads one attribute of its own argument has no captures.
+/// ScopeBarriers checks whether the call really resolves to the builtin.
+pub(super) fn sorted_input(call: &ExprCall) -> Option<&str> {
+    let ([Expr::Name(source)], [key]) = (
+        call.arguments.args.as_ref(),
+        call.arguments.keywords.as_ref(),
+    ) else {
+        return None;
+    };
+    let lambda = key.value.as_lambda_expr()?;
+    let params = lambda.parameters.as_ref()?;
+    let [param] = params.args.as_slice() else {
+        return None;
+    };
+    let base = lambda.body.as_attribute_expr()?.value.as_name_expr()?;
+    (call.func.as_name_expr()?.id == "sorted"
+        && key.arg.as_ref()?.as_str() == "key"
+        && params.len() == 1
+        && param.default().is_none()
+        && base.id == param.name().as_str())
+    .then_some(source.id.as_str())
+}
+
+/// A method with four explicit arguments needs more cohesion than an
+/// ordinary dispatch. Keep the selection, ordering, loop setup and both
+/// deliveries together, leaving the earlier independent work in view.
+pub(super) fn ordered(body: &[Stmt], split: &Split, hidden: &[String]) -> bool {
+    if !split.outputs.is_empty()
+        || !split.updated.is_empty()
+        || split.raises
+        || split.returns != Returns::Never
+        || hidden.len() < 5
+        || split.moved != hidden
+        || !split.inputs.iter().any(|n| n == "self")
+        || body
+            .last()
+            .is_none_or(|last| last.end() != split.range.end())
+    {
+        return false;
+    }
+    let Some(run @ [Stmt::If(choice), setup @ .., Stmt::For(step)]) = siblings(body, split.range)
+    else {
+        return false;
+    };
+    let ([filtered], [other]) = (choice.body.as_slice(), choice.elif_else_clauses.as_slice())
+    else {
+        return false;
+    };
+    let [base, ordered] = other.body.as_slice() else {
+        return false;
+    };
+    let (
+        Some((items, Expr::ListComp(list))),
+        Some((raw, source)),
+        Some((sorted, Expr::Call(call))),
+    ) = (assignment(filtered), assignment(base), assignment(ordered))
+    else {
+        return false;
+    };
+    let [clause] = list.generators.as_slice() else {
+        return false;
+    };
+    if items != raw
+        || items != sorted
+        || sorted_input(call) != Some(items)
+        || other.test.is_some()
+        || clause.ifs.is_empty()
+        || clause.is_async
+        || ComparableExpr::from(source) != ComparableExpr::from(&clause.iter)
+        || !reads(&step.iter, items)
+        || step.is_async
+        || !step.orelse.is_empty()
+        || !hidden.iter().any(|name| name == items)
+        || setup.is_empty()
+        || !setup.iter().all(|s| {
+            assignment(s).is_some_and(|(n, v)| {
+                hidden.iter().any(|h| h == n) && (v.is_literal_expr() || reads(v, items))
+            })
+        })
+        || any_over_body(run, |e| e.is_named_expr() || mutation::changes_container(e))
+    {
+        return false;
+    }
+    let mut deliveries = 0;
+    for stmt in &step.body {
+        let local = |s| assignment(s).is_some_and(|(n, _)| hidden.iter().any(|h| h == n));
+        match stmt {
+            Stmt::If(branch)
+                if branch.elif_else_clauses.is_empty() && branch.body.iter().all(local) => {}
+            Stmt::Expr(action) => {
+                let Expr::Call(send) = action.value.as_ref() else {
+                    return false;
+                };
+                if !matches!(send.func.as_ref(), Expr::Attribute(m)
+                    if matches!(m.value.as_ref(), Expr::Name(n) if n.id == "self"))
+                    || !send
+                        .arguments
+                        .args
+                        .iter()
+                        .any(|a| hidden.iter().any(|n| reads(a, n)))
+                {
+                    return false;
+                }
+                deliveries += 1;
+            }
+            _ if local(stmt) => {}
+            _ => return false,
+        }
+    }
+    deliveries >= 2
 }
 
 pub(super) fn populates(body: &[Stmt], split: &Split, hidden: &[String]) -> bool {
