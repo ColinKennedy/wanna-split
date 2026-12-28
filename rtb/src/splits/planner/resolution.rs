@@ -1,9 +1,75 @@
 //! A single local can carry several provisional values. Choosing or
 //! validating the result can hide a decision even with no scratch names.
-use super::{assignment, inputs, Split, Syntax};
+use super::{assignment, inputs, Block, Candidate, Split, Syntax};
 use crate::dataflow::has_assignment;
-use ruff_python_ast::{comparable::ComparableExpr, CmpOp, ExceptHandler, Expr, Stmt};
+use ruff_python_ast::{
+    comparable::ComparableExpr, helpers::is_dotted_name, BoolOp, CmpOp, ExceptHandler, Expr, Stmt,
+    UnaryOp,
+};
 use ruff_text_size::Ranged;
+
+/// A direct lookup and a missing-value error already read as one step.
+/// An indexed argument, a computed key or a test of the result's contents
+/// gives the reader additional implementation detail to hide.
+pub(super) fn plain_miss(first: &Stmt, next: &Stmt) -> bool {
+    let (Some((target, value)), Stmt::If(guard)) = (assignment(first), next) else {
+        return false;
+    };
+    if !guard.elif_else_clauses.is_empty() || !matches!(guard.body.as_slice(), [Stmt::Raise(_)]) {
+        return false;
+    }
+    let checked = match guard.test.as_ref() {
+        Expr::UnaryOp(test) if test.op == UnaryOp::Not => &test.operand,
+        Expr::Compare(test)
+            if test.ops.as_ref() == [CmpOp::Is]
+                && matches!(test.comparators.as_ref(), [v] if v.is_none_literal_expr()) =>
+        {
+            &test.left
+        }
+        _ => return false,
+    };
+    if !matches!(checked.as_ref(), Expr::Name(name) if name.id == target) {
+        return false;
+    }
+    match value {
+        Expr::Call(call) => {
+            is_dotted_name(&call.func)
+                && call
+                    .arguments
+                    .iter_source_order()
+                    .all(|arg| arg.value().is_literal_expr() || arg.value().is_name_expr())
+        }
+        Expr::BoolOp(op) => {
+            op.op == BoolOp::Or
+                && matches!(op.values.as_slice(), [item, fallback] if is_dotted_name(item) && fallback.is_literal_expr())
+        }
+        _ => is_dotted_name(value),
+    }
+}
+
+/// A checked lookup can be one of two complete stages when its only
+/// result feeds a terminal builder. Otherwise a one-input presence
+/// check hides no working names and leaves the caller at the same level.
+pub(super) fn keep_substantial_lookups(pool: &mut Vec<Candidate>, syntax: &Syntax, body: &Block) {
+    if syntax.plain_misses.is_empty() {
+        return;
+    }
+    let stages = match body.statements.as_slice() {
+        [lookup, check, build, ..] => pool.iter().find_map(|c| {
+            (c.range.start() == build.range.start() && c.op.returns.is_some())
+                .then(|| (lookup.range.cover(check.range), c.op.inputs.clone()))
+        }),
+        _ => None,
+    };
+    pool.retain(|c| {
+        c.op.inputs.len() != 1
+            || !c.op.hidden.is_empty()
+            || !syntax.plain_misses.contains(&c.range)
+            || stages
+                .as_ref()
+                .is_some_and(|(pair, inputs)| c.range == *pair && c.op.outputs == *inputs)
+    });
+}
 
 /// The scan may decline an input, and the checked fallback may fail.
 /// Limit this protocol to independent local computations with bare exits.

@@ -71,6 +71,7 @@ struct Syntax<'a> {
     aliases: HashMap<TextSize, &'a [Stmt]>,
     literal_defaults: HashMap<TextRange, &'a str>,
     guard_tests: HashMap<TextRange, TextRange>,
+    plain_misses: HashSet<TextRange>,
     diagnostics: Vec<TextRange>,
     receivers: HashSet<TextRange>,
     method_receivers: HashSet<TextRange>,
@@ -344,6 +345,12 @@ impl Syntax<'_> {
 impl<'a> Visitor<'a> for Syntax<'a> {
     fn visit_body(&mut self, body: &'a [Stmt]) {
         self.operations.record(body);
+        for pair in body.windows(2) {
+            if resolution::plain_miss(&pair[0], &pair[1]) {
+                self.plain_misses
+                    .insert(pair[0].range().cover(pair[1].range()));
+            }
+        }
         for (index, stmt) in body.iter().enumerate() {
             if matches!(&body[index..], [Stmt::For(_), Stmt::If(_), ..]) {
                 self.after_scan.insert(stmt.end(), &body[index + 1..]);
@@ -1330,6 +1337,7 @@ pub fn analyze(
             }
         }
         sections::keep_complete_sections(&mut pool);
+        resolution::keep_substantial_lookups(&mut pool, &syntax, body);
         // Rank independent operations around groups that belong together.
         let suite = &function.node.body;
         let updates = reuse::record_updates(suite, &syntax, &subject, &barriers, &newlines)

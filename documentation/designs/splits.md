@@ -22,7 +22,17 @@ A tracked update crossing the boundary needs an explicit interface.
 
 An ordinary extraction needs a result and usually at least two local names
 that the caller can forget. A repeatedly updated accumulator or a parameter
-whose uses move together can justify a single hidden name. Each producer
+whose uses move together can justify a single hidden name. A two-way
+choice can also qualify when each arm assigns the same private local and
+the next calculation produces one result for two later statements. The
+planner stops counting uses at a write, mutation or deletion. For example,
+[the duplicate warning](../../experiments/results/colin-kennedy/index.html?set=rematch#duplicates)
+chooses a singular or plural phrase, then builds a summary used in both
+the explanation and the return value. The row lookup, code constructor
+and text lookup stay in their original order. A call between two
+related statements may have effects or raise an exception.
+
+Each producer
 must contribute to the result through internal dependencies. The planner
 distinguishes assignments to the same name. Rebuilding two unrelated
 collections with the same scratch names gives them no common producers.
@@ -39,7 +49,19 @@ fields derived from the same data.
 Special cases include a value followed by a conditional failure guard,
 checks that protect a computation, groups of at least three raising checks
 and loops that perform work in place. An `assert` alone after a lookup
-does not justify a helper.
+does not justify a helper. A direct one-input lookup followed by a
+missing-value error normally stays visible. A leading lookup can still
+pair with a final builder that consumes its result. A computed argument
+or a test of the result's contents provides additional evidence.
+
+After a search, the planner checks whether the next raising guard
+belongs to that search. It can absorb a failure check on a private flag
+or a required result, and can finish a checked collection lookup when
+each step feeds the next check or result. The longer range must pass
+dataflow and scope checks with the same inputs and one output. Adjacent
+failure checks stay together. The
+[repository fallback](../../experiments/results/colin-kennedy/index.html?set=rematch#repository)
+returns the repository, keeping the intermediate link collection private.
 
 Candidate value rewards hidden names up to ten and boundaries at existing
 paragraphs. It charges for inputs, each extra output and ending mid-update.
@@ -104,21 +126,24 @@ function rule out this pattern.
 
 The planner skips classes inside functions, awaits, nonlocal declarations
 and direct references to dynamic scope operations such as `locals`,
-`super` and zero-argument `dir()`. Most lambdas block a suggestion.
+`super` and zero-argument `dir()`. A lambda protects its own range
+and the names it captures. Unrelated operations can still qualify.
 An unshadowed `sorted` can use a key that reads a single attribute of
-its own parameter. A separate rule handles a lambda in the caller that
-consumes one output of a partition. An explicit `global` declaration and the
+its own parameter. Separate rules handle a lambda in the caller that
+consumes one output of a partition and a print section's item-only sort
+key. An explicit `global` declaration and the
 references to that binding stay in the caller. In
 [`get_environment`](../../experiments/results/colin-kennedy/index.html#ea742b/caller)
 the cache lookup and update surround one independent calculation. The
 uncorrected version string is the sole input and remains the cache key.
 
 A context manager can suppress exceptions, leaving an assignment
-incomplete. The planner normally keeps the context in place. With one
-top-level context it can recommend a producer with a private local and
-one output. Immediately before the context, that output must feed it.
-After the context, the helper cannot take any argument written or
-deleted inside it. In
+incomplete. The planner traces the possible path past a suppressed error.
+A range outside a `with` can qualify independently if all its arguments
+are available. A binding that exists only after a successful context
+body cannot be assumed to exist afterward. The planner also protects an
+earlier local read that could become a global lookup if the assignment
+were moved. In
 [`_generate_readme_text`](../../experiments/results/colin-kennedy/index.html#382772/caller)
 the file read stays in the caller. A later operation uses the parsed
 plugins, root and sort order to produce the table section. In
@@ -126,6 +151,16 @@ plugins, root and sort order to produce the table section. In
 the builder computes `tags` and uses it both directly and in the summary.
 The row comprehensions, encoding and escaping stay with those fields.
 The caller validates the rows and writes the template.
+
+An operation can own a whole context when it also owns its handle and
+the effects that depend on it. Examples include reading or writing a
+resource per iteration, and reading a file, transforming its contents
+and writing back to the same path. The latter requires an unshadowed
+`open` for the read, private handles and data, and no caller result.
+Each path lookup stays in place. In the
+[namespace builder](../../experiments/results/colin-kennedy/index.html?set=rematch#shared)
+the final selection takes place only after the marker writes. An
+enclosing context could observe partial work and prevents this rule.
 
 A temporary generator expression requires a single synchronous loop
 with a simple name or tuple target.
@@ -146,8 +181,14 @@ described above. Its delayed expressions can only read the iteration
 bindings. Stored generators and delayed assignments remain excluded.
 Static checks cannot account for runtime replacement of builtins.
 
-The same constraint applies to arithmetic in `sum`, a comparison in
+The planner recognizes arithmetic in `sum`, a comparison in
 `any` or `all`, and immediate collection by `tuple` or `sorted`.
+Eager `set` and `list` consumers can also use a local or fallback
+iterable. A protected generator expression or row mutation can stay in
+the caller while a disjoint operation moves. A repeated effectful
+operation must not become a short-circuit test. In the
+[plugin scan](../../experiments/results/colin-kennedy/index.html?set=rematch#plugins)
+`complete_scans` requires both passes to finish before dispatch.
 The planner checks known consumer names against module and local
 bindings. It keeps a paired slice and both reads in their original
 positions. The [contour calculation](../../experiments/results/colin-kennedy/index.html?set=second#0039fc/caller)
@@ -235,6 +276,29 @@ names, the whole loop and its following call must match. Each site
 passes its own dataflow checks. The owner is the first argument and
 is listed in `mutates`. Every call stays at its original position,
 including when another computation runs between matching updates.
+
+When two loops fill and then convert their own accumulators, `reuse`
+can accompany both `mutates` and `outputs`. In the
+[requirement expansions](../../experiments/results/colin-kennedy/index.html?set=rematch#moverequirements)
+each initializer runs in the caller before the corresponding source
+attribute is read. The second argument in `inputs` can therefore be a
+single attribute expression. Each call completes the conversion before
+the next initializer runs. Both loops must match after normalizing the
+source and accumulator roles.
+
+A separate pattern groups repeated report sections. Each `print_section`
+owns an empty message, heading and formatted row loop. Templates, sort
+keys and option reads stay under their original branch. The
+[report caller](../../experiments/results/colin-kennedy/index.html?set=rematch#report)
+retains the literal separators. The planner also recognizes repeated
+configuration calls on sibling receivers, keeping each receiver's action
+registration with its settings.
+
+In [version editing](../../experiments/results/colin-kennedy/index.html?set=rematch#bumpversion)
+`edits_replacement` marks a top-level call that replaces a local followed
+by conditional edits to the result. Its caller assigns back on success.
+The result may share state with the argument. Changing the call, copying
+the object or moving a write could change what other references observe.
 
 ### Building a result after a checked lookup
 

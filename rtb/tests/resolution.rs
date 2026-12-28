@@ -237,3 +237,47 @@ fn resolution_does_not_own_an_independent_result_or_leave_only_a_return() {
     let (resolution, _) = DISPATCH.split_once("    record(").unwrap();
     no_resolution(&format!("{resolution}    return route\n"));
 }
+#[test]
+fn a_plain_lookup_and_a_presence_check_do_not_need_another_name() {
+    for (value, test) in [
+        ("packages.latest(request)", "not item"),
+        ("request.field", "item is None"),
+        ("request.name or ''", "not item"),
+        ("request.read(1)", "not item"),
+    ] {
+        let source = format!(
+            "def run(request, options):
+    item = {value}
+    if {test}:
+        raise Missing(request)
+    trace(item)
+    settings = configure(item, options)
+    with apply(request, settings):
+        launch()
+"
+        );
+        assert!(analyze(&source, 10).unwrap().is_empty(), "{source}");
+    }
+}
+
+#[test]
+fn a_computed_argument_or_a_check_of_the_contents_can_still_earn_a_lookup() {
+    for (value, test) in [
+        ("find(request['key'])", "item is None"),
+        ("find(request)", "not item.valid"),
+    ] {
+        let source = format!(
+            "def run(request):
+    item = {value}
+    if {test}:
+        raise Missing(request)
+    trace(item)
+    return render(item)
+"
+        );
+        let found = analyze(&source, 1).unwrap();
+        let op = &found[0].plans[0][0];
+        assert_eq!((op.start, op.end), (2, 4));
+        assert_eq!(op.outputs, ["item"]);
+    }
+}
