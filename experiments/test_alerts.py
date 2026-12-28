@@ -1,5 +1,6 @@
 """Verify alert behavior checks against the original and deliberate faults."""
 
+import itertools
 import pathlib
 import runpy
 import unittest
@@ -17,6 +18,32 @@ _CALLS = (
 
 class DeliveryTests(unittest.TestCase):
     """The public result and the order of attempted deliveries both matter."""
+
+    def test_readme_examples(self) -> None:
+        """The README starts with the fixture and preserves every delivery trace."""
+        root = pathlib.Path(__file__).parents[1]
+        readme = (root / "README.md").read_text(encoding="utf-8")
+        example = root / "documentation" / "examples" / "alerts.py"
+        before = _SOURCE.read_text(encoding="utf-8").splitlines()
+        after = example.read_text(encoding="utf-8").splitlines()
+        comparison = readme.split("```python\n", 1)[1].split("```", 1)[0]
+        header, *rows = comparison.splitlines()
+        width = header.index("# After")
+        self.assertEqual(
+            rows,
+            [
+                f"{left:<{width}}{right}".rstrip()
+                for left, right in itertools.zip_longest(before, after, fillvalue="")
+            ],
+        )
+
+        send_alerts = runpy.run_path(str(example))["send_alerts"]
+        for args, failure in check._scenarios("alerts"):
+            with self.subTest(args=args, failure=failure):
+                self.assertEqual(
+                    check._outcome(send_alerts, args, failure),
+                    check._outcome(_SEND_ALERTS, args, failure),
+                )
 
     def test_original_matrix(self) -> None:
         """Preserve both original comparison matrices."""

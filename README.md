@@ -1,45 +1,49 @@
 # wanna-split
 
-A Python linter that finds lines you can move into a private helper and shows which variables disappear from the caller.
-
-## Before
-
-Save this as `alerts.py`. Which details do you need to follow to understand when an alert gets sent?
+A Python linter that shows which lines could become private helpers and which names would disappear from the caller.
 
 ```python
-def send_alerts(batch, config, send):
-    raw = batch["target"]
-    cleaned = raw.strip().lower()
-    aliases = config["aliases"]
-    channel = aliases.get(cleaned, cleaned)
-    destinations = config["destinations"]
-    endpoint = destinations[channel]
+# Before                                            # After
+def send_alerts(batch, config, send):               def send_alerts(batch, config, send):
+    raw = batch["target"]                               endpoint = _resolve_endpoint(batch, config)
+    cleaned = raw.strip().lower()                       lines = _collect_alert_lines(batch, config)
+    aliases = config["aliases"]                         if not lines:
+    channel = aliases.get(cleaned, cleaned)                 return 0
+    destinations = config["destinations"]               _send_in_chunks(endpoint, lines, config, send)
+    endpoint = destinations[channel]                    return len(lines)
 
     seen = set()
-    lines = []
-    for event in batch["events"]:
-        if event["level"] < config["threshold"]:
-            continue
+    lines = []                                      def _resolve_endpoint(batch, config):
+    for event in batch["events"]:                       target = batch["target"].strip().lower()
+        if event["level"] < config["threshold"]:        channel = config["aliases"].get(target, target)
+            continue                                    return config["destinations"][channel]
         key = event["id"]
         if key in seen:
-            continue
-        seen.add(key)
-        title = event["title"].strip()
-        lines.append(f"{key}: {title}")
+            continue                                def _collect_alert_lines(batch, config):
+        seen.add(key)                                   seen = set()
+        title = event["title"].strip()                  lines = []
+        lines.append(f"{key}: {title}")                 for event in batch["events"]:
+                                                            if event["level"] < config["threshold"]:
+    if not lines:                                               continue
+        return 0                                            key = event["id"]
+    limit = config["limit"]                                 if key in seen:
+    for start in range(0, len(lines), limit):                   continue
+        chunk = lines[start : start + limit]                seen.add(key)
+        send(endpoint, "\n".join(chunk))                    title = event["title"].strip()
+    return len(lines)                                       lines.append(f"{key}: {title}")
+                                                        return lines
 
-    if not lines:
-        return 0
-    limit = config["limit"]
-    for start in range(0, len(lines), limit):
-        chunk = lines[start : start + limit]
-        send(endpoint, "\n".join(chunk))
-    return len(lines)
+
+                                                    def _send_in_chunks(endpoint, lines, config, send):
+                                                        limit = config["limit"]
+                                                        for start in range(0, len(lines), limit):
+                                                            chunk = lines[start : start + limit]
+                                                            send(endpoint, "\n".join(chunk))
 ```
 
-## Three places to split
-
-Run `wanna-split --style caller alerts.py`. The first plan contains three suggestions.
-Click a line range to highlight the corresponding block in the [original file](experiments/cases/alerts/source.py).
+Run `wanna-split --style caller` on the [before file](experiments/cases/alerts/source.py).
+It finds three places to split. Click a line range to highlight it on GitHub.
+The [after file](documentation/examples/alerts.py) shows one way to make the edits yourself.
 
 | Lines | What the block does | What the caller gets | Locals the caller can forget |
 | --- | --- | --- | --- |
@@ -47,47 +51,8 @@ Click a line range to highlight the corresponding block in the [original file](e
 | **[9–19](experiments/cases/alerts/source.py#L9-L19)** | Filter and deduplicate events, then format them | `lines` | `seen`, `event`, `key`, `title` |
 | **[23–26](experiments/cases/alerts/source.py#L23-L26)** | Send the lines in chunks | A call with side effects | `limit`, `start`, `chunk` |
 
-## After
-
-You choose the helper names and make the edit. The caller keeps the decision to skip delivery and the count it returns. An empty batch still works without a configured `limit`.
-
-```python
-def send_alerts(batch, config, send):
-    endpoint = _resolve_endpoint(batch, config)
-    lines = _collect_alert_lines(batch, config)
-    if not lines:
-        return 0
-    _send_in_chunks(endpoint, lines, config, send)
-    return len(lines)
-
-
-def _resolve_endpoint(batch, config):
-    target = batch["target"].strip().lower()
-    channel = config["aliases"].get(target, target)
-    return config["destinations"][channel]
-
-
-def _collect_alert_lines(batch, config):
-    seen = set()
-    lines = []
-    for event in batch["events"]:
-        if event["level"] < config["threshold"]:
-            continue
-        key = event["id"]
-        if key in seen:
-            continue
-        seen.add(key)
-        title = event["title"].strip()
-        lines.append(f"{key}: {title}")
-    return lines
-
-
-def _send_in_chunks(endpoint, lines, config, send):
-    limit = config["limit"]
-    for start in range(0, len(lines), limit):
-        chunk = lines[start : start + limit]
-        send(endpoint, "\n".join(chunk))
-```
+The shorter caller still decides when to skip delivery and what count to
+return. An empty batch still works without a configured `limit`.
 
 ## Install and run
 
