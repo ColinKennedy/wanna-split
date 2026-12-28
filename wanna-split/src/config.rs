@@ -1,15 +1,33 @@
-//! Find the nearest configured project and resolve its patterns relative to it.
+//! Find the nearest configured project. Each pattern is relative to the file defining it.
 use clap::ValueEnum;
 use globset::{GlobBuilder, GlobMatcher};
 use serde::Deserialize;
 use std::{
-    collections::{BTreeMap, HashMap},
+    collections::{BTreeMap, HashMap, HashSet},
     env, fs, io,
     num::NonZeroUsize,
     path::{Component, Path, PathBuf},
     sync::Arc,
 };
 use wanna_split::{codes::Code, splits::planner::Style};
+
+const DEFAULT_EXCLUDE: [&str; 15] = [
+    ".git",
+    ".hg",
+    ".svn",
+    ".tox",
+    ".nox",
+    ".venv",
+    "venv",
+    ".mypy_cache",
+    ".pytest_cache",
+    ".ruff_cache",
+    "__pycache__",
+    "node_modules",
+    "target",
+    "dist",
+    "build",
+];
 
 /// Command-line replacements and additions are always relative to the working directory.
 #[derive(Default)]
@@ -27,6 +45,7 @@ pub struct Settings {
     pub style: Style,
     pub json: bool,
     pub respect_gitignore: bool,
+    pub force_exclude: bool,
     pub select: Option<Vec<String>>,
     pub extend_select: Vec<String>,
     pub ignore: Vec<String>,
@@ -38,6 +57,25 @@ pub struct Settings {
 }
 
 impl Settings {
+    fn defaults(cwd: &Path, root: &Path) -> Result<Self, String> {
+        Ok(Self {
+            path: None,
+            cwd: cwd.to_owned(),
+            maximum_plans: NonZeroUsize::MIN,
+            style: Style::Review,
+            json: false,
+            respect_gitignore: true,
+            force_exclude: false,
+            include: Patterns::new(root, &["*.py", "*.pyi", "*.pyw"].map(String::from), &[])?,
+            exclude: Patterns::new(root, &DEFAULT_EXCLUDE.map(String::from), &[])?,
+            select: None,
+            ignore: Vec::new(),
+            extend_select: Vec::new(),
+            extend_ignore: Vec::new(),
+            per_file: Vec::new(),
+        })
+    }
+
     /// A directory scan only includes files that match the configured extensions or globs.
     pub fn includes(&self, file: &Path) -> bool {
         self.include.matches(&resolve(&self.cwd, file), false)
@@ -75,14 +113,9 @@ impl Loader {
             Some(_) if isolated => return Err(invalid("--config conflicts with --isolated")),
             Some(path) => {
                 let path = resolve(&cwd, path);
-                read_settings(&cwd, &path, true)?.ok_or_else(|| {
-                    invalid(format!(
-                        "{} has no [tool.wanna-split] section",
-                        path.display()
-                    ))
-                })?
+                read_settings(&cwd, &path, true)?.ok_or_else(|| missing_settings(&path))?
             }
-            None => Options::default().compile(&cwd, None).map_err(invalid)?,
+            None => Settings::defaults(&cwd, &cwd).map_err(invalid)?,
         };
         Ok(Self {
             discover: config.is_none() && !isolated,
@@ -148,6 +181,13 @@ fn invalid(message: impl Into<String>) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidInput, message.into())
 }
 
+fn missing_settings(path: &Path) -> io::Error {
+    invalid(format!(
+        "{} has no [tool.wanna-split] section",
+        path.display()
+    ))
+}
+
 /// Keep the caller's path for symlinks and normalize dot components for matching.
 fn resolve(base: &Path, path: &Path) -> PathBuf {
     let mut result = PathBuf::new();
@@ -171,16 +211,27 @@ struct Patterns {
 
 impl Patterns {
     fn new(root: &Path, base: &[String], extra: &[String]) -> Result<Self, String> {
-        let compile = |patterns: &[String]| {
-            patterns
+        let mut patterns = Self::default();
+        patterns.configure(root, Some(base), extra)?;
+        Ok(patterns)
+    }
+
+    fn configure(
+        &mut self,
+        root: &Path,
+        base: Option<&[String]>,
+        extra: &[String],
+    ) -> Result<(), String> {
+        if let Some(patterns) = base {
+            self.base = patterns
                 .iter()
                 .map(|p| Pattern::new(root, p))
-                .collect::<Result<Vec<_>, _>>()
-        };
-        Ok(Self {
-            base: compile(base)?,
-            extra: compile(extra)?,
-        })
+                .collect::<Result<_, _>>()?;
+        }
+        for pattern in extra {
+            self.extra.push(Pattern::new(root, pattern)?);
+        }
+        Ok(())
     }
 
     fn apply(&mut self, overrides: &Self) {
@@ -279,18 +330,20 @@ enum Format {
 #[derive(Default, Deserialize)]
 #[serde(default, deny_unknown_fields, rename_all = "kebab-case")]
 struct Options {
+    extend: Option<PathBuf>,
     maximum_plans: Option<NonZeroUsize>,
     style: Option<String>,
     json: Option<bool>,
     output_format: Option<Format>,
     respect_gitignore: Option<bool>,
+    force_exclude: Option<bool>,
     include: Option<Vec<String>>,
     extend_include: Vec<String>,
-    exclude: Vec<String>,
+    exclude: Option<Vec<String>>,
     extend_exclude: Vec<String>,
     select: Option<Vec<String>>,
     extend_select: Vec<String>,
-    ignore: Vec<String>,
+    ignore: Option<Vec<String>>,
     extend_ignore: Vec<String>,
     per_file_ignores: BTreeMap<String, Vec<String>>,
 }
@@ -320,57 +373,59 @@ impl Options {
         table.try_into().map(Some).map_err(|e| e.to_string())
     }
 
-    fn compile(self, cwd: &Path, file: Option<&Path>) -> Result<Settings, String> {
-        let root = file.and_then(Path::parent).unwrap_or(cwd);
+    fn apply(self, settings: &mut Settings, file: &Path) -> Result<(), String> {
+        let root = file.parent().unwrap_or(&settings.cwd);
         // Catch typos even if a per-file pattern currently matches no files.
         for selector in self
             .select
             .iter()
             .flatten()
             .chain(&self.extend_select)
-            .chain(&self.ignore)
+            .chain(self.ignore.iter().flatten())
             .chain(&self.extend_ignore)
             .chain(self.per_file_ignores.values().flatten())
         {
             Code::validate_selector(selector)?;
         }
-        let style = match self.style {
-            Some(name) => Style::from_str(&name, false).map_err(|_| {
+        settings.path = Some(file.to_owned());
+        settings.maximum_plans = self.maximum_plans.unwrap_or(settings.maximum_plans);
+        settings.respect_gitignore = self.respect_gitignore.unwrap_or(settings.respect_gitignore);
+        settings.force_exclude = self.force_exclude.unwrap_or(settings.force_exclude);
+        if let Some(name) = self.style {
+            settings.style = Style::from_str(&name, false).map_err(|_| {
                 format!("invalid style {name:?}, expected ranges, caller, deep, review or outline")
-            })?,
-            None => Style::Review,
-        };
-        let json = match (self.json, self.output_format) {
+            })?;
+        }
+        settings.json = match (self.json, self.output_format) {
             (Some(_), Some(_)) => return Err("set either json or output-format".to_owned()),
             (Some(flag), None) => flag,
-            (None, format) => matches!(format, Some(Format::Json)),
+            (None, Some(format)) => matches!(format, Format::Json),
+            (None, None) => settings.json,
         };
-        let include = self
+        settings
             .include
-            .unwrap_or_else(|| ["*.py", "*.pyi", "*.pyw"].map(String::from).into());
-        let mut per_file = Vec::new();
-        for (pattern, selectors) in self.per_file_ignores {
-            per_file.push((Pattern::new(root, &pattern)?, selectors));
+            .configure(root, self.include.as_deref(), &self.extend_include)?;
+        settings
+            .exclude
+            .configure(root, self.exclude.as_deref(), &self.extend_exclude)?;
+        if let Some(select) = self.select {
+            settings.select = Some(select);
         }
-        Ok(Settings {
-            path: file.map(Path::to_owned),
-            cwd: cwd.to_owned(),
-            maximum_plans: self.maximum_plans.unwrap_or(NonZeroUsize::MIN),
-            style,
-            json,
-            respect_gitignore: self.respect_gitignore.unwrap_or(true),
-            include: Patterns::new(root, &include, &self.extend_include)?,
-            exclude: Patterns::new(root, &self.exclude, &self.extend_exclude)?,
-            select: self.select,
-            ignore: self.ignore,
-            extend_select: self.extend_select,
-            extend_ignore: self.extend_ignore,
-            per_file,
-        })
+        if let Some(ignore) = self.ignore {
+            settings.ignore = ignore;
+        }
+        settings.extend_select.extend(self.extend_select);
+        settings.extend_ignore.extend(self.extend_ignore);
+        for (pattern, selectors) in self.per_file_ignores {
+            settings
+                .per_file
+                .push((Pattern::new(root, &pattern)?, selectors));
+        }
+        Ok(())
     }
 }
 
-fn read_settings(cwd: &Path, path: &Path, required: bool) -> io::Result<Option<Settings>> {
+fn read_options(path: &Path, required: bool) -> io::Result<Option<Options>> {
     let contents = match fs::read_to_string(path) {
         Ok(text) => text,
         Err(error) if !required && error.kind() == io::ErrorKind::NotFound => return Ok(None),
@@ -381,9 +436,39 @@ fn read_settings(cwd: &Path, path: &Path, required: bool) -> io::Result<Option<S
             ))
         }
     };
-    Options::parse(&contents)
-        .and_then(|options| options.map(|o| o.compile(cwd, Some(path))).transpose())
-        .map_err(|error| invalid(format!("{}: {error}", path.display())))
+    Options::parse(&contents).map_err(|error| invalid(format!("{}: {error}", path.display())))
+}
+
+fn read_settings(cwd: &Path, path: &Path, required: bool) -> io::Result<Option<Settings>> {
+    let Some(options) = read_options(path, required)? else {
+        return Ok(None);
+    };
+    // Follow only explicit extensions. Canonical paths catch cycles through links,
+    // while each original path supplies the base for its own relative globs.
+    let mut layers = vec![(path.to_owned(), options)];
+    let mut seen = HashSet::new();
+    while let Some((file, options)) = layers.last() {
+        let Some(parent) = &options.extend else { break };
+        if !seen.insert(fs::canonicalize(file)?) {
+            return Err(invalid(format!(
+                "configuration extend cycle at {}",
+                file.display()
+            )));
+        }
+        if parent.as_os_str().is_empty() {
+            return Err(invalid(format!("{}: empty extend path", file.display())));
+        }
+        let parent = resolve(file.parent().unwrap_or(cwd), parent);
+        let options = read_options(&parent, true)?.ok_or_else(|| missing_settings(&parent))?;
+        layers.push((parent, options));
+    }
+    let mut settings = Settings::defaults(cwd, path.parent().unwrap_or(cwd)).map_err(invalid)?;
+    for (file, options) in layers.into_iter().rev() {
+        options
+            .apply(&mut settings, &file)
+            .map_err(|error| invalid(format!("{}: {error}", file.display())))?;
+    }
+    Ok(Some(settings))
 }
 
 #[cfg(test)]
@@ -547,10 +632,152 @@ mod tests {
     }
 
     #[test]
+    fn exclusions_can_extend_or_replace_default_directories() {
+        let temp = tempdir().unwrap();
+        let root = temp.path();
+        let mut loader = Loader::new(None, true).unwrap();
+        let default = loader.for_path(root).unwrap();
+        assert!(!default.force_exclude);
+        for name in [
+            ".git",
+            ".venv",
+            "__pycache__",
+            "node_modules",
+            "dist",
+            "target",
+            "build",
+        ] {
+            let dir = root.join("src").join(name);
+            assert!(default.excludes(&dir));
+            assert!(default.excludes(&dir.join("file.py")));
+        }
+        assert!(!default.excludes(&root.join("src/build.py")));
+        for (base, skips_cache) in [("", true), ("exclude = []", false)] {
+            let file = project(
+                root,
+                &format!("[tool.wanna-split]\n{base}\nextend-exclude = ['generated']\nforce-exclude = true"),
+            );
+            let mut loader = Loader::new(Some(&file), false).unwrap();
+            let settings = loader.for_path(root).unwrap();
+            assert!(settings.force_exclude);
+            assert_eq!(settings.excludes(&root.join("src/.venv/a.py")), skips_cache);
+            assert!(settings.excludes(&root.join("src/generated/a.py")));
+        }
+    }
+
+    #[test]
+    fn inherited_patterns_keep_their_roots_and_child_overrides_apply_last() {
+        let temp = tempdir().unwrap();
+        let root = temp.path();
+        let package = root.join("package");
+        let child = package.join("api");
+        project(
+            root,
+            r#"
+            [tool.wanna-split]
+            maximum-plans = 4
+            style = "deep"
+            force-exclude = true
+            output-format = "json"
+            include = ["package/api/*.py"]
+            exclude = ["vendor"]
+            extend-exclude = ["package/api/hidden"]
+            [tool.wanna-split.lint]
+            select = ["WS201"]
+            ignore = ["WS203"]
+            extend-ignore = ["WS204"]
+            per-file-ignores = {"package/api/*.py" = ["WS205"]}
+        "#,
+        );
+        project(
+            &package,
+            r#"
+            [tool.wanna-split]
+            extend = "../pyproject.toml"
+            extend-include = ["api/*.pyi"]
+            extend-exclude = ["api/old"]
+            extend-ignore = ["WS206"]
+        "#,
+        );
+        let file = project(
+            &child,
+            r#"
+            [tool.wanna-split]
+            extend = "../pyproject.toml"
+            style = "caller"
+            json = false
+            extend-include = ["src/*.pyw"]
+            exclude = []
+            extend-exclude = ["src/generated"]
+            [tool.wanna-split.lint]
+            ignore = []
+            extend-select = ["WS208"]
+            per-file-ignores = {"a.py" = ["WS207"]}
+        "#,
+        );
+        let mut loader = Loader::new(None, false).unwrap();
+        let settings = loader.for_path(&child.join("a.py")).unwrap();
+        assert_eq!(settings.path.as_ref(), Some(&file));
+        assert_eq!(settings.maximum_plans.get(), 4);
+        assert!(settings.force_exclude);
+        assert_eq!(settings.style, Style::Caller);
+        assert!(!settings.json);
+        for name in ["a.py", "a.pyi", "src/a.pyw"] {
+            assert!(settings.includes(&child.join(name)), "{name}");
+        }
+        for name in ["package/api/a.py", "api/a.pyi", "a.pyw"] {
+            assert!(!settings.includes(&child.join(name)), "{name}");
+        }
+        for name in ["hidden", "old", "src/generated"] {
+            assert!(settings.excludes(&child.join(name)), "{name}");
+        }
+        assert!(!settings.excludes(&child.join("vendor/a.py")));
+        assert_eq!(settings.select.as_deref().unwrap(), ["WS201"]);
+        assert_eq!(settings.extend_select, ["WS208"]);
+        assert!(settings.ignore.is_empty());
+        assert_eq!(settings.extend_ignore, ["WS204", "WS206"]);
+        assert_eq!(
+            settings.per_file_ignores(&child.join("a.py")),
+            ["WS205", "WS207"]
+        );
+        assert_eq!(
+            settings.per_file_ignores(&child.join("src/a.py")),
+            ["WS207"]
+        );
+    }
+
+    #[test]
+    fn inheritance_rejects_cycles_and_missing_or_invalid_parent_projects() {
+        let temp = tempdir().unwrap();
+        let root = temp.path();
+        let path = project(
+            &root.join("pkg"),
+            "[tool.wanna-split]\nextend = '../pyproject.toml'",
+        );
+        let error = || Loader::new(Some(&path), false).err().unwrap().to_string();
+        assert!(error().contains(&root.join("pyproject.toml").display().to_string()));
+        for (parent, problem) in [
+            ("[tool.ruff]", "no [tool.wanna-split]"),
+            ("[tool.wanna-split]\nignore = ['WS999']", "WS999"),
+            ("[tool.wanna-split]\nextend = './pyproject.toml'", "cycle"),
+            ("[tool.wanna-split]\nextend = 'pkg/pyproject.toml'", "cycle"),
+        ] {
+            project(root, parent);
+            let message = error();
+            assert!(
+                message.contains(problem) && message.contains("pyproject.toml"),
+                "{message}"
+            );
+        }
+    }
+
+    #[test]
     fn reject_invalid_settings_with_the_offending_path() {
         let temp = tempdir().unwrap();
         for (config, detail) in [
             ("maximum-plans = 0", "maximum-plans"),
+            ("force-exclude = 1", "force-exclude"),
+            ("extend = ''", "extend"),
             ("style = 'terse'", "terse"),
             ("output-format = 'plain'", "output-format"),
             ("unknown = 1", "unknown"),
