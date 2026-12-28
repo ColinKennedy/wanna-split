@@ -1,0 +1,167 @@
+//! The same terminal computation can be named once and called in two places.
+use read_that_back::splits::planner::{analyze, render, Style};
+
+const LABELS: &str = r#"def labels(raw, selected):
+    def default():
+        return tuple()
+    groups = parse(raw)
+    if not groups:
+        values = []
+        for item in raw.split(","):
+            item = item.strip()
+            if item and item not in values:
+                values.append(item)
+        return tuple(values)
+    for key, values in groups:
+        if key != selected:
+            continue
+        labels_out = []
+        for word in values.split(","):
+            word = word.strip()
+            if word and word not in labels_out:
+                labels_out.append(word)
+        return tuple(labels_out)
+    return default()
+"#;
+
+#[test]
+fn one_helper_at_both_exits_with_different_names_and_a_reused_binding() {
+    let found = analyze(LABELS, 1).unwrap();
+    let [finding] = found.as_slice() else {
+        panic!("{found:?}")
+    };
+    let [first, second] = finding.plans[0].as_slice() else {
+        panic!("{finding:?}")
+    };
+    assert_eq!((first.start, first.end), (6, 11));
+    assert_eq!((second.start, second.end), (15, 20));
+    assert_eq!(first.inputs, ["raw"]);
+    assert_eq!(second.inputs, ["values"]);
+    assert_eq!(first.hidden, ["item"]);
+    assert_eq!(second.hidden, ["labels_out", "word"]);
+    assert_eq!(first.returns.as_deref(), Some("tuple(values)"));
+    assert_eq!(second.returns.as_deref(), Some("tuple(labels_out)"));
+    for op in [first, second] {
+        assert_eq!(op.reuse, Some(6));
+        assert!(op.outputs.is_empty() && op.children.is_empty());
+    }
+    for style in [
+        Style::Ranges,
+        Style::Caller,
+        Style::Deep,
+        Style::Review,
+        Style::Outline,
+    ] {
+        let text = render(&found, style);
+        assert_eq!(
+            text.matches("one shared private helper").count(),
+            1,
+            "{text}"
+        );
+        assert!(text.contains("return shared_helper(raw)"), "{text}");
+        assert!(text.contains("return shared_helper(values)"), "{text}");
+        assert!(!text.contains("call for side effects"), "{text}");
+    }
+}
+
+fn no_shared_helper(source: &str) {
+    assert_ne!(source, LABELS);
+    for finding in analyze(source, 10).unwrap() {
+        for op in finding.plans.iter().flatten() {
+            assert!(op.reuse.is_none(), "{source}");
+        }
+    }
+}
+
+#[test]
+fn direct_list_returns_and_shared_item_names_still_match() {
+    let source = LABELS
+        .replace("word", "item")
+        .replace("tuple(values)", "values")
+        .replace("tuple(labels_out)", "labels_out");
+    let found = analyze(&source, 1).unwrap();
+    let [first, second] = found[0].plans[0].as_slice() else {
+        panic!("{found:?}")
+    };
+    assert_eq!(first.reuse, Some(6));
+    assert_eq!(second.reuse, first.reuse);
+    assert_eq!(first.hidden, ["item"]);
+    assert_eq!(second.hidden, ["item", "labels_out"]);
+}
+
+#[test]
+fn the_pair_must_preserve_globals_scope_and_the_entire_computation() {
+    let source = LABELS
+        .replace("item.strip()", "clean(item)")
+        .replace("word.strip()", "clean(word)");
+    let found = analyze(&source, 1).unwrap();
+    assert_eq!(found[0].plans[0][0].reuse, Some(6));
+    no_shared_helper(&source.replace("clean(word)", "normalize(word)"));
+    no_shared_helper(&source.replace("clean(", "labels("));
+    no_shared_helper(&format!("tuple = convert\n{source}"));
+    no_shared_helper(
+        &source
+            .replace("            item = clean(item)\n", "")
+            .replace("            word = clean(word)\n", ""),
+    );
+    no_shared_helper(
+        &source
+            .replace("clean(item)", "clean(item, item)")
+            .replace("clean(word)", "clean(word, values)"),
+    );
+}
+
+#[test]
+fn local_renaming_cannot_hide_different_operations_or_aliasing() {
+    for (before, after) in [
+        ("values.split(\",\")", "values.split(\";\")"),
+        ("word.strip()", "word.lstrip()"),
+        ("tuple(labels_out)", "list(labels_out)"),
+        ("word not in", "word in"),
+        ("word and word", "word or word"),
+        (
+            "word and word not in labels_out",
+            "word not in labels_out and word",
+        ),
+        ("word and word", "word and values"),
+        ("labels_out.append(word)", "labels_out.append(values)"),
+        ("word = word.strip()", "word = normalize(word)"),
+        ("labels_out = []", "labels_out = values"),
+    ] {
+        no_shared_helper(&LABELS.replace(before, after));
+    }
+}
+
+#[test]
+fn both_sides_need_safe_independent_work() {
+    for (before, after) in [
+        ("return tuple()", "return tuple(item)"),
+        ("return tuple()", "return tuple(values)"),
+        ("return default()", "return item"),
+        ("word.strip()", "labels(word, selected)"),
+        ("labels_out = []", "trace(); labels_out = []"),
+        (
+            "return tuple(labels_out)",
+            "return tuple(labels_out)\n        trace()",
+        ),
+        (
+            "return tuple(labels_out)",
+            "return tuple(labels_out) if word else None",
+        ),
+    ] {
+        no_shared_helper(&LABELS.replace(before, after));
+    }
+}
+
+#[test]
+fn identical_text_with_an_extra_scope_or_dynamic_binding_is_not_reusable() {
+    let shared = LABELS.replace("word", "item");
+    for value in [
+        "clean(item, locals())",
+        "clean(item, [x for x in item])",
+        "clean(item, (item := item.strip()))",
+        "f'{item=}'",
+    ] {
+        no_shared_helper(&shared.replace("item.strip()", value));
+    }
+}

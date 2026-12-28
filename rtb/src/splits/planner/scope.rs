@@ -1,15 +1,25 @@
 //! Scope-sensitive regions that need not disqualify the rest of a function.
-use super::{Dataflow, Event, Split, Syntax};
+use super::{Dataflow, Event, Split, Syntax, Uses};
 use crate::functions::imported_name;
 use ruff_python_ast::{
     visitor::{self, Visitor},
     Alias, Comprehension, ExceptHandler, Expr, ExprCall, ExprGenerator, Pattern, Stmt,
     StmtFunctionDef,
 };
-use ruff_text_size::{Ranged, TextRange};
+use ruff_text_size::{Ranged, TextRange, TextSize};
 use std::collections::{HashMap, HashSet};
 
-const BUILTINS: [&str; 6] = ["min", "max", "len", "enumerate", "next", "zip"];
+const BUILTINS: [&str; 9] = [
+    "min",
+    "max",
+    "len",
+    "enumerate",
+    "next",
+    "zip",
+    "set",
+    "list",
+    "tuple",
+];
 
 #[derive(Default, Clone, Copy)]
 enum Owner {
@@ -24,6 +34,8 @@ enum Owner {
 #[derive(Default)]
 pub(super) struct Scopes<'a> {
     owner: Owner,
+    depth: usize,
+    nested: HashSet<TextRange>,
     bindings: HashMap<&'a str, HashSet<TextRange>>,
     shadowed: HashSet<&'a str>,
 }
@@ -61,6 +73,8 @@ impl<'a> Scopes<'a> {
     ) -> ScopeBarriers<'a> {
         let mut barriers = ScopeBarriers {
             shadowed: self.shadowed.clone(),
+            enclosed: self.nested.contains(&function.range()),
+            context: Context::first(&function.body, flow),
             ..ScopeBarriers::default()
         };
         let mut locals = flow.parameters.clone();
@@ -70,6 +84,11 @@ impl<'a> Scopes<'a> {
             }
         }
         let local: HashSet<_> = locals.iter().map(|id| flow.names[id].as_str()).collect();
+        let shared: HashSet<_> = flow
+            .shared
+            .iter()
+            .map(|id| flow.names[id].as_str())
+            .collect();
         for (&name, mentions) in &syntax.mentions {
             // A bare annotation also creates a local binding even though
             // it produces no dataflow write. Don't move its unbound read.
@@ -77,7 +96,7 @@ impl<'a> Scopes<'a> {
                 .bindings
                 .get(name)
                 .is_some_and(|ranges| ranges.iter().any(|r| r.contains_range(function.range())));
-            if !local.contains(name) && (bound || name == "__class__") {
+            if shared.contains(name) || (!local.contains(name) && (bound || name == "__class__")) {
                 barriers.captures.extend(mentions);
             }
             if BUILTINS.contains(&name) && (bound || syntax.bound.contains(name)) {
@@ -86,6 +105,9 @@ impl<'a> Scopes<'a> {
         }
         barriers.locals = local;
         barriers.visit_body(&function.body);
+        if barriers.protected.contains("__class__") || !shared.is_disjoint(&barriers.protected) {
+            barriers.enclosed = true;
+        }
         barriers
     }
 }
@@ -96,6 +118,9 @@ impl<'a> Visitor<'a> for Scopes<'a> {
         match stmt {
             Stmt::FunctionDef(f) => {
                 self.bind(f.name.as_str());
+                if self.depth > 0 {
+                    self.nested.insert(f.range());
+                }
                 // Defaults and decorators run in the surrounding scope.
                 for decorator in &f.decorator_list {
                     self.visit_decorator(decorator);
@@ -105,7 +130,9 @@ impl<'a> Visitor<'a> for Scopes<'a> {
                 for parameter in f.parameters.iter() {
                     self.bind(parameter.name().as_str());
                 }
+                self.depth += 1;
                 self.visit_body(&f.body);
+                self.depth -= 1;
             }
             Stmt::ClassDef(c) => {
                 self.bind(c.name.as_str());
@@ -160,10 +187,68 @@ impl<'a> Visitor<'a> for Scopes<'a> {
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Ownership {
+    Ordinary,
+    Record,
+    Closure,
+}
+
+/// A context manager can suppress an exception before a binding is
+/// initialized. Do not turn conditional reads of such names into arguments.
+struct Context<'a> {
+    range: TextRange,
+    preceding: Option<TextSize>,
+    touched: HashSet<&'a str>,
+    conditional: HashSet<&'a str>,
+}
+
+impl<'a> Context<'a> {
+    fn first(body: &[Stmt], flow: &'a Dataflow) -> Option<Self> {
+        let range = body.iter().find(|stmt| stmt.is_with_stmt())?.range();
+        let top = &flow.blocks.first()?.statements;
+        let index = top.iter().position(|stmt| stmt.range == range)?;
+        let usage = Uses::new(flow, &top[index]);
+        let name = |id: usize| flow.names[id].as_str();
+        Some(Self {
+            range,
+            preceding: index.checked_sub(1).map(|i| top[i].range.end()),
+            touched: usage.touched.iter().map(name).collect(),
+            conditional: usage
+                .written
+                .iter()
+                .chain(usage.deleted.iter())
+                .map(name)
+                .collect(),
+        })
+    }
+
+    fn permits(&self, split: &Split) -> bool {
+        let [output] = split.outputs.as_slice() else {
+            return false;
+        };
+        if split.moved.is_empty() {
+            return false;
+        }
+        if self.preceding == Some(split.range.end()) {
+            return self.touched.contains(output.as_str())
+                && !self.conditional.contains(output.as_str());
+        }
+        split.range.start() >= self.range.end()
+            && split
+                .inputs
+                .iter()
+                .all(|name| !self.conditional.contains(name.as_str()))
+    }
+}
+
 #[derive(Default)]
 pub(super) struct ScopeBarriers<'a> {
     locals: HashSet<&'a str>,
     definitions: Vec<TextRange>,
+    enclosed: bool,
+    context: Option<Context<'a>>,
+    custom_generator: Option<TextRange>,
     captures: Vec<TextRange>,
     protected: HashSet<&'a str>,
     shadowed: HashSet<&'a str>,
@@ -172,20 +257,38 @@ pub(super) struct ScopeBarriers<'a> {
 
 impl<'a> ScopeBarriers<'a> {
     pub(super) fn excludes(&self, split: &Split) -> bool {
-        self.blocked
+        self.excludes_except(split, Ownership::Ordinary)
+    }
+
+    pub(super) fn excludes_except(&self, split: &Split, ownership: Ownership) -> bool {
+        if self.blocked
+            || self
+                .custom_generator
+                .is_some_and(|at| ownership != Ownership::Record || !split.range.contains_range(at))
             || self
                 .captures
                 .iter()
                 .any(|at| split.range.contains_range(*at))
-            || self.definitions.iter().any(|definition| {
-                definition.start() < split.range.end() && split.range.start() < definition.end()
-            })
-            || split
-                .moved
-                .iter()
-                .chain(&split.inputs)
-                .chain(&split.outputs)
-                .any(|name| self.protected.contains(name.as_str()))
+        {
+            return true;
+        }
+        if self.context.as_ref().is_some_and(|c| !c.permits(split)) {
+            return true;
+        }
+        if ownership == Ownership::Closure {
+            // All protected names belong to this one definition. A second
+            // definition or an enclosing function may share those bindings.
+            return self.enclosed
+                || !matches!(self.definitions.as_slice(), [only] if split.range.contains_range(*only));
+        }
+        self.definitions.iter().any(|definition| {
+            definition.start() < split.range.end() && split.range.start() < definition.end()
+        }) || split
+            .moved
+            .iter()
+            .chain(&split.inputs)
+            .chain(&split.outputs)
+            .any(|name| self.protected.contains(name.as_str()))
     }
 
     fn consumes_generator(&self, call: &ExprCall) -> bool {
@@ -223,7 +326,7 @@ impl<'a> ScopeBarriers<'a> {
         simple_reads(generator, clause, locals)
     }
 
-    fn builtin(&self, func: &Expr, name: &str) -> bool {
+    pub(super) fn builtin(&self, func: &Expr, name: &str) -> bool {
         matches!(func, Expr::Name(n) if n.id.as_str() == name) && !self.shadowed.contains(name)
     }
 
@@ -250,11 +353,22 @@ impl<'a> ScopeBarriers<'a> {
 
 impl<'a> Visitor<'a> for ScopeBarriers<'a> {
     fn visit_stmt(&mut self, stmt: &'a Stmt) {
+        if matches!(stmt, Stmt::With(_)) {
+            // A context manager may suppress an exception and skip a write.
+            // Keep the entire suite in place, including the entry and exit.
+            self.blocked |= self
+                .context
+                .as_ref()
+                .is_none_or(|c| c.range != stmt.range());
+        }
         if let Stmt::FunctionDef(definition) = stmt {
             self.definitions.push(stmt.range());
             // Include decorators, defaults and annotations. Conservatively
             // reserve even a homonym local to the nested function.
-            let mut syntax = Syntax::default();
+            let mut syntax = Syntax {
+                nested_scope: true,
+                ..Syntax::default()
+            };
             visitor::walk_stmt(&mut syntax, stmt);
             self.blocked |= syntax.sensitive;
             self.protected.insert(definition.name.as_str());
@@ -267,10 +381,40 @@ impl<'a> Visitor<'a> for ScopeBarriers<'a> {
     fn visit_expr(&mut self, expr: &'a Expr) {
         match expr {
             Expr::Call(call) if self.consumes_generator(call) => {}
+            Expr::Generator(g)
+                if self.definitions.iter().any(|r| r.contains_range(g.range()))
+                    && independent_iterable(g).is_some() => {}
+            // A custom consumer may defer iteration. Only move it with the
+            // complete record builder, and only if no local is read later.
+            Expr::Call(call)
+                if call.func.is_name_expr()
+                    && call.arguments.keywords.is_empty()
+                    && matches!(call.arguments.args.as_ref(), [Expr::Generator(g)]
+                    if independent_iterable(g).is_some())
+                    && !self
+                        .definitions
+                        .iter()
+                        .any(|r| r.contains_range(call.range())) =>
+            {
+                self.blocked |= self.custom_generator.replace(call.range()).is_some();
+            }
             Expr::Generator(_) => self.blocked = true,
             _ => visitor::walk_expr(self, expr),
         }
     }
+}
+
+/// When all delayed reads refer to iteration variables, only the iterable
+/// can capture a binding outside the generator.
+pub(super) fn independent_iterable(generator: &ExprGenerator) -> Option<&Expr> {
+    let [clause] = generator.generators.as_slice() else {
+        return None;
+    };
+    (!clause.is_async
+        && simple_target(&clause.target)
+        && clause.iter.is_name_expr()
+        && simple_reads(generator, clause, None))
+    .then_some(&clause.iter)
 }
 
 pub(super) fn simple_target(target: &Expr) -> bool {

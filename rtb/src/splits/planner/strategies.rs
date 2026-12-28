@@ -1,8 +1,8 @@
 //! A dispatcher stays readable when each alternative can return one whole
 //! helper call, including its own rejection policy and successful result.
 use super::{
-    assignment, inputs, scope::ScopeBarriers, whole_lines, Operation, Returns, Split, Subject,
-    Syntax, Uses,
+    assignment, inputs, scope::ScopeBarriers, terminal_split, whole_lines, Operation, Returns,
+    Subject, Syntax,
 };
 use crate::dataflow::has_assignment;
 use ruff_python_ast::{comparable::ComparableExpr, CmpOp, Expr, Stmt};
@@ -77,24 +77,6 @@ fn parameter(subject: &Subject, name: &str) -> bool {
         .any(|id| subject.flow.names[id] == name)
 }
 
-/// Ask the normal control-flow analysis only about this terminal suffix.
-fn terminal_split(subject: &Subject, body: &[Stmt]) -> Option<Split> {
-    let last = body.last()?.range();
-    let block = subject.flow.blocks.iter().find(|b| {
-        b.statements.len() <= 120 && b.statements.last().is_some_and(|s| s.range == last)
-    })?;
-    let statements = &block.statements[block.statements.len().checked_sub(body.len())?..];
-    let uses: Vec<_> = statements
-        .iter()
-        .map(|st| Uses::new(subject.flow, st))
-        .collect();
-    let range = body.first()?.range().cover(last);
-    subject
-        .find_candidates_from(statements, &uses)
-        .into_iter()
-        .find(|s| s.range == range)
-}
-
 fn arm(
     body: &[Stmt],
     base: &str,
@@ -146,6 +128,9 @@ fn arm(
         inputs: split.inputs,
         outputs: vec![],
         returns: None,
+        converts: None,
+        owned_closure: None,
+        reuse: None,
         fills: Some(base.to_owned()),
         resolved_from: None,
         hidden: split.moved,

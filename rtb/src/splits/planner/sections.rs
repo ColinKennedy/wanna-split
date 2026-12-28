@@ -1,6 +1,8 @@
-//! A report can have several independent sections sharing one output list.
+//! A report section or classification loop can append to a caller-owned list.
 //! Keep the list in the caller and make each append visible in the interface.
-use super::{Candidate, Dataflow, Event, Split, Statement, Syntax, Uses};
+mod partition;
+
+use super::{scope::ScopeBarriers, Candidate, Dataflow, Event, Split, Statement, Syntax, Uses};
 use ruff_python_ast::{Expr, ExprCall, ExprName, Stmt};
 use ruff_text_size::{Ranged, TextRange};
 use std::collections::{HashMap, HashSet};
@@ -138,6 +140,8 @@ fn section_heading(syntax: &Syntax, split: &Split, last: TextRange) -> Option<Te
 }
 
 pub(super) fn appends_to(
+    body: &[Stmt],
+    barriers: &ScopeBarriers,
     syntax: &Syntax,
     flow: &Dataflow,
     split: &Split,
@@ -165,12 +169,17 @@ pub(super) fn appends_to(
             return None;
         }
     }
+    if syntax.loop_bodies.contains_key(&last.range) && !split.outputs.is_empty() {
+        prepares_section(syntax, flow, statements, uses).then_some(())?;
+        partition::classifies(body, barriers, syntax, split, list)?;
+        return Some(list.to_owned());
+    }
     // A section has a heading and details. Require a sibling append, a
     // loop writing detail, and no other access to the list in the range.
     let mut sibling = false;
     let heading = if syntax.loop_bodies.contains_key(&last.range) {
         let [header, _] = statements else { return None };
-        if !split.outputs.is_empty() || !uses[0].touched.without(&uses[1].touched).is_empty() {
+        if !uses[0].touched.without(&uses[1].touched).is_empty() {
             return None;
         }
         header.range

@@ -1,9 +1,71 @@
-//! A single local can carry several provisional values. A fallback,
-//! rejection and conversion together hide a decision even with no scratch names.
+//! A single local can carry several provisional values. Choosing or
+//! validating the result can hide a decision even with no scratch names.
 use super::{assignment, inputs, Split, Syntax};
 use crate::dataflow::has_assignment;
-use ruff_python_ast::{ExceptHandler, Expr, Stmt};
+use ruff_python_ast::{comparable::ComparableExpr, CmpOp, ExceptHandler, Expr, Stmt};
 use ruff_text_size::Ranged;
+
+fn field(value: &Expr, owner: &str) -> bool {
+    matches!(value, Expr::Attribute(a) if matches!(a.value.as_ref(), Expr::Name(n) if n.id == owner))
+}
+
+/// Both alternatives must test the same attribute of the same object.
+fn choice<'a>(test: &'a Expr, owner: &str) -> Option<(&'a Expr, &'a Expr)> {
+    let test = test.as_compare_expr()?;
+    let [value] = test.comparators.as_ref() else {
+        return None;
+    };
+    (test.ops.as_ref() == [CmpOp::Eq]
+        && field(&test.left, owner)
+        && (field(value, owner) || value.is_literal_expr()))
+    .then_some((&test.left, value))
+}
+
+/// A missing match or failed lookup preserves the original literal. Keep
+/// the lookup and its exact exception handler under the second test.
+pub(super) fn selection(body: &[Stmt], split: &Split) -> bool {
+    let ([owner], [result]) = (split.inputs.as_slice(), split.outputs.as_slice()) else {
+        return false;
+    };
+    if !split.updated.is_empty() || !split.moved.is_empty() {
+        return false;
+    }
+    let start = body.partition_point(|s| s.end() <= split.range.start());
+    let [init, Stmt::If(branch), ..] = &body[start..] else {
+        return false;
+    };
+    if init.start() != split.range.start()
+        || branch.end() != split.range.end()
+        || !assignment(init).is_some_and(|(n, v)| n == result && v.is_literal_expr())
+    {
+        return false;
+    }
+    let ([direct], [other]) = (branch.body.as_slice(), branch.elif_else_clauses.as_slice()) else {
+        return false;
+    };
+    let (Some((left, a)), Some((right, b))) = (
+        choice(&branch.test, owner),
+        other.test.as_ref().and_then(|test| choice(test, owner)),
+    ) else {
+        return false;
+    };
+    let [guarded @ Stmt::Try(lookup)] = other.body.as_slice() else {
+        return false;
+    };
+    let ([step], [ExceptHandler::ExceptHandler(handler)]) =
+        (lookup.body.as_slice(), lookup.handlers.as_slice())
+    else {
+        return false;
+    };
+    ComparableExpr::from(left) == ComparableExpr::from(right)
+        && ComparableExpr::from(a) != ComparableExpr::from(b)
+        && assignment(direct).is_some_and(|(n, v)| n == result && field(v, owner))
+        && attempt(guarded, result, false)
+        && matches!(handler.body.as_slice(), [Stmt::Pass(_)])
+        && assignment(step).is_some_and(|(_, value)| {
+            matches!(value, Expr::Subscript(_) | Expr::Call(_)) && inputs(value).any(|n| n == owner)
+        })
+}
 
 /// A failed attempt can leave the old value in place, or raise within
 /// a conditional fallback. Keep every attempt under its original condition.

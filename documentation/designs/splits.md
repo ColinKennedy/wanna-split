@@ -12,8 +12,8 @@ The five text styles are described in [self-evaluation](self_evaluation.md).
 The planner considers adjacent statements in each block of up to 120
 statements. This cap bounds the number of ranges per block. It uses the
 control-flow checks below without a word threshold. It rejects uncertain
-interfaces and partial returns. A final builder or a complete set of
-strategy branches can return directly. Most operations allow up to three
+interfaces and partial returns. A helper that accounts for every exit
+from a branch or the final step can return directly. Most operations allow up to three
 inputs and two outputs. A loop that invokes a callback, a section that
 appends to a local list, a final builder and a traversal can accept a
 fourth input. Only a traversal can return three results. A tracked
@@ -29,7 +29,9 @@ A literal default can move with its result even if the following branches
 always replace it. An independent function call gets no such exemption.
 A pair of outputs needs at least two common internal producers accounting
 for at least half the hidden names.
-A sequence of assignments of calls alone receives no suggestion.
+A sequence of simple named calls generally reads like a workflow already.
+One exception is an encoded record with a private aggregate and several
+fields derived from the same data.
 Special cases include a value followed by a conditional failure guard,
 checks that protect a computation, groups of at least three raising checks
 and loops that perform work in place. An `assert` alone after a lookup
@@ -67,19 +69,48 @@ forwarding return remain. Direct recursive calls, including calls through
 
 ### Which scopes can move?
 
-An inner function protects its definition and the names it mentions,
-including decorators, defaults and annotations. An unrelated operation
-elsewhere can still qualify. In
+An inner function normally protects its definition and the names it
+mentions, including decorators, defaults and annotations. An unrelated
+operation elsewhere can still qualify. In
 [`_canonicalize`](../../experiments/results/colin-kennedy/index.html#8df51c/caller)
 lines 586–601 accept `alias` and `written` and return `problem`. The loop
-still reports and removes invalid entries before the nested `resolve`.
-RTB conservatively reserves even names that the nested body reuses for
-its own locals. A candidate in a nested function cannot silently depend
-on a binding supplied by an enclosing function.
+still reports and removes invalid entries before the second call.
 
-The planner skips functions with classes, lambdas, yields, awaits, context
-managers, global or nonlocal declarations and direct references to dynamic
-scope operations such as `locals` and `super`. A generator expression
+Lines 605–625 own a complete local closure. Their only argument is
+`layout`. The helper reads `layout.widgets` once, binds `aliases`, defines
+`resolve` and calls it in the same eager comprehensions. Reference
+recording and updates to the original object stay in order. The JSON
+field `owned_closure` gives the definition's name and captures
+(`aliases` and `layout`). A private capture does not become a second
+argument. RTB requires a single local resolver whose calls all move
+with the binding, a direct field rewrite and a rewrite on each child.
+Reassignment, default arguments, decorators, delayed iteration, a
+callback used as a value, another local function or a further enclosing
+function rule out this pattern.
+
+The planner skips functions with classes, lambdas, yields, awaits,
+nonlocal declarations and direct references to dynamic scope operations
+such as `locals` and `super`. An explicit `global` declaration and the
+references to that binding stay in the caller. In
+[`get_environment`](../../experiments/results/colin-kennedy/index.html#ea742b/caller)
+the cache lookup and update surround one independent calculation. The
+uncorrected version string is the sole input and remains the cache key.
+
+A context manager can suppress exceptions, leaving an assignment
+incomplete. The planner keeps the entire context in place. With one
+top-level context it can recommend a producer with a private local and
+one output. Immediately before the context, that output must feed it.
+After the context, the helper cannot take any argument written or
+deleted inside it. In
+[`_generate_readme_text`](../../experiments/results/colin-kennedy/index.html#382772/caller)
+the file read stays in the caller. A later operation uses the parsed
+plugins, root and sort order to produce the table section. In
+[`write_agentic_html`](../../experiments/results/colin-kennedy/index.html#156886/caller)
+the builder computes `tags` and uses it both directly and in the summary.
+The row comprehensions, encoding and escaping stay with those fields.
+The caller validates the rows and writes the template.
+
+A generator expression
 requires a single synchronous loop with a simple name or tuple target.
 For an unshadowed `min` or `max`, or `join` on a literal string, the
 generator must be the only argument, iterate over a name and read only
@@ -90,9 +121,48 @@ literal default. The iterator can be a local name or an unshadowed
 `zip` of local names with an optional boolean `strict`. A filter such
 as `label.casefold() == wanted` can read a local search key. The
 ordinary dataflow checks determine whether that key belongs in the
-helper or must be passed in. Nested comprehensions, assignment
-expressions, stored generators and unknown consumers prevent planning.
+helper or must be passed in. An iteration variable in an independent
+nested generator does not capture the caller's same-named variable.
+The iterable is still a real read. For an unknown consumer, RTB only
+allows a direct generator argument inside the complete record builder
+described above. Its delayed expressions can only read the iteration
+bindings. Stored generators and delayed assignments remain excluded.
 Static checks cannot account for runtime replacement of builtins.
+
+### Returning a branch result or a final conversion
+
+In [the identifier collector](../../experiments/results/colin-kennedy/index.html#d23de9/caller)
+the dispatcher chooses a node type. The selected branch initializes a
+collection, contributes items through one of two paths and returns the
+collection. Both paths depend on the loop item. Moving the complete
+branch preserves the direct lookup and the fallback. The caller still
+decides which node types need this work.
+
+The [Vim position conversion](../../experiments/results/colin-kennedy/index.html#3e3af2/caller)
+uses the result of a preceding call for both a sentinel check and
+offsets on distinct indices. One path returns an empty sequence. The
+other returns a sequence of records containing the offsets and constants.
+The JSON field `converts` names the single input. The caller returns
+the helper's result directly. A bare guard and a simple projection
+do not supply this evidence.
+
+### Sharing work across exits
+
+In [the block parser](../../experiments/results/colin-kennedy/index.html#9f5a91/caller)
+two branches select different inputs for one computation. RTB compares
+branch endings that build an empty list, transform and filter each item,
+append it conditionally, then return the list or convert it to a tuple.
+It maps the input, accumulator and item to distinct roles before
+comparing syntax. Literals, attributes, tests, call order and return
+conversion must match. The two uses of `blocks` in this example have
+different roles.
+
+Each site passes its own dataflow checks. A plan groups all matching
+sites with the same `reuse` value, the first site's starting line. The
+`returns` field records each original return expression. The calls stay
+in their respective branches. This comparison is limited to a single
+function and at most sixteen candidate endings. Reading time supplies
+no evidence of equivalence.
 
 ### Building a result after a checked lookup
 
@@ -274,9 +344,39 @@ that the unused assignment runs exactly once before the loop, even on
 empty input. The second evaluation keeps its position inside the loop.
 The original iteration and append operations stay intact.
 
+### Choosing a value and applying it
+
+In [the assignment widget](../../experiments/results/colin-kennedy/index.html#349b1f/caller)
+one helper selects a value from two modes of the same object. Its
+literal default survives when neither test matches or a lookup fails
+under the original handler. This decision can earn a helper even when
+there are no private locals. A separate helper looks up a collection,
+skips selected items and sends the computed values to a component of
+the same owner. The reference object remains available to the caller.
+
+### Related writes
+
+The planner recognizes several ways an operation can finish without a
+return value. Each requires evidence of one job and work left in the caller.
+
+- [Publishing settings](../../experiments/results/colin-kennedy/index.html#a0b392/caller)
+  follows a change to a record. The ending acquires a receiver, reads
+  its state, temporarily changes it, writes the record and restores
+  that state with the same method. Related setup can travel with the
+  acquisition. Restoration remains on the original success path.
+- [Setting version fields](../../experiments/results/colin-kennedy/index.html#bbdfa5/caller)
+  unpacks a result and writes several fields on the same receiver.
+  The assignments consume all the parts and combine some of them.
+  An unrelated write ends the group.
+- [Configuring dynamic modules](../../experiments/results/colin-kennedy/index.html#0acac3/caller)
+  starts with a single assignment to an external attribute. A filtered
+  list comprehension projects an item field and tests the same item
+  with both a method call and a keyed lookup. The operation takes no
+  local inputs. The loop variable is already private to the comprehension.
+
 ### Loops that perform work in place
 
-A `for` loop with no output needs a call whose return value is unused
+An ordinary `for` loop with no output needs a call whose return value is unused
 in its body. The operation can include one preceding statement that
 prepares a value for the loop. At least two local names must disappear.
 Tracked mutations, deletions and reassignments to inputs rule it out.
@@ -319,6 +419,14 @@ collection that the detail loop iterates or a value derived from the
 same local collection in the conditional section. JSON identifies the
 existing list in both `inputs` and `appends_to`. Only a separate returned
 value appears in `outputs`. Every text style spells out the in-place effect.
+
+In [plugin downloads](../../experiments/results/colin-kennedy/index.html#0a2b0a/caller)
+one pass separates rejected rows from accepted results. The caller
+creates the rejection list and chooses the root directory. The helper
+appends rejected rows to that list and returns the new collection.
+Filtering and deduplication stay in order. The caller converts the
+accepted results into rows. Two independent accumulators without this
+connection do not qualify.
 
 ### Where the calls belong
 

@@ -1,5 +1,119 @@
 use read_that_back::splits::planner::analyze;
 
+const PREPARE: &str = "def prepare(item):
+    raw = item.name
+    normalized = raw.strip()
+    label = normalized.upper()
+    return render(label)
+";
+
+#[test]
+fn keep_cache_reads_and_writes_in_the_caller() {
+    let source = PREPARE
+        .replace(
+            "    raw =",
+            "    global cached\n    if cached:\n        return cached\n    raw =",
+        )
+        .replace("    return render", "    cached = label\n    return render");
+    let found = analyze(&source, 3).unwrap();
+    let op = &found[0].plans[0][0];
+    assert_eq!((op.start, op.end), (5, 7));
+    assert_eq!(op.inputs, ["item"]);
+    assert_eq!(op.outputs, ["label"]);
+    for lookup in ["cached.name", "item.name or cached", "cached(item)"] {
+        let variant = source.replace("item.name", lookup);
+        assert!(analyze(&variant, 3).unwrap().is_empty(), "{variant}");
+    }
+    let shared = PREPARE.replace("    raw =", "    global normalized\n    raw =");
+    assert!(analyze(&shared, 3).unwrap().is_empty());
+}
+
+#[test]
+fn leave_the_context_manager_and_its_contents_in_place() {
+    let after = PREPARE.replace(
+        "    return render",
+        "    with report():\n        return render",
+    );
+    let found = analyze(&after, 3).unwrap();
+    let op = &found[0].plans[0][0];
+    assert_eq!((op.start, op.end), (2, 4));
+    let inside = PREPARE.replace("\n    ", "\n        ").replacen(
+        "    raw =",
+        "with report():\n        raw =",
+        1,
+    );
+    assert!(analyze(&inside, 3).unwrap().is_empty());
+}
+
+const SECTIONS: &str = "def publish(path, catalog, order):
+    with open(path) as stream:
+        raw = stream.read()
+    records = parse(raw)
+    header = title(records)
+    choices = select(records, catalog)
+    if not choices:
+        section = ''
+    else:
+        rows = render(choices, order=order)
+        section = ' '.join(rows)
+    return header + section
+";
+
+#[test]
+fn a_completed_context_does_not_hide_a_later_independent_calculation() {
+    let findings = analyze(SECTIONS, 3).unwrap();
+    let [finding] = findings.as_slice() else {
+        panic!("{findings:?}")
+    };
+    let [op] = finding.plans[0].as_slice() else {
+        panic!("{finding:?}")
+    };
+    assert_eq!((op.start, op.end), (6, 11));
+    assert_eq!(op.inputs, ["catalog", "order", "records"]);
+    assert_eq!(op.hidden, ["choices", "rows"]);
+    assert_eq!(op.outputs, ["section"]);
+}
+
+#[test]
+fn suppressed_failure_cannot_turn_a_delayed_read_into_an_early_argument() {
+    for source in [
+        SECTIONS.replace("order=order", "order=raw"),
+        SECTIONS.replace("order=order", "order=stream"),
+        SECTIONS.replace(
+            "raw = stream.read()",
+            "raw = stream.read()\n        del order",
+        ),
+        SECTIONS.replace("    records = parse(raw)", "        records = parse(raw)"),
+    ] {
+        for finding in analyze(&source, 3).unwrap() {
+            for op in finding.plans.iter().flatten() {
+                assert_ne!(op.outputs, ["section"], "{op:?}\n{source}");
+            }
+        }
+    }
+}
+
+#[test]
+fn an_iteration_variable_inside_a_nested_function_is_private_to_its_generator() {
+    let source = PREPARE.replace(
+        "    return render(label)",
+        "    def labels(entries):\n        return set(item.name for item in entries)\n    return render(label, labels)",
+    );
+    let found = analyze(&source, 3).unwrap();
+    let op = &found[0].plans[0][0];
+    assert_eq!((op.start, op.end), (2, 4));
+    assert_eq!(op.inputs, ["item"]);
+    for replacement in [
+        "item.name for item in raw",
+        "item.name + normalized for item in entries",
+        "item.name for item in entries if normalized",
+        "item.name for item in entries) or (normalized",
+    ] {
+        let nested = source.replace("item.name for item in entries", replacement);
+        assert!(analyze(&nested, 3).unwrap().is_empty(), "{nested}");
+    }
+}
+
 #[test]
 fn a_later_closure_does_not_hide_an_independent_validation_step() {
     let source = "def normalize(entries, aliases):

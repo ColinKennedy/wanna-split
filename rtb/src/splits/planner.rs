@@ -1,12 +1,21 @@
 //! Rank contiguous producer groups independently of reading time.
 mod caller;
+mod closure;
+mod collection;
+mod configuration;
+mod conversion;
+mod dispatch;
+mod fields;
+mod payload;
 mod repeated;
 mod resolution;
+mod reuse;
 mod scope;
 mod sections;
 mod strategies;
 mod terminal;
 mod traversal;
+mod writeback;
 
 use super::*;
 use crate::{dataflow, functions::find_functions};
@@ -24,6 +33,7 @@ use std::fmt::Write;
 #[derive(Default)]
 struct Syntax<'a> {
     sensitive: bool,
+    nested_scope: bool,
     function_name: Option<&'a str>,
     recursive: Vec<TextRange>,
     shadows_measurement: bool,
@@ -348,9 +358,7 @@ impl<'a> Visitor<'a> for Syntax<'a> {
             // The outer planner does not own the nested function's locals.
             // ScopeBarriers handles the definition and its references.
             Stmt::FunctionDef(_) => return,
-            Stmt::ClassDef(_) | Stmt::Nonlocal(_) | Stmt::Global(_) | Stmt::With(_) => {
-                self.sensitive = true
-            }
+            Stmt::ClassDef(_) | Stmt::Nonlocal(_) => self.sensitive = true,
             _ => {}
         }
         if !self.sensitive {
@@ -358,6 +366,14 @@ impl<'a> Visitor<'a> for Syntax<'a> {
         }
     }
     fn visit_expr(&mut self, expr: &'a Expr) {
+        if let Expr::Generator(generator) = expr {
+            if self.nested_scope {
+                if let Some(iterable) = scope::independent_iterable(generator) {
+                    self.visit_expr(iterable);
+                    return;
+                }
+            }
+        }
         match expr {
             Expr::Call(call) => {
                 let callee = match call.func.as_ref() {
@@ -417,14 +433,29 @@ pub enum Style {
 }
 
 #[derive(Clone, Debug, Serialize)]
+pub struct OwnedClosure {
+    pub name: String,
+    pub captures: Vec<String>,
+}
+
+#[derive(Clone, Debug, Serialize)]
 pub struct Operation {
     pub start: usize,
     pub end: usize,
     pub inputs: Vec<String>,
     pub outputs: Vec<String>,
-    /// The helper returns this private local directly to the caller's caller.
+    /// The helper preserves the branch's final return expression.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub returns: Option<String>,
+    /// Both outcomes of a final conversion return from the caller.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub converts: Option<String>,
+    /// This local definition and all calls to it belong to the helper.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub owned_closure: Option<OwnedClosure>,
+    /// Ranges with the same first line refer to a single shared helper.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reuse: Option<usize>,
     /// The caller returns this branch's result. Success fills this input.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub fills: Option<String>,
@@ -544,9 +575,28 @@ fn whole_lines(source: &str, range: TextRange, newlines: &[usize]) -> Option<(us
     Some((line(range.start()), line(range.end())))
 }
 
+/// Ask the control-flow analysis only about this terminal suffix.
+fn terminal_split(subject: &Subject, body: &[Stmt]) -> Option<Split> {
+    let last = body.last()?.range();
+    let block = subject.flow.blocks.iter().find(|b| {
+        b.statements.len() <= 120 && b.statements.last().is_some_and(|s| s.range == last)
+    })?;
+    let statements = &block.statements[block.statements.len().checked_sub(body.len())?..];
+    let uses: Vec<_> = statements
+        .iter()
+        .map(|st| Uses::new(subject.flow, st))
+        .collect();
+    let range = body.first()?.range().cover(last);
+    subject
+        .find_candidates_from(statements, &uses)
+        .into_iter()
+        .find(|s| s.range == range)
+}
+
 fn candidate(
     body: &[Stmt],
     syntax: &Syntax,
+    barriers: &scope::ScopeBarriers,
     subject: &Subject,
     block: &Block,
     split: Split,
@@ -563,9 +613,18 @@ fn candidate(
     {
         return None;
     }
-    let returns = match split.returns {
-        Returns::Never => None,
-        Returns::Always => Some(terminal::builder(body, syntax, &split)?),
+    let (returns, converts) = match split.returns {
+        Returns::Never => (None, None),
+        Returns::Always if conversion::result(body, &split) => {
+            (None, Some(split.inputs[0].clone()))
+        }
+        Returns::Always => (
+            Some(
+                terminal::builder(body, syntax, &split)
+                    .or_else(|| collection::builder(body, syntax, &split, barriers))?,
+            ),
+            None,
+        ),
         Returns::IfNotNone | Returns::WithSignal => return None,
     };
     let checks = split.code == Code::OnlyChecks;
@@ -579,46 +638,6 @@ fn candidate(
     let last = statements.last()?;
     let uses: Vec<_> = statements.iter().map(|st| Uses::new(flow, st)).collect();
     let last_uses = uses.last()?;
-    let appends_to =
-        if !split.updated.is_empty() && !syntax.rebinds_result(flow, &statements, &split) {
-            Some(sections::appends_to(
-                syntax,
-                flow,
-                &split,
-                &statements,
-                &uses,
-            )?)
-        } else {
-            None
-        };
-    let section = appends_to.is_some();
-    let traversal = split.outputs.len() == 3;
-    let effect = !section
-        && split.outputs.is_empty()
-        && syntax.loop_bodies.contains_key(&last.range)
-        && size <= 2
-        && (size == 1
-            || (!uses[0].written.and(&last_uses.touched).is_empty() && !statements[0].is_compound));
-    let validated = size == 2
-        && !split.inputs.is_empty()
-        // A debug assertion alone does not make a lookup a separate job.
-        && last.is_compound
-        && last_uses.touched.without(&uses[0].touched).is_empty()
-        && last_uses.raises
-        && !last_uses.returns
-        && last_uses.changed.is_empty()
-        && last_uses.written.is_empty()
-        && split.outputs.len() == 1
-        && !uses[0].written.and(&last_uses.touched).is_empty();
-    let ordinary = !effect && !section && returns.is_none();
-    if (ordinary
-        && (size < 2
-            || (split.inputs.len() > 3 && !traversal)
-            || (!checks && split.outputs.is_empty())))
-        || (checks && size < 3)
-    {
-        return None;
-    }
     let hidden: Vec<_> = split
         .moved
         .iter()
@@ -628,7 +647,75 @@ fn candidate(
         })
         .cloned()
         .collect();
-    if (section || returns.is_some()) && hidden.len() < 2 {
+    let builds = size == 2 && payload::builds(body, &split, &hidden);
+    let owned_closure = closure::owned(body, syntax, flow, &split);
+    let ownership = if owned_closure.is_some() {
+        scope::Ownership::Closure
+    } else if builds {
+        scope::Ownership::Record
+    } else {
+        scope::Ownership::Ordinary
+    };
+    if barriers.excludes_except(&split, ownership) {
+        return None;
+    }
+    let setup = size == 1 && configuration::setup(body, &split);
+    let scoped_effect = !checks
+        && split.returns == Returns::Never
+        && split.outputs.is_empty()
+        && split.inputs.len() <= 3
+        && (setup
+            || owned_closure.is_some()
+            || fields::cohesive(body, &split, &hidden)
+            || dispatch::populates(body, &split, &hidden)
+            || writeback::publishes(body, &split, &hidden));
+    let appends_to = if !scoped_effect
+        && !split.updated.is_empty()
+        && !syntax.rebinds_result(flow, &statements, &split)
+    {
+        Some(sections::appends_to(
+            body,
+            barriers,
+            syntax,
+            flow,
+            &split,
+            &statements,
+            &uses,
+        )?)
+    } else {
+        None
+    };
+    let section = appends_to.is_some();
+    let traversal = split.outputs.len() == 3;
+    let effect = !scoped_effect
+        && !section
+        && split.outputs.is_empty()
+        && syntax.loop_bodies.contains_key(&last.range)
+        && size <= 2
+        && (size == 1
+            || (!uses[0].written.and(&last_uses.touched).is_empty() && !statements[0].is_compound));
+    let validated = resolution::selection(body, &split)
+        || (size == 2
+        && !split.inputs.is_empty()
+        // A debug assertion alone does not make a lookup a separate job.
+        && last.is_compound
+        && last_uses.touched.without(&uses[0].touched).is_empty()
+        && last_uses.raises
+        && !last_uses.returns
+        && last_uses.changed.is_empty()
+        && last_uses.written.is_empty()
+        && split.outputs.len() == 1
+        && !uses[0].written.and(&last_uses.touched).is_empty());
+    let ordinary = !scoped_effect && !effect && !section && split.returns == Returns::Never;
+    if (ordinary
+        && (size < 2
+            || (split.inputs.len() > 3 && !traversal)
+            || (!checks && split.outputs.is_empty())))
+        || (checks && size < 3)
+    {
+        return None;
+    }
+    if section && hidden.len() < 2 || split.returns == Returns::Always && hidden.is_empty() {
         return None;
     }
     if effect {
@@ -669,7 +756,7 @@ fn candidate(
         }
     } else if ordinary && !checks && !validated && resolved_from.is_none() {
         // A few named calls that feed another call already read as a workflow.
-        if statements.iter().all(|st| syntax.calls.contains(&st.range)) {
+        if !builds && statements.iter().all(|st| syntax.calls.contains(&st.range)) {
             return None;
         }
         if guards > 0
@@ -686,7 +773,7 @@ fn candidate(
         // statements or a partial update are weak evidence on their own.
         let handles_parameter = most_statements >= 3 && last_uses.changed.is_empty();
         let enough_locals = credited >= 2 || (credited == 1 && (updates >= 2 || handles_parameter));
-        if guards == 0 && !enough_locals {
+        if guards == 0 && !enough_locals && !builds {
             return None;
         }
         let skip = uncredited.and_then(|i| i.checked_sub(guards)).or_else(|| {
@@ -709,7 +796,7 @@ fn candidate(
     let (start, end) = whole_lines(source, range, newlines)?;
     let paragraph = usize::from(starts_paragraph(source, range.start()))
         + usize::from(ends_paragraph(source, range.end()));
-    let value = if validated {
+    let value = if validated || setup {
         5
     } else if checks {
         6
@@ -726,7 +813,9 @@ fn candidate(
     } + 2 * forwarded.len().min(2);
     let price = split.inputs.len()
         + 4 * split.outputs.len().saturating_sub(1)
-        + usize::from(!last_uses.changed.is_empty() && !effect && !last.is_compound) * 6;
+        + usize::from(
+            !last_uses.changed.is_empty() && !effect && !scoped_effect && !last.is_compound,
+        ) * 6;
     if value <= price {
         return None;
     }
@@ -736,6 +825,9 @@ fn candidate(
         inputs: split.inputs,
         outputs: split.outputs,
         returns,
+        converts,
+        owned_closure,
+        reuse: None,
         fills: None,
         resolved_from,
         hidden,
@@ -860,12 +952,13 @@ pub fn analyze(
                 continue;
             }
             for split in subject.find_candidates(block) {
-                if split.range.contains_range(substantive) || barriers.excludes(&split) {
+                if split.range.contains_range(substantive) {
                     continue;
                 }
                 if let Some(c) = candidate(
                     &function.node.body,
                     &syntax,
+                    &barriers,
                     &subject,
                     block,
                     split,
@@ -885,9 +978,11 @@ pub fn analyze(
             .map(|p| p.items.iter().map(|&i| nested(i, &pool)).collect());
         // Each exit is useful alongside its peers. Never rank a subset
         // of the alternatives as independent helper suggestions.
-        let dispatch =
-            strategies::plan(&function.node.body, &syntax, &subject, &barriers, &newlines);
-        let plans = dispatch
+        let group = reuse::plan(&function.node.body, &syntax, &subject, &barriers, &newlines)
+            .or_else(|| {
+                strategies::plan(&function.node.body, &syntax, &subject, &barriers, &newlines)
+            });
+        let plans = group
             .into_iter()
             .chain(ranked)
             .take(maximum)
@@ -904,7 +999,13 @@ pub fn analyze(
 
 fn describe(text: &mut String, op: &Operation, style: Style, depth: usize) {
     let indent = "  ".repeat(depth);
-    let result = if let Some(name) = &op.returns {
+    let result = if op.reuse.is_some() {
+        format!("return shared_helper({})", op.inputs.join(", "))
+    } else if let Some(input) = &op.converts {
+        format!(
+            "return helper({input}) in the caller (keep the empty and converted results together)"
+        )
+    } else if let Some(name) = &op.returns {
         format!("return helper(...) in the caller (keep return {name} in the helper)")
     } else if let Some(base) = &op.fills {
         format!("return helper(...) in this branch (fill {base} on success)")
@@ -936,6 +1037,13 @@ fn describe(text: &mut String, op: &Operation, style: Style, depth: usize) {
         )
         .unwrap();
     }
+    if let Some(closure) = &op.owned_closure {
+        writeln!(
+            text,
+            "{indent}  Move the nested function {} and all its calls together. Keep its captures ({}) bound in the helper. Preserve the order of in-place updates.",
+            closure.name, closure.captures.join(", ")
+        ).unwrap();
+    }
     if style != Style::Ranges {
         if let Some(input) = &op.resolved_from {
             writeln!(
@@ -944,7 +1052,7 @@ fn describe(text: &mut String, op: &Operation, style: Style, depth: usize) {
             )
             .unwrap();
         }
-        if op.returns.is_some() {
+        if op.returns.is_some() && op.reuse.is_none() {
             writeln!(
                 text,
                 "{indent}  Keep the earlier decisions in the caller. Move the entire final step together, preserving conditional assignments and the order and number of calls."
@@ -1058,6 +1166,9 @@ pub fn render(findings: &[Finding], style: Style) -> String {
         }
         for (i, plan) in finding.plans.iter().enumerate() {
             writeln!(text, "Plan {}", i + 1).unwrap();
+            if plan.iter().any(|op| op.reuse.is_some()) {
+                text.push_str("Use one shared private helper for all the following ranges. The same operation uses different local names. Keep each call at its original return site, with its own input. Preserve the loop, filtering and return conversion.\n");
+            }
             if plan.iter().any(|op| op.fills.is_some()) {
                 text.push_str("Keep selection and setup in the caller. Give each branch its own helper, including the default. Keep each rejection with the fields set on success.\n");
             }
