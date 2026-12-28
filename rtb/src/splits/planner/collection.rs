@@ -1,5 +1,7 @@
-//! A collection can own a complete traversal or a dispatch branch.
-use super::{assignment, inputs, scope::ScopeBarriers, Split, Syntax};
+//! Whole collection policies and loops that own one resource per item.
+use super::{
+    assignment, inputs, mutation::has_write, scope::ScopeBarriers, Operation, Split, Syntax,
+};
 use crate::dataflow::has_assignment;
 use ruff_python_ast::{comparable::ComparableExpr, ExceptHandler, Expr, Stmt};
 use ruff_text_size::Ranged;
@@ -144,7 +146,7 @@ pub(super) fn nested_selection(
         if !matches!(method.value.as_ref(), Expr::Name(n) if n.id == name)
             || !methods.contains(&method.attr.as_str())
             || !call.arguments.keywords.is_empty()
-            || super::mutation::has_write(arg)
+            || has_write(arg)
             || !inputs(arg).any(|n| split.moved.iter().any(|local| local == n))
         {
             return false;
@@ -172,6 +174,98 @@ fn contribution<'a>(
         && !value.is_starred_expr()
         && reads(value, item))
     .then_some(value)
+}
+
+/// The handle is acquired from the current item and used only inside
+/// this suite. A typed handler may ignore failure of this one item.
+fn resource<'a>(suite: &'a [Stmt], item: &str, syntax: &Syntax) -> Option<(&'a str, &'a [Stmt])> {
+    let suite = if let [attempt @ Stmt::Try(_)] = suite {
+        let (body, [Stmt::Pass(_)]) = alternatives(attempt, item)? else {
+            return None;
+        };
+        body
+    } else {
+        suite
+    };
+    let [Stmt::With(context)] = suite else {
+        return None;
+    };
+    let [manager] = context.items.as_slice() else {
+        return None;
+    };
+    let handle = manager.optional_vars.as_ref()?.as_name_expr()?.id.as_str();
+    (!context.is_async
+        && manager.context_expr.is_call_expr()
+        && reads(&manager.context_expr, item)
+        && !has_write(&manager.context_expr)
+        && syntax.confined(handle, context.range())
+        && syntax.mentions.get(handle)?.len() == 2)
+        .then_some((handle, &context.body))
+}
+
+/// A loop can either send one prepared value to each handle or collect
+/// values from the handle into a fresh container. No assignment in a
+/// context needs to survive a suppressed error.
+pub(super) fn resource_loop(
+    body: &[Stmt],
+    syntax: &Syntax,
+    op: &Operation,
+    barriers: &ScopeBarriers,
+) -> Option<()> {
+    let [initial, Stmt::For(step)] = body else {
+        return None;
+    };
+    let (name, value) = assignment(initial)?;
+    let item = step.target.as_name_expr()?.id.as_str();
+    if step.is_async
+        || !step.orelse.is_empty()
+        || op.inputs.len() > 3
+        || has_write(&step.iter)
+        || has_write(value)
+        || !op.hidden.iter().any(|n| n == item)
+    {
+        return None;
+    }
+    match op.outputs.as_slice() {
+        [] => {
+            let (handle, [Stmt::Expr(action)]) = resource(&step.body, item, syntax)? else {
+                return None;
+            };
+            let call = action.value.as_call_expr()?;
+            (op.hidden.len() == 3
+                && op.hidden.iter().any(|n| n == name)
+                && call.func.as_attribute_expr()?.value.as_name_expr()?.id == handle
+                && call.arguments.keywords.is_empty()
+                && matches!(call.arguments.args.as_ref(), [Expr::Name(n)] if n.id == name))
+            .then_some(())
+        }
+        [result] if result == name && op.hidden.len() == 2 => {
+            let methods = methods(value, barriers)?;
+            let suite = if let [choice @ Stmt::If(branch)] = step.body.as_slice() {
+                let (load, direct) = alternatives(choice, item)?;
+                if has_write(&branch.test)
+                    || has_write(contribution(direct, result, item, &methods)?)
+                {
+                    return None;
+                }
+                load
+            } else {
+                &step.body
+            };
+            let (handle, read) = resource(suite, item, syntax)?;
+            let value = contribution(read, result, handle, &methods)?;
+            if has_write(value) {
+                return None;
+            }
+            // The collection receives a read result, never the handle.
+            let mut source = value;
+            while let Expr::Call(call) = source {
+                source = &call.func.as_attribute_expr()?.value;
+            }
+            (value.is_call_expr() && source.as_name_expr()?.id == handle).then_some(())
+        }
+        _ => None,
+    }
 }
 
 pub(super) fn builder(

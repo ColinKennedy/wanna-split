@@ -236,6 +236,7 @@ pub(super) enum Ownership {
     Adapter,
     Mutation,
     Stream,
+    ResourceLoop,
     Partition,
     SelectedCallable,
 }
@@ -339,6 +340,13 @@ impl<'a> ScopeBarriers<'a> {
     fn permits_contexts(&self, split: &Split, ownership: Ownership) -> bool {
         if self.contexts.is_empty() || ownership == Ownership::Stream {
             return true;
+        }
+        // The loop owns its handle. An enclosing manager would still
+        // observe partial work if a later iteration failed.
+        if ownership == Ownership::ResourceLoop {
+            return self.contexts.iter().all(|range| {
+                range.intersect(split.range).is_none() || split.range.contains_range(*range)
+            });
         }
         if ownership == Ownership::Mutation
             && matches!(self.contexts.as_slice(), [only] if only.contains_range(split.range))

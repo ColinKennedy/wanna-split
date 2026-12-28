@@ -1,8 +1,9 @@
 //! Operations within a branch. Move a complete arm or the construction
 //! and checks of a single value consumed by the rest of that same suite.
 use super::{
-    assignment, inputs, scope::ScopeBarriers, terminal_split, whole_lines, Candidate, Operation,
-    Returns, Split, Subject, Syntax, Uses,
+    assignment, collection, inputs,
+    scope::{Ownership, ScopeBarriers},
+    terminal_split, whole_lines, Candidate, Operation, Returns, Split, Subject, Syntax, Uses,
 };
 use crate::dataflow::has_assignment;
 use ruff_python_ast::{
@@ -16,7 +17,7 @@ use std::collections::{HashMap, HashSet};
 enum Site<'a> {
     Arm(&'a Expr, &'a [Stmt]),
     Handler(&'a StmtIf),
-    Checked(&'a [Stmt]),
+    Loop(&'a [Stmt]),
 }
 
 #[derive(Default)]
@@ -58,7 +59,7 @@ impl<'a> Sites<'a> {
                 Stmt::For(_) if i > 0 && assignment(&body[i - 1]).is_some() => {
                     let pair = &body[i - 1..=i];
                     self.0
-                        .insert(pair[0].range().cover(stmt.range()), Site::Checked(pair));
+                        .insert(pair[0].range().cover(stmt.range()), Site::Loop(pair));
                 }
                 _ => {}
             }
@@ -529,7 +530,12 @@ pub(super) fn candidate(
     newlines: &[usize],
 ) -> Option<Candidate> {
     let site = syntax.operations.0.get(&split.range)?;
-    if hidden.is_empty() || barriers.excludes(split) {
+    let ownership = if matches!(site, Site::Loop(_)) && !split.raises {
+        Ownership::ResourceLoop
+    } else {
+        Ownership::Ordinary
+    };
+    if hidden.is_empty() || barriers.excludes_except(split, ownership) {
         return None;
     }
     let (start, end) = whole_lines(subject.source, split.range, newlines)?;
@@ -566,8 +572,13 @@ pub(super) fn candidate(
             optional_lookup(test, suite, &mut op)?;
             defaults_to_none(body, syntax, subject, split)?;
         }
-        (Site::Checked(suite), Returns::Never, true) if split.updated.is_empty() => {
+        (Site::Loop(suite), Returns::Never, true) if split.updated.is_empty() => {
             checked_value(suite, &op)?;
+        }
+        (Site::Loop(suite), Returns::Never, false)
+            if split.updated.is_empty() && hidden == split.moved =>
+        {
+            collection::resource_loop(suite, syntax, &op, barriers)?;
         }
         _ => return None,
     }
@@ -575,7 +586,7 @@ pub(super) fn candidate(
         range: split.range,
         substantive: None,
         size: match site {
-            Site::Arm(_, suite) | Site::Checked(suite) => suite.len(),
+            Site::Arm(_, suite) | Site::Loop(suite) => suite.len(),
             Site::Handler(_) => 1,
         },
         value: (4 * hidden.len()).checked_sub(op.inputs.len())?,
