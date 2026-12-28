@@ -11,7 +11,7 @@ use ruff_python_ast::{
 use ruff_text_size::{Ranged, TextRange};
 use std::collections::{HashMap, HashSet};
 
-const BUILTINS: [&str; 15] = [
+const BUILTINS: [&str; 16] = [
     "any",
     "all",
     "min",
@@ -27,6 +27,7 @@ const BUILTINS: [&str; 15] = [
     "sorted",
     "isinstance",
     "open",
+    "print",
 ];
 
 #[derive(Default, Clone, Copy)]
@@ -229,6 +230,8 @@ pub(super) enum Ownership {
     Resources,
     Partition,
     SelectedCallable,
+    /// The one eagerly consumed generator call or local sort key.
+    Printed(TextRange),
 }
 
 #[derive(Default)]
@@ -275,7 +278,10 @@ impl<'a> ScopeBarriers<'a> {
     pub(super) fn excludes_except(&self, split: &Split, ownership: Ownership) -> bool {
         if self.blocked
             || self.lambdas.excludes(split, ownership)
-            || (self.collects_in(split.range)
+            || (self
+                .collected
+                .iter()
+                .any(|at| split.range.contains_range(*at) && ownership != Ownership::Printed(*at))
                 && ownership != Ownership::Record
                 && (split.inputs.len() != 1 || split.outputs.len() != 2))
             || self.type_test.is_some() && ownership != Ownership::SelectedCallable

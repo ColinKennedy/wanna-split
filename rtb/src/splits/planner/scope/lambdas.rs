@@ -35,11 +35,9 @@ impl<'a> Lambdas<'a> {
         if self.callbacks.is_empty() {
             return false;
         }
-        if self
-            .callbacks
-            .iter()
-            .any(|cb| split.range.contains_range(cb.range()))
-        {
+        if self.callbacks.iter().any(|cb| {
+            split.range.contains_range(cb.range()) && ownership != Ownership::Printed(cb.range())
+        }) {
             return true;
         }
         // The partition check verifies that this exact callback follows

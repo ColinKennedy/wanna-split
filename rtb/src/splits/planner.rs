@@ -16,6 +16,7 @@ mod mutation;
 mod passes;
 mod payload;
 mod postconditions;
+mod printing;
 mod products;
 mod projection;
 mod related;
@@ -587,6 +588,9 @@ pub struct Operation {
     /// Evaluate both scans fully before the caller chooses a branch.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub complete_scans: bool,
+    /// A complete choice between the empty message and formatted rows.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub print_section: bool,
     pub checks: bool,
     pub children: Vec<Operation>,
 }
@@ -1329,7 +1333,8 @@ pub fn analyze(
         // Rank independent operations around groups that belong together.
         let suite = &function.node.body;
         let updates = reuse::record_updates(suite, &syntax, &subject, &barriers, &newlines)
-            .or_else(|| configuration::parallel(suite, &syntax, &subject, &barriers, &newlines));
+            .or_else(|| configuration::parallel(suite, &syntax, &subject, &barriers, &newlines))
+            .or_else(|| printing::sections(suite, &syntax, &subject, &barriers, &newlines));
         if let Some(sites) = &updates {
             pool.retain(|c| {
                 sites
@@ -1434,6 +1439,8 @@ fn describe(text: &mut String, op: &Operation, style: Style, depth: usize) {
         action
     } else if op.checks {
         "validate in order, preserving exceptions".to_owned()
+    } else if op.print_section {
+        "print the empty message or the formatted rows".to_owned()
     } else if op.outputs.is_empty() {
         "call for side effects in place".to_owned()
     } else {
@@ -1646,6 +1653,9 @@ pub fn render(findings: &[Finding], style: Style) -> String {
             }
             if plan.iter().any(|op| op.fills.is_some()) {
                 text.push_str("Keep selection and setup in the caller. Give each branch its own helper, including the default. Keep each rejection with the fields set on success.\n");
+            }
+            if plan.iter().any(|op| op.print_section) {
+                text.push_str("Leave separators in the caller. In each print helper, keep option reads, formatting and sorting in their original branch and order.\n");
             }
             if plan.iter().any(|op| op.yield_from) {
                 text.push_str("Keep each if test in the caller. Move each body, including leading comments, to one helper. Resolve both defaults only inside the first condition. Use yield from for each remaining body so stopping early preserves the timing of calls, yields and errors.\n");
