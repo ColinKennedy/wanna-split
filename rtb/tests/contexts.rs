@@ -216,3 +216,81 @@ fn an_enclosing_manager_or_finalizer_could_observe_an_incomplete_collection() {
         }
     }
 }
+
+const EDIT: &str = "def publish(doc, policy):
+    try:
+        prepare(doc)
+        with open(doc.path, encoding='utf8') as stream:
+            source = stream.read()
+        rendered = render(policy, source)
+        with unlock(parent(doc.path)):
+            with atomic_write(doc.path) as stream:
+                stream.write(rendered)
+        doc = reload(doc)
+    except OSError:
+        report(doc)
+    return doc
+";
+
+#[test]
+fn move_both_file_contexts_and_keep_the_reload_and_handler_in_the_caller() {
+    let direct = EDIT.replace(
+        "with unlock(parent(doc.path)):\n            with atomic_write(doc.path) as stream:\n                stream.write",
+        "with open(doc.path, 'w') as out:\n            out.write",
+    );
+    for (source, end, names) in [
+        (EDIT, 9, vec!["rendered", "source", "stream"]),
+        (&direct, 8, vec!["out", "rendered", "source", "stream"]),
+    ] {
+        let findings = analyze(source, 1).unwrap();
+        let [op] = findings[0].plans[0].as_slice() else {
+            panic!("{findings:?}");
+        };
+        assert_eq!((op.start, op.end), (4, end));
+        assert_eq!(op.inputs, ["doc", "policy"]);
+        assert_eq!(op.hidden, names);
+        assert!(op.outputs.is_empty() && op.mutates.is_empty());
+    }
+}
+
+#[test]
+fn reject_suppressible_reads_escaping_state_and_unrelated_writes() {
+    for source in [
+        format!("from archive import open\n{EDIT}"),
+        EDIT.replace("publish(doc, policy)", "publish(doc, policy, open)"),
+        EDIT.replace("open(doc.path", "maybe_open(doc.path"),
+        EDIT.replace("prepare(doc)", "source = previous(doc)"),
+        EDIT.replace(
+            "prepare(doc)",
+            "with guard():\n            policy = get_policy()",
+        )
+        .replace("publish(doc, policy)", "publish(doc)"),
+        EDIT.replace("report(doc)", "report(doc, stream)"),
+        EDIT.replace("report(doc)", "report(doc, source)"),
+        EDIT.replace("doc = reload(doc)", "doc = reload(doc, rendered)"),
+        EDIT.replace("render(policy, source)", "render(policy.pop(), source)"),
+        EDIT.replace("render(policy, source)", "render(policy, stream)"),
+        EDIT.replace("parent(doc.path)", "parent(doc.backup)"),
+        EDIT.replace("atomic_write(doc.path)", "atomic_write(doc.backup)"),
+        EDIT.replace(
+            "as stream:\n                stream.write",
+            "as out:\n                stream.write",
+        ),
+        EDIT.replace("stream.write(rendered)", "stream.write(source)"),
+        EDIT.replace(
+            "stream.write(rendered)",
+            "stream.write(rendered)\n                saved = True",
+        ),
+    ] {
+        let read = source
+            .lines()
+            .position(|line| line.trim() == "source = stream.read()")
+            .unwrap()
+            + 1;
+        for finding in analyze(&source, 3).unwrap() {
+            for op in finding.plans.iter().flatten() {
+                assert!(op.end < read || op.start > read, "{op:?}\n{source}");
+            }
+        }
+    }
+}

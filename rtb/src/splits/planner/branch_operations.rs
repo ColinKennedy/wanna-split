@@ -1,7 +1,9 @@
 //! Operations within a branch. Move a complete arm or the construction
 //! and checks of a single value consumed by the rest of that same suite.
 use super::{
-    assignment, collection, inputs, scans,
+    assignment, collection, inputs,
+    mutation::stream,
+    scans,
     scope::{Ownership, ScopeBarriers},
     terminal_split, whole_lines, Candidate, Operation, Returns, Split, Subject, Syntax, Uses,
 };
@@ -18,6 +20,7 @@ enum Site<'a> {
     Arm(&'a Expr, &'a [Stmt]),
     Handler(&'a StmtIf),
     Loop(&'a [Stmt]),
+    FileEdit(&'a [Stmt]),
     Attempt {
         temporary: &'a str,
         result: &'a str,
@@ -77,6 +80,11 @@ impl<'a> Sites<'a> {
                     let pair = &body[i - 1..=i];
                     self.0
                         .insert(pair[0].range().cover(stmt.range()), Site::Loop(pair));
+                }
+                Stmt::With(_) if i >= 2 && body[i - 2].is_with_stmt() => {
+                    let edit = &body[i - 2..=i];
+                    self.0
+                        .insert(edit[0].range().cover(stmt.range()), Site::FileEdit(edit));
                 }
                 _ => {}
             }
@@ -600,8 +608,8 @@ pub(super) fn candidate(
     newlines: &[usize],
 ) -> Option<Candidate> {
     let site = syntax.operations.0.get(&split.range)?;
-    let ownership = if matches!(site, Site::Loop(_)) && !split.raises {
-        Ownership::ResourceLoop
+    let ownership = if matches!(site, Site::Loop(_) | Site::FileEdit(_)) && !split.raises {
+        Ownership::Resources
     } else {
         Ownership::Ordinary
     };
@@ -653,6 +661,11 @@ pub(super) fn candidate(
         {
             collection::resource_loop(suite, syntax, &op, barriers)?;
         }
+        (Site::FileEdit(suite), Returns::Never, false)
+            if split.updated.is_empty() && op.outputs.is_empty() && hidden == split.moved =>
+        {
+            stream::file_edit(suite, syntax, &op, barriers)?;
+        }
         (
             Site::Attempt {
                 temporary,
@@ -689,7 +702,10 @@ pub(super) fn candidate(
         range: split.range,
         substantive: None,
         size: match site {
-            Site::Arm(_, suite) | Site::Loop(suite) | Site::Probes(suite, _) => suite.len(),
+            Site::Arm(_, suite)
+            | Site::Loop(suite)
+            | Site::Probes(suite, _)
+            | Site::FileEdit(suite) => suite.len(),
             Site::Handler(_) => 1,
             Site::Attempt { .. } => 3,
         },

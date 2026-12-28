@@ -11,7 +11,7 @@ use ruff_python_ast::{
 use ruff_text_size::{Ranged, TextRange};
 use std::collections::{HashMap, HashSet};
 
-const BUILTINS: [&str; 14] = [
+const BUILTINS: [&str; 15] = [
     "any",
     "all",
     "min",
@@ -26,6 +26,7 @@ const BUILTINS: [&str; 14] = [
     "tuple",
     "sorted",
     "isinstance",
+    "open",
 ];
 
 #[derive(Default, Clone, Copy)]
@@ -225,7 +226,7 @@ pub(super) enum Ownership {
     Adapter,
     Mutation,
     Stream,
-    ResourceLoop,
+    Resources,
     Partition,
     SelectedCallable,
 }
@@ -332,9 +333,9 @@ impl<'a> ScopeBarriers<'a> {
         if self.contexts.is_empty() || ownership == Ownership::Stream {
             return true;
         }
-        // The loop owns its handle. An enclosing manager would still
-        // observe partial work if a later iteration failed.
-        if ownership == Ownership::ResourceLoop {
+        // Each handle stays with its entire context. An enclosing
+        // manager could still observe a partially completed operation.
+        if ownership == Ownership::Resources {
             return self.contexts.iter().all(|range| {
                 range.intersect(split.range).is_none() || split.range.contains_range(*range)
             });
