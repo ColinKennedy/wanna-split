@@ -13,6 +13,11 @@ import types
 import unittest
 from unittest import mock
 
+if __package__:
+    from . import cli_report
+else:
+    import cli_report
+
 _FOLDER = pathlib.Path(__file__).parent / "results" / "colin-kennedy"
 _GALLERY_TOOLS = runpy.run_path(str(_FOLDER / "refresh.py"))
 _REFRESH = _GALLERY_TOOLS["main"]
@@ -53,10 +58,7 @@ def _lint(*paths: pathlib.Path) -> list[dict]:
     """Build the current checkout and request the same alternatives as the viewer."""
     command = ("cargo", "run", "--quiet", "-p", "wanna-split", "--")
     options = ("--json", "--maximum-plans", "3")
-    output = subprocess.check_output(
-        (*command, *options, *paths), cwd=_FOLDER.parents[2]
-    )
-    return json.loads(output)
+    return cli_report.lint((*command, *options, *paths), cwd=_FOLDER.parents[2])
 
 
 class GalleryRefreshTests(unittest.TestCase):
@@ -900,7 +902,9 @@ class GalleryRefreshTests(unittest.TestCase):
             {"file": "1.py", "findings": [child]},
         ]
         with mock.patch.object(
-            subprocess, "check_output", return_value=json.dumps(reports)
+            subprocess,
+            "check_output",
+            side_effect=subprocess.CalledProcessError(1, "wanna-split", json.dumps(reports)),
         ):
             self.assertEqual(_REFRESH(["--check"], self.gallery), 1)
             self.assertEqual(self.gallery.read_bytes(), original)
@@ -922,6 +926,20 @@ class GalleryRefreshTests(unittest.TestCase):
         self.assertEqual(error.exception.code, 2)
         self.assertIn(_CURRENT, self.errors.getvalue())
         self.assertEqual(self.gallery.read_bytes(), b"historical results")
+
+    def test_lint_errors_leave_the_gallery_untouched(self) -> None:
+        """Only exit code 1 can supply a report after an unsuccessful process exit."""
+        original = (_FOLDER / "index.html").read_bytes()
+        self.gallery.write_bytes(original)
+        error = subprocess.CalledProcessError(2, "wanna-split", b"[]")
+        with (
+            mock.patch.object(subprocess, "check_output", side_effect=error),
+            self.assertRaises(SystemExit) as failure,
+        ):
+            _REFRESH([], self.gallery)
+        self.assertEqual(failure.exception.code, 2)
+        self.assertIn("exit status 2", self.errors.getvalue())
+        self.assertEqual(self.gallery.read_bytes(), original)
 
     def test_missing_second_payload_never_partially_updates_the_first(self) -> None:
         """A broken final panel must leave even a stale first panel untouched."""

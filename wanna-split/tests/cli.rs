@@ -24,7 +24,7 @@ fn invoke(root: &Path, args: &[&str]) -> Output {
 fn run(root: &Path, args: &[&str]) -> String {
     let output = invoke(root, args);
     assert!(
-        output.status.success(),
+        matches!(output.status.code(), Some(0 | 1)),
         "{args:?}: {}",
         String::from_utf8_lossy(&output.stderr)
     );
@@ -32,7 +32,68 @@ fn run(root: &Path, args: &[&str]) -> String {
 }
 
 fn json(root: &Path, args: &[&str]) -> Value {
-    serde_json::from_str(&run(root, args)).unwrap()
+    let output = invoke(root, args);
+    let report: Vec<Value> = serde_json::from_slice(&output.stdout).unwrap_or_else(|err| {
+        panic!(
+            "{args:?}: {err}: {}",
+            String::from_utf8_lossy(&output.stderr)
+        )
+    });
+    let found = report
+        .iter()
+        .any(|file| !file["findings"].as_array().unwrap().is_empty());
+    assert_eq!(output.status.code(), Some(i32::from(found)), "{args:?}");
+    Value::Array(report)
+}
+
+#[test]
+fn ci_fails_only_for_visible_findings_and_errors_take_precedence() {
+    let dir = tempdir().unwrap();
+    let root = dir.path();
+    write(root, "alerts.py", ALERTS);
+    write(root, "clean.py", "def ok():\n    return True\n");
+    write(root, "broken.py", "def broken(");
+    write(
+        root,
+        "ignored.py",
+        &ALERTS.replacen("send):", "send):  # wanna-split: ignore", 1),
+    );
+    for flags in [
+        &[][..],
+        &["--json"],
+        &["--style", "deep", "--maximum-plans", "3"],
+        &["--style", "ranges", "--show-source"],
+    ] {
+        for (paths, expected) in [
+            (&["clean.py", "ignored.py"][..], 0),
+            (&["alerts.py", "--ignore", "ALL"], 0),
+            (&["ignored.py", "--no-inline-ignores"], 1),
+            (&["alerts.py", "clean.py"], 1),
+            (&["clean.py", "alerts.py"], 1),
+            (&["alerts.py", "broken.py"], 2),
+        ] {
+            let args = [flags, paths].concat();
+            let output = invoke(root, &args);
+            assert_eq!(output.status.code(), Some(expected), "{args:?}");
+            if expected == 2 {
+                assert!(String::from_utf8_lossy(&output.stderr).contains("broken.py"));
+                if flags.contains(&"--json") {
+                    assert!(output.stdout.is_empty());
+                }
+            } else {
+                assert!(output.stderr.is_empty());
+                assert_eq!(
+                    !output.stdout.is_empty(),
+                    expected == 1 || flags.contains(&"--json")
+                );
+            }
+        }
+    }
+    for flag in ["--rules", "--show-files", "--version", "--help"] {
+        let output = invoke(root, &[flag]);
+        assert!(output.status.success(), "{flag}");
+        assert!(!output.stdout.is_empty());
+    }
 }
 
 fn paths(report: &Value) -> Vec<PathBuf> {

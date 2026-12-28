@@ -4,6 +4,7 @@ import contextlib
 import io
 import json
 import pathlib
+import subprocess
 import tempfile
 import textwrap
 import unittest
@@ -199,10 +200,22 @@ class FreshSampleTests(unittest.TestCase):
         finding = _finding("read", second.hi, second.hi - 1)
         reports = [{"file": str(path), "findings": [finding]}]
         with mock.patch.object(
-            fresh_sample.subprocess, "check_output", return_value=json.dumps(reports)
+            subprocess,
+            "check_output",
+            side_effect=subprocess.CalledProcessError(1, "wanna-split", json.dumps(reports)),
         ):
             plans = fresh_sample._plans(pathlib.Path("wanna-split"), (first, second))
         self.assertEqual(plans, {first.rank: [], second.rank: finding["plans"]})
+
+    def test_lint_errors_abort_sampling_even_with_parseable_output(self) -> None:
+        """An invalid input must not count as a file with no recommendations."""
+        error = subprocess.CalledProcessError(2, "wanna-split", b"[]")
+        with (
+            mock.patch.object(subprocess, "check_output", side_effect=error),
+            self.assertRaises(subprocess.CalledProcessError) as failure,
+        ):
+            fresh_sample._findings(pathlib.Path("wanna-split"), (self.work / "x.py",), 1)
+        self.assertIs(failure.exception, error)
 
     def test_survey(self) -> None:
         """Include all definitions and distinguish removed, moved and added plans."""
@@ -228,7 +241,8 @@ class FreshSampleTests(unittest.TestCase):
         previous.write_bytes(b"old")
         current.write_bytes(b"new")
 
-        def reports(command):
+        def reports(command, *, cwd):
+            self.assertIsNone(cwd)
             binary, *options, file = command
             self.assertEqual(options, ["--json", "--maximum-plans", "1"])
             items = {previous: old, current: new}[binary]
@@ -240,7 +254,7 @@ class FreshSampleTests(unittest.TestCase):
         for flags in ((), ("--fetch",)):
             with (
                 self.subTest(flags=flags),
-                mock.patch.object(fresh_sample.subprocess, "check_output", reports),
+                mock.patch.object(subprocess, "check_output", reports),
                 mock.patch.object(fresh_sample, "_fetch") as fetch,
             ):
                 fresh_sample.main((*args, *flags))
@@ -283,7 +297,7 @@ class FreshSampleTests(unittest.TestCase):
         report = [{"file": str(path), "findings": [_finding("read", 2)]}]
         with (
             mock.patch.object(
-                fresh_sample.subprocess, "check_output", return_value=json.dumps(report)
+                subprocess, "check_output", return_value=json.dumps(report)
             ),
             self.assertRaisesRegex(ValueError, "Unmatched wanna-split finding"),
         ):

@@ -21,7 +21,8 @@ enum Format {
 #[derive(Parser)]
 #[command(
     version,
-    about = "Find groups of Python statements that could become private helpers"
+    about = "Find groups of Python statements that could become private helpers",
+    after_help = "Exit codes: 0 for no findings, 1 for findings, 2 for errors."
 )]
 struct Args {
     /// Python files, directories or quoted glob patterns (e.g. "src/**/*.py").
@@ -181,12 +182,12 @@ fn report_width() -> usize {
     120
 }
 
-fn run(mut args: Args, mut out: impl Write) -> Result<()> {
+fn run(mut args: Args, mut out: impl Write) -> Result<ExitCode> {
     if args.rules {
         for code in Code::split_rules() {
             writeln!(out, "{}  {}", code.name(), code.title())?;
         }
-        return Ok(());
+        return Ok(ExitCode::SUCCESS);
     }
     let mut loader =
         Loader::new(args.config.as_deref(), args.isolated)?.with_overrides(config::Overrides {
@@ -205,7 +206,7 @@ fn run(mut args: Args, mut out: impl Write) -> Result<()> {
         for file in files {
             writeln!(out, "{}", file.display())?;
         }
-        return Ok(());
+        return Ok(ExitCode::SUCCESS);
     }
     let json = json_output(&args, &files, &mut loader)?;
     if json && args.show_source {
@@ -215,6 +216,7 @@ fn run(mut args: Args, mut out: impl Write) -> Result<()> {
     }
     let mut preview = args.show_source.then(|| SourcePreview::new(report_width()));
     let mut reports = vec![];
+    let mut status = ExitCode::SUCCESS;
     for file in files {
         let project = loader.for_path(&file)?;
         let source =
@@ -226,6 +228,9 @@ fn run(mut args: Args, mut out: impl Write) -> Result<()> {
             !args.selection.no_inline_ignores,
         )
         .map_err(|err| format!("{}: {err}", file.display()))?;
+        if !findings.is_empty() {
+            status = ExitCode::FAILURE;
+        }
         if json {
             reports.push(serde_json::json!({"file":file,"findings":findings}));
         } else if !findings.is_empty() {
@@ -241,12 +246,12 @@ fn run(mut args: Args, mut out: impl Write) -> Result<()> {
         serde_json::to_writer_pretty(&mut out, &reports)?;
         writeln!(out)?;
     }
-    Ok(())
+    Ok(status)
 }
 
 fn main() -> ExitCode {
     match run(Args::parse(), io::stdout().lock()) {
-        Ok(()) => ExitCode::SUCCESS,
+        Ok(status) => status,
         Err(error) => {
             eprintln!("wanna-split: {error}");
             ExitCode::from(2)

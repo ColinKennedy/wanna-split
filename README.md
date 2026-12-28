@@ -79,6 +79,9 @@ wanna-split --rules
 One plan can contain several helpers. `--maximum-plans 3` asks for up to three alternatives per function.
 [`--show-source`](documentation/designs/cli.md#preview-the-source) includes the full proposed blocks, including comments and literals. The linter never edits your files.
 
+In CI, run `wanna-split .` directly. It exits **0** for a clean run, **1**
+for suggestions and **2** for errors.
+
 ## Configuration
 
 Set project defaults in `pyproject.toml`. A single `*` stays in one folder.

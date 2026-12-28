@@ -10,11 +10,15 @@ import io
 import itertools
 import json
 import pathlib
-import subprocess
 import urllib.request
 import zipfile
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
+
+if __package__:
+    from . import cli_report
+else:
+    import cli_report
 
 _WORK = pathlib.Path(__file__).resolve().parents[1] / "runs" / "fresh-python"
 _SOURCES = _WORK / "sources"
@@ -251,10 +255,10 @@ def _findings(binary: pathlib.Path, paths: tuple[pathlib.Path, ...], maximum: in
     """Run wanna-split on complete files and require one report per path in input order."""
     findings = {}
     for batch in itertools.batched(paths, 12):
-        raw = subprocess.check_output(
+        reports = cli_report.lint(
             (binary.resolve(), "--json", "--maximum-plans", str(maximum), *batch)
         )
-        for path, report in zip(batch, json.loads(raw), strict=True):
+        for path, report in zip(batch, reports, strict=True):
             if pathlib.Path(report["file"]) != path:
                 raise ValueError(f"Unexpected report for {path}")
             findings[path] = report["findings"]

@@ -7,11 +7,11 @@ its reference and has to behave the same.
 
 import json
 import pathlib
-import subprocess
 import tempfile
 import unittest
 
 import check_recovery
+import cli_report
 from check_rez import check
 from inline import CASES, ROOT, inline, recovery_cases
 from structure import compare
@@ -27,8 +27,8 @@ def _analyze(sources: tuple[str, ...]) -> tuple[list, ...]:
         for path, source in zip(paths, sources, strict=True):
             path.write_text(source, encoding="utf8")
         command = ("cargo", "run", "--quiet", "-p", "wanna-split", "--", "--json")
-        report = subprocess.check_output((*command, *map(str, paths)))
-    return tuple(file["findings"] for file in json.loads(report))
+        report = cli_report.lint((*command, *paths))
+    return tuple(file["findings"] for file in report)
 
 
 class BoundaryTests(unittest.TestCase):

@@ -76,7 +76,14 @@ def _analyze(items: dict, binary: pathlib.Path) -> dict:
                 path = pathlib.Path(folder) / name
                 path.write_text(_module(items[uid]), encoding="utf-8")
             command = (binary.resolve(), "--json", "--maximum-plans", "3", *names)
-            reports = json.loads(subprocess.check_output(command, cwd=folder))
+            try:
+                output = subprocess.check_output(command, cwd=folder)
+            except subprocess.CalledProcessError as error:
+                if error.returncode != 1:
+                    raise
+                # The CLI signals findings to CI while still writing the report.
+                output = error.output
+            reports = json.loads(output)
             for uid, name, report in zip(batch, names, reports, strict=True):
                 if report["file"] != name:
                     raise ValueError(

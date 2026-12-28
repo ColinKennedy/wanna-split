@@ -25,12 +25,15 @@ import concurrent.futures
 import copy
 import dis
 import itertools
-import json
 import pathlib
-import subprocess
 import symtable
 import types
 import typing
+
+if __package__:
+    from . import cli_report
+else:
+    import cli_report
 
 _Function = ast.FunctionDef | ast.AsyncFunctionDef
 _Names = frozenset[str]
@@ -1062,7 +1065,7 @@ def suggest(
 
     def run(batch: collections.abc.Sequence[pathlib.Path]) -> list:
         arguments = (*command, "--json", *map(str, batch))
-        return json.loads(subprocess.check_output(arguments))
+        return cli_report.lint(arguments)
 
     batches = tuple(itertools.batched(paths, _BATCH))
     with concurrent.futures.ThreadPoolExecutor(6) as pool:

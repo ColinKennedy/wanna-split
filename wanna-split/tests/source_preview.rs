@@ -20,7 +20,7 @@ fn invoke(root: &Path, args: &[&str]) -> Output {
 fn run(root: &Path, args: &[&str]) -> String {
     let output = invoke(root, args);
     assert!(
-        output.status.success(),
+        matches!(output.status.code(), Some(0 | 1)),
         "{args:?}: {}",
         String::from_utf8_lossy(&output.stderr)
     );
@@ -258,7 +258,7 @@ fn redirected_source_uses_a_fixed_width_regardless_of_columns() {
             .env("COLUMNS", columns)
             .output()
             .unwrap();
-        assert!(output.status.success());
+        assert_eq!(output.status.code(), Some(1));
         String::from_utf8(output.stdout).unwrap()
     };
     let narrow = capture("8");

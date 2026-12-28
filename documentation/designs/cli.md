@@ -38,8 +38,22 @@ Text output stays silent when there are no findings. `--json` is shorthand
 for `--output-format json`. It prints an array with one object per checked
 file, including entries such as `{"file":"example.py","findings":[]}`.
 If projects use different formats, choose `--output-format text` or
-`--output-format json` for the run. The command exits with **0** on success,
-including when it finds splits, and **2** on errors.
+`--output-format json` for the run.
+
+## Exit codes
+
+Run `wanna-split .` directly in CI. The status applies to the whole run,
+including JSON and source previews.
+
+| Code | Meaning |
+| --- | --- |
+| `0` | No findings after filters and ignores, or a successful informational command such as `--show-files`. |
+| `1` | At least one recommendation. The report is complete and available on stdout. |
+| `2` | The command could not finish. Check stderr for argument, configuration, file or Python errors. Discard any partial text output. |
+
+When collecting JSON from a subprocess, read stdout for both `0` and `1`.
+Even a clean JSON report contains output. A later error takes precedence
+over earlier findings.
 
 ## Preview the source
 
