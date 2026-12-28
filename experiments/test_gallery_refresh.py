@@ -231,6 +231,55 @@ class GalleryRefreshTests(unittest.TestCase):
             action = decisions[item["id"]]["action"]
             self.assertEqual(item["target"], "leave" if action == "leave" else "split")
 
+    def test_rematch_pairs_keep_the_original_callers_and_helper_ranges(self) -> None:
+        """Every comparison uses two intact modules and one selected caller."""
+        page = (_FOLDER / "index.html").read_text(encoding="utf-8")
+        start, end = _SCRIPT(page, "rematch")
+        data = json.loads(page[start:end])
+        items = data["items"]
+        inlined = tuple(i for i in items.values() if i["cohort"] == "inlined")
+        self.assertEqual((len(items), len(inlined)), (38, 19))
+        self.assertCountEqual(data["order"], items)
+        self.assertCountEqual(data["tour"], (r["id"] for r in inlined if not r["plan"]))
+        self.assertEqual(len(data["tour"]), 11)
+        self.assertEqual(sum(len(item["targets"]) for item in inlined), 53)
+        for item in inlined:
+            with self.subTest(case=item["id"]):
+                original = items[item["pair"]]
+                self.assertEqual(original["pair"], item["id"])
+                self.assertEqual(original["cohort"], "reference")
+                self.assertEqual(original["name"], item["name"])
+                self.assertFalse(original["targets"])
+                self.assertNotEqual(original["sha"], item["sha"])
+                names = frozenset(
+                    n.name
+                    for n in ast.walk(ast.parse(_MODULE(original)))
+                    if isinstance(n, ast.FunctionDef)
+                )
+                tree = ast.parse(_MODULE(item))
+                suites = tuple(
+                    body
+                    for node in ast.walk(tree)
+                    for _, body in ast.iter_fields(node)
+                    if isinstance(body, list) and body and isinstance(body[0], ast.stmt)
+                )
+                previous = item["lo"]
+                for region in item["targets"]:
+                    self.assertIn(region["name"], names)
+                    first, last = region["start"], region["end"]
+                    self.assertTrue(previous < first <= last <= item["hi"])
+                    self.assertTrue(
+                        any(
+                            any(s.lineno == first for s in suite)
+                            and any(s.end_lineno == last for s in suite)
+                            for suite in suites
+                        ),
+                        region,
+                    )
+                    previous = last
+        with self.assertRaisesRegex(ValueError, "Source changed"):
+            _MODULE(dict(inlined[0], sha="changed"))
+
     def test_conditional_module_definition_retains_its_name_and_offset(self) -> None:
         item = {
             "name": "render",
@@ -288,6 +337,27 @@ class GalleryRefreshTests(unittest.TestCase):
             "18c310": ((313, 330),),
             "509382": ((729, 741), (744, 746)),
             "3a9e53": (),
+            # Pin actual first plans separately from the manually mapped
+            # helpers. A flag anywhere else in the caller is insufficient.
+            "absolute": ((22, 33),),
+            "bumpresults": ((25, 30), (49, 54), (60, 65)),
+            "bumpversion": ((20, 22), (24, 36), (41, 49)),
+            "docs": ((23, 36), (37, 48)),
+            "duplicates": ((14, 15),),
+            "levels": ((12, 16), (18, 45)),
+            "moveimports": ((30, 38), (47, 58)),
+            "moverequirements": ((18, 42), (72, 74), (77, 91)),
+            "packagehelp": ((32, 51), (55, 57), (60, 64), (67, 84)),
+            "parser": ((17, 32), (34, 104), (105, 115)),
+            "pipinstall": ((37, 43), (47, 51)),
+            "plugins": ((20, 27),),
+            "report": ((15, 24),),
+            "repository": ((29, 31), (36, 50)),
+            "shared": ((36, 45),),
+            "sphinxconf": ((54, 63),),
+            "symlinks": ((11, 14), (19, 27)),
+            "testenv": ((18, 22), (26, 41)),
+            "unpack": ((10, 18), (41, 46)),
         }
         quiet = frozenset(
             [
@@ -313,10 +383,21 @@ class GalleryRefreshTests(unittest.TestCase):
                 "0c4f49",
                 "0ef35a",
                 "2284f1",
+                "absolute-original",
+                "docs-original",
+                "duplicates-original",
+                "levels-original",
+                "moveimports-original",
+                "report-original",
+                "repository-original",
+                "shared-original",
+                "sphinxconf-original",
+                "symlinks-original",
+                "unpack-original",
             ]
         )
         expected.update(dict.fromkeys(quiet, ()))
-        for panel in ("fresh", "changes", "second", "third"):
+        for panel in ("fresh", "changes", "second", "third", "rematch"):
             start, end = _SCRIPT(page, panel)
             items = json.loads(page[start:end])["items"]
             start, end = _SCRIPT(page, panel + "-current")

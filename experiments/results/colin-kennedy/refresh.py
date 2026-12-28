@@ -1,6 +1,7 @@
 """Refresh current RTB plans from the gallery's frozen source snippets."""
 
 import argparse
+import hashlib
 import itertools
 import json
 import pathlib
@@ -21,6 +22,7 @@ _PANELS = (
     ("changes", "changes-current"),
     ("second", "second-current"),
     ("third", "third-current"),
+    ("rematch", "rematch-current"),
 )
 
 
@@ -42,8 +44,16 @@ def _module(item: dict) -> str:
     RTB names classes and enclosing functions alike and analyzes each body
     independently. Empty class shells give either kind of parent a name.
     """
+    source = item["source"]
+    lines = source["lines"]
+    if "before" in source:
+        # The rematch includes both complete modules. Preserve siblings
+        # and module-level bindings when checking the selected caller.
+        module = source["before"] + "\n".join(lines) + "\n" + source["after"]
+        if hashlib.sha256(module.encode()).hexdigest() != item["sha"]:
+            raise ValueError(f"Source changed for {item['id']}")
+        return module
     *owners, _ = item["name"].split(".")
-    lines = item["source"]["lines"]
     shells = tuple(
         "    " * depth + f"class {name}:" for depth, name in enumerate(owners)
     )

@@ -230,11 +230,12 @@ readability or correctness. The judge never sees this score.
 The [offline gallery](../../experiments/results/colin-kennedy/index.html)
 keeps the source, original plans, blind judgments and rewrite comparisons
 separate from the current planner output. Run the following from the root
-to reproduce the current plans from all 518 embedded excerpts. These
+to reproduce the current plans for all 556 embedded callers. These
 include 160 originals and follow-ups, [48 fresh examples](../../experiments/results/colin-kennedy/index.html?set=fresh),
 [10 build comparisons](../../experiments/results/colin-kennedy/index.html?set=changes),
-[66 Batch 2 examples](../../experiments/results/colin-kennedy/index.html?set=second)
-and [234 Batch 3 examples](../../experiments/results/colin-kennedy/index.html?set=third).
+[66 Batch 2 examples](../../experiments/results/colin-kennedy/index.html?set=second),
+[234 Batch 3 examples](../../experiments/results/colin-kennedy/index.html?set=third)
+and [19 pairs of inlined and original callers](../../experiments/results/colin-kennedy/index.html?set=rematch).
 
 ```powershell
 cargo build --release -p read-that-back
@@ -243,7 +244,7 @@ python -B experiments/results/colin-kennedy/refresh.py --check
 ```
 
 The refresh command creates temporary modules without importing the code.
-It preserves source coordinates and qualified names using empty enclosing
+For excerpts it preserves coordinates and qualified names using empty enclosing
 classes. The excerpts omit module bindings and the enclosing function's
 locals. The [original comparison](../../experiments/results/colin-kennedy/current.md)
 and [fresh project survey](../../experiments/results/colin-kennedy/fresh.md)
@@ -258,6 +259,14 @@ builds. Both readers must agree on a split or on leaving the function
 alone for it to count in the decision table. Any first plan counts as
 a recommendation. A separate reviewer assesses the specific lines and
 interface. The additional 138 examples stay outside the table.
+
+The [rematch](../../experiments/results/colin-kennedy/rematch.md) retains
+complete modules for each side of a pair. The refresh checks their hashes
+and selects only the named caller. A first plan counts as detection.
+Recovery requires an exact match between a top-level operation and a
+manually mapped helper range. The viewer counts matches by caller and by
+range and reports how often RTB also flags the original callers. These
+pairs guide development and stay outside the independent sample.
 
 The **Leave alone** button marks an example for later exclusion. The
 original collection starts with 30 marks, Fresh 48 with 24 and Batch 2
@@ -284,7 +293,7 @@ judgment. Blind review hides recommendations until the reader asks to see
 them. A vote about a specific plan only appears with that same plan.
 
 The [gallery tests](../../experiments/test_gallery_refresh.py) compare all
-518 examples and their alternatives with the real planner. All 66 Batch 2
+556 examples and their alternatives with the real planner. All 66 Batch 2
 examples have independent expectations for silence, exact ranges or
 preservation of the complete approved plan. Tests also pin representative
 interfaces, mutation targets and nested recommendations. The tests check

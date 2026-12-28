@@ -81,6 +81,43 @@ class ViewerTests(unittest.TestCase):
         page.wait_for_selector("main h2")
         return page
 
+    def test_rematch_distinguishes_the_cli_from_inlined_ranges(self) -> None:
+        for size in _SIZES:
+            page = self.open_case("levels", size, query="?set=rematch")
+            self.assertEqual(page.input_value("#subset"), "tour")
+            self.assertEqual(len(_menu_ids(page)), 11)
+            self.assertIn("12–16", page.inner_text(".lead"))
+            page.click('.lead [data-layer="study"]')
+            self.assertIn("No helper recommended", page.inner_text(".stack"))
+            self.assertEqual(page.locator(".ln.hi1").count(), 0)
+            page.click('.lead [data-layer="targets"]')
+            self.assertTrue(page.url.endswith("#levels/targets"))
+            page.reload()
+            self.assertEqual(page.input_value("#layer"), "targets")
+            self.assertEqual(page.locator(".ln.hi4").count(), 3)
+            self.assertEqual(page.locator("#preview").count(), 0)
+            page.click('.lead [data-layer="rtb"]')
+            self.assertEqual(page.locator(".ln.hi4").count(), 0)
+            page.click('.pairTargets [data-jump="47"]')
+            self.assertEqual(page.input_value("#layer"), "targets")
+            page.click('.lead [href="#levels-original"]')
+            page.wait_for_selector('.lead [href="#levels"]')
+            self.assertEqual(page.locator(".hd h3").inner_text(), "Original caller")
+            self.assertEqual(page.locator('[data-layer="targets"]').count(), 0)
+            page.select_option("#subset", "reference")
+            self.assertEqual(len(_menu_ids(page)), 19)
+            page.select_option("#subset", "inlined")
+            self.assertEqual(page.inner_text("#nHas"), "19")
+            page.click('#menu [data-id="bumpresults"]')
+            self.assertIn("49–54", page.inner_text(".stack"))
+            self.assertIn("Overlaps", page.inner_text(".pairTargets"))
+            page.click("#study")
+            self.assertIn("Ranges matched / 53", page.inner_text("#dialogBody"))
+            page.click("#close")
+            page.click("#blind")
+            self.assertEqual(page.locator(".pairTargets,.reviewJump").count(), 0)
+            self.assertFalse(page.is_visible("#study"))
+
     def test_third_batch_lists_misses_and_false_alarms_in_the_sample(self) -> None:
         for size in _SIZES:
             page = self.open_case("0c616c", size, query="?set=third&review=missed")
