@@ -301,3 +301,75 @@ fn a_pair_repacked_after_one_direct_conversion_still_needs_a_real_caller() {
         assert!(!analyze(&change, 1).unwrap().is_empty(), "{change}");
     }
 }
+
+#[test]
+fn do_not_separate_two_identical_destructive_reads_just_to_deliver_the_result() {
+    let source = "def consume(reader):
+    data = reader.queue.pop()
+    kind = reader.queue.pop()
+    if kind == TEXT and not data:
+        default = blank()
+        result = decode(kind, default)
+    else:
+        result = decode(kind, data)
+    reader.send(result)
+";
+    for method in ["pop()", "popleft()", "pop(0)"] {
+        stays_inline(&source.replace("pop()", method));
+    }
+    stays_inline(
+        &source
+            .replace("reader.queue", "queue")
+            .replace("data =", "queue = reader.queue\n    data ="),
+    );
+    for change in [
+        source.replacen("queue.pop()", "other.pop()", 1),
+        source.replacen("pop()", "pop(0)", 1),
+        source.replace("pop()", "peek()"),
+        source.replace("reader.send(result)", "reader.send(result, now())"),
+        source.replace("data =", "reader.prepare()\n    data ="),
+    ] {
+        assert!(!analyze(&change, 10).unwrap().is_empty(), "{change}");
+    }
+}
+
+#[test]
+fn a_pair_converted_item_by_item_needs_another_step_in_the_caller() {
+    let source = "def group(source):
+    'Assign a position to every item.'
+    categories = source.categories
+    items = source.items
+    labels = assign(items, categories)
+    ids = number(labels, source.sort)
+    positions, groups = compress(ids, sort=source.sort)
+    return normalize(positions), len(groups)
+";
+    for variant in [
+        source.to_owned(),
+        source.replace(
+            "normalize(positions), len(groups)",
+            "len(groups), normalize(positions)",
+        ),
+    ] {
+        let found = analyze(&variant, 10).unwrap();
+        let mut operations = found[0].plans.iter().flatten();
+        assert!(operations.clone().all(|op| op.outputs.len() < 2));
+        assert!(operations.any(|op| op.outputs == ["ids"]));
+    }
+    for change in [
+        source.replace("normalize(positions)", "normalize(positions, groups)"),
+        source.replace("normalize(positions)", "groups(positions)"),
+        source.replace("len(groups)", "len(groups) + 1"),
+        source.replace("len(groups)", "count(groups, distinct=True)"),
+        source.replace("categories =", "source.prepare()\n    categories ="),
+    ] {
+        let found = analyze(&change, 10).unwrap();
+        assert!(
+            found
+                .iter()
+                .flat_map(|f| f.plans.iter().flatten())
+                .any(|op| op.outputs.len() == 2),
+            "{change}\n{found:?}"
+        );
+    }
+}

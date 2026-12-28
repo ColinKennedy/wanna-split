@@ -1,7 +1,9 @@
 //! Check what the caller still does after moving a top-level producer.
-use super::{prepares_argument, Operation};
+use super::{assignment, mutation::changes_container, prepares_argument, Operation};
 use crate::functions::skip_docstring;
-use ruff_python_ast::{helpers::is_dotted_name, Expr, Stmt, StmtFunctionDef};
+use ruff_python_ast::{
+    comparable::ComparableExpr, helpers::is_dotted_name, Expr, Stmt, StmtFunctionDef,
+};
 use ruff_text_size::{Ranged, TextRange};
 
 /// Converting one item to an iterable of one still only prepares input.
@@ -69,6 +71,29 @@ fn packs_fields(value: &Expr, fields: [&str; 2]) -> bool {
         })
 }
 
+fn unary_input<'a>(value: &'a Expr, outputs: &[String]) -> Option<&'a str> {
+    let call = value.as_call_expr()?;
+    let function = call.func.as_name_expr()?.id.as_str();
+    let [Expr::Name(input)] = call.arguments.args.as_ref() else {
+        return None;
+    };
+    (call.arguments.keywords.is_empty() && !outputs.iter().any(|name| name == function))
+        .then_some(input.id.as_str())
+}
+
+/// Converting each component separately still leaves the caller
+/// unpacking the helper's result just to return another pair.
+fn converts_pair(value: &Expr, outputs: &[String]) -> bool {
+    let (Expr::Tuple(pair), [a, b]) = (value, outputs) else {
+        return false;
+    };
+    let [left, right] = pair.elts.as_slice() else {
+        return false;
+    };
+    matches!((unary_input(left, outputs), unary_input(right, outputs)), (Some(x), Some(y))
+        if (x == a && y == b) || (x == b && y == a))
+}
+
 /// A pair should earn its unpacking cost. If one value goes straight
 /// into a field and the other through a single unary call, shortening
 /// the range by that call leaves the same unpack-and-repack handoff.
@@ -80,25 +105,34 @@ fn repacks_pair(value: &Expr, outputs: &[String], after: &[Stmt]) -> bool {
     let [Stmt::Assign(assign)] = after else {
         return false;
     };
-    let ([Expr::Name(target)], Expr::Call(call)) =
-        (assign.targets.as_slice(), assign.value.as_ref())
-    else {
+    let ([Expr::Name(target)], Some(input)) = (
+        assign.targets.as_slice(),
+        unary_input(&assign.value, outputs),
+    ) else {
         return false;
     };
-    let [Expr::Name(input)] = call.arguments.args.as_ref() else {
-        return false;
-    };
-    if !call.arguments.keywords.is_empty() || !call.func.is_name_expr() {
-        return false;
-    }
-    let other = if input.id.as_str() == a {
+    let other = if input == a {
         b
-    } else if input.id.as_str() == b {
+    } else if input == b {
         a
     } else {
         return false;
     };
     packs_fields(value, [other, target.id.as_str()])
+}
+
+/// Pulling two values from the same stack is one ordered operation.
+/// Leaving just the first pop outside would hide the second one.
+fn separates_reads(before: &[Stmt], inside: &[Stmt]) -> bool {
+    let ([setup @ .., previous], [first, ..]) = (before, inside) else {
+        return false;
+    };
+    let (Some((_, left)), Some((_, right))) = (assignment(previous), assignment(first)) else {
+        return false;
+    };
+    only_setup(setup, false)
+        && changes_container(left)
+        && ComparableExpr::from(left) == ComparableExpr::from(right)
 }
 
 /// Only count packaging of the helper's own outputs. A dynamic separator,
@@ -195,11 +229,16 @@ pub(super) fn would_empty_or_fragment_caller(
     if rest.first().is_none_or(|s| s.start() != range.start()) {
         return false;
     }
-    if !only_setup(before, op.outputs.len() == 2) {
-        return false;
-    }
     let (inside, after) = rest.split_at(rest.partition_point(|s| s.end() <= range.end()));
-    if repacks_pair(value, &op.outputs, after) {
+    if !only_setup(before, op.outputs.len() == 2) {
+        return after.is_empty()
+            && op.outputs.len() == 1
+            && separates_reads(before, inside)
+            && packages_outputs(value, &op.outputs);
+    }
+    if repacks_pair(value, &op.outputs, after)
+        || (after.is_empty() && last.is_return_stmt() && converts_pair(value, &op.outputs))
+    {
         return true;
     }
     if !packages_outputs(value, &op.outputs) {
