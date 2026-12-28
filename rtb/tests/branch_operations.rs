@@ -302,3 +302,78 @@ fn the_last_conversion_keeps_its_precondition_and_repeated_fallback() {
         ],
     );
 }
+
+const ATTEMPT: &str = "def export(data, target):
+    folder = temporary_directory()
+    saved = True
+    try:
+        storage.publish(data, folder, destination=target)
+    except OSError:
+        saved = False
+    return summary(data, saved)
+";
+
+#[test]
+fn a_prepared_argument_and_the_call_that_reports_success_stay_together() {
+    let op = only_operation(ATTEMPT, 2, 7);
+    assert_eq!(op.inputs, ["data", "target"]);
+    assert_eq!(op.outputs, ["saved"]);
+    assert_eq!(op.hidden, ["folder"]);
+    assert!(!op.checks && op.reuse.is_none());
+    reject(
+        ATTEMPT,
+        2,
+        &[
+            ("data, folder", "data, other"),
+            ("data, folder", "saved, folder"),
+            ("storage.publish", "target.publish"),
+            ("temporary_directory()", "target.pop()"),
+            ("temporary_directory()", "temporary_directory(folder)"),
+            ("saved = False", "saved = True"),
+            ("saved = False", "saved = False\n        log_failure(data)"),
+            ("except OSError:", "except OSError as err:"),
+            ("except OSError:", "except lookup():"),
+            ("except OSError:", "except:"),
+            (
+                "saved = False",
+                "saved = False\n    finally:\n        close()",
+            ),
+            ("summary(data, saved)", "summary(folder, saved)"),
+            ("summary(data, saved)", "saved"),
+            ("export(data, target)", "export(data, target, folder)"),
+        ],
+    );
+}
+
+#[test]
+fn two_independent_attempts_can_use_the_same_temporary_name() {
+    let source = ATTEMPT.replace(
+        "    return summary(data, saved)",
+        "    with lock():
+        finalize(data)
+    backup = None
+    if requested():
+        folder = temporary_directory(prefix='backup')
+        backup = True
+        try:
+            storage.publish(data, folder, destination=target)
+        except RuntimeError:
+            backup = False
+    return summary(saved, backup)",
+    );
+    let findings = analyze(&source, 1).unwrap();
+    let [first, second] = findings[0].plans[0].as_slice() else {
+        panic!("{findings:#?}");
+    };
+    assert_eq!((first.start, first.end), (2, 7));
+    assert_eq!((second.start, second.end), (12, 17));
+    assert_eq!(first.outputs, ["saved"]);
+    assert_eq!(second.outputs, ["backup"]);
+    assert!(first.reuse.is_none() && second.reuse.is_none());
+    let external = source.replace("finalize(data)", "finalize(folder)");
+    for finding in analyze(&external, 3).unwrap() {
+        for op in finding.plans.iter().flatten() {
+            assert!(![2, 12].contains(&op.start), "{op:?}");
+        }
+    }
+}

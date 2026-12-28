@@ -18,6 +18,11 @@ enum Site<'a> {
     Arm(&'a Expr, &'a [Stmt]),
     Handler(&'a StmtIf),
     Loop(&'a [Stmt]),
+    Attempt {
+        temporary: &'a str,
+        result: &'a str,
+        receiver: Option<&'a str>,
+    },
 }
 
 #[derive(Default)]
@@ -55,6 +60,11 @@ impl<'a> Sites<'a> {
                     if let Some([Stmt::If(choice)]) = handler(attempt) {
                         self.0.insert(choice.range(), Site::Handler(choice));
                     }
+                    if let [.., setup, flag] = &body[..i] {
+                        if let Some(site) = status(setup, flag, attempt) {
+                            self.0.insert(setup.range().cover(stmt.range()), site);
+                        }
+                    }
                 }
                 Stmt::For(_) if i > 0 && assignment(&body[i - 1]).is_some() => {
                     let pair = &body[i - 1..=i];
@@ -88,6 +98,59 @@ fn handler(attempt: &StmtTry) -> Option<&[Stmt]> {
 
 fn reads(value: &Expr, name: &str) -> bool {
     !has_assignment(value) && inputs(value).any(|n| n == name)
+}
+
+/// A prepared argument belongs with the call whose success is reported.
+/// Preserve the preparation outside the try and the precise handler type.
+fn status<'a>(setup: &'a Stmt, flag: &'a Stmt, attempt: &'a StmtTry) -> Option<Site<'a>> {
+    let (temporary, prepare @ Expr::Call(_)) = assignment(setup)? else {
+        return None;
+    };
+    let (result, Expr::BooleanLiteral(success)) = assignment(flag)? else {
+        return None;
+    };
+    let (target, Expr::BooleanLiteral(failure)) = assignment(only(handler(attempt)?)?)? else {
+        return None;
+    };
+    let action = &only(&attempt.body)?.as_expr_stmt()?.value;
+    let call = action.as_call_expr()?;
+    let receiver = match call.func.as_ref() {
+        Expr::Name(_) => None,
+        Expr::Attribute(attr) => Some(attr.value.as_name_expr()?.id.as_str()),
+        _ => return None,
+    };
+    let ExceptHandler::ExceptHandler(catch) = only(&attempt.handlers)?;
+    (attempt.orelse.is_empty()
+        && ruff_python_ast::helpers::is_dotted_name(catch.type_.as_deref()?)
+        && result == target
+        && temporary != result
+        && success.value != failure.value
+        && !super::mutation::has_write(prepare)
+        && !super::mutation::has_write(action)
+        && !reads(prepare, temporary)
+        && !reads(action, result)
+        && call
+            .arguments
+            .iter_source_order()
+            .any(|arg| matches!(arg.value(), Expr::Name(name) if name.id == temporary)))
+    .then_some(Site::Attempt {
+        temporary,
+        result,
+        receiver,
+    })
+}
+
+/// A scratch name can recur in independent attempts. Each must bind it
+/// before use, and there must be no reads outside those operations.
+fn private_argument(name: &str, syntax: &Syntax) -> bool {
+    syntax.mentions.get(name).is_some_and(|mentions| {
+        mentions.iter().all(|at| {
+            syntax.operations.0.iter().any(|(range, site)| {
+                matches!(site, Site::Attempt { temporary, .. } if *temporary == name)
+                    && range.contains_range(*at)
+            })
+        })
+    })
 }
 
 fn returned_call(body: &[Stmt]) -> Option<&ExprCall> {
@@ -535,7 +598,9 @@ pub(super) fn candidate(
     } else {
         Ownership::Ordinary
     };
-    if hidden.is_empty() || barriers.excludes_except(split, ownership) {
+    if (hidden.is_empty() && !matches!(site, Site::Attempt { .. }))
+        || barriers.excludes_except(split, ownership)
+    {
         return None;
     }
     let (start, end) = whole_lines(subject.source, split.range, newlines)?;
@@ -547,6 +612,7 @@ pub(super) fn candidate(
         hidden: hidden.to_vec(),
         ..Operation::default()
     };
+    let mut value = 4 * hidden.len();
     match (site, split.returns, split.raises) {
         (Site::Handler(choice), Returns::Always, false)
             if op.outputs.is_empty() && split.updated.is_empty() =>
@@ -580,6 +646,31 @@ pub(super) fn candidate(
         {
             collection::resource_loop(suite, syntax, &op, barriers)?;
         }
+        (
+            Site::Attempt {
+                temporary,
+                result,
+                receiver,
+            },
+            Returns::Never,
+            false,
+        ) if split.updated.is_empty()
+            && split.inputs.len() <= 3
+            && split.moved == [*temporary]
+            && split.outputs == [*result]
+            && !split
+                .inputs
+                .iter()
+                .any(|name| Some(name.as_str()) == *receiver)
+            && !subject
+                .flow
+                .parameters
+                .iter()
+                .any(|id| subject.flow.names[id] == *temporary)
+            && private_argument(temporary, syntax) =>
+        {
+            value = 5;
+        }
         _ => return None,
     }
     Some(Candidate {
@@ -588,8 +679,9 @@ pub(super) fn candidate(
         size: match site {
             Site::Arm(_, suite) | Site::Loop(suite) => suite.len(),
             Site::Handler(_) => 1,
+            Site::Attempt { .. } => 3,
         },
-        value: (4 * hidden.len()).checked_sub(op.inputs.len())?,
+        value: value.checked_sub(op.inputs.len())?,
         op,
     })
 }
