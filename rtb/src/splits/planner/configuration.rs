@@ -1,5 +1,5 @@
-//! An external setting can contain a whole selection policy in one expression.
-use super::Split;
+//! Settings for a private receiver or an external selection policy.
+use super::{assignment, related, Split};
 use ruff_python_ast::{BoolOp, Expr, Stmt};
 use ruff_text_size::Ranged;
 
@@ -8,6 +8,74 @@ fn root(mut value: &Expr) -> Option<&str> {
         value = &attr.value;
     }
     Some(value.as_name_expr()?.id.as_str())
+}
+
+/// A setup call passes a single local, possibly with literal options.
+fn setup_argument(statement: &Stmt) -> Option<(&str, &str)> {
+    let call = statement.as_expr_stmt()?.value.as_call_expr()?;
+    let [options @ .., Expr::Name(target)] = call.arguments.args.as_ref() else {
+        return None;
+    };
+    if !call.arguments.keywords.is_empty() || !options.iter().all(Expr::is_literal_expr) {
+        return None;
+    }
+    Some((root(&call.func)?, target.id.as_str()))
+}
+
+/// Private values can need setup between their creation and final use.
+/// Keep calls such as `configure(parser)` in place. They produce no
+/// assignment for the ordinary dependency walk to follow.
+pub(super) fn prepares_call(body: &[Stmt], split: &Split, hidden: &[String]) -> bool {
+    let [output] = split.outputs.as_slice() else {
+        return false;
+    };
+    if hidden.len() < 2 || split.moved != hidden || !split.updated.is_empty() {
+        return false;
+    }
+    let Some(([setup @ .., last], _)) = related::top_level(body, split) else {
+        return false;
+    };
+    let Some((name, result @ Expr::Call(finish))) = assignment(last) else {
+        return false;
+    };
+    let Some(receiver) = finish
+        .func
+        .as_attribute_expr()
+        .and_then(|a| a.value.as_name_expr())
+    else {
+        return false;
+    };
+    if name != output || !hidden.iter().any(|n| receiver.id == n.as_str()) {
+        return false;
+    }
+    // Every temporary must reach the last call directly. A discarded
+    // call may act on one of them but must not take unrelated inputs.
+    let mut created = Vec::new();
+    let mut configured = false;
+    for stmt in setup {
+        if let Some((local, value)) = assignment(stmt) {
+            if !hidden.iter().any(|n| n == local)
+                || created.contains(&local)
+                || !related::reads(result, local)
+                || super::mutation::has_write(value)
+            {
+                return false;
+            }
+            created.push(local);
+            continue;
+        }
+        let Some((callee, target)) = setup_argument(stmt) else {
+            return false;
+        };
+        if !created.contains(&target)
+            || split.inputs.iter().any(|n| n == callee)
+            || created.contains(&callee)
+        {
+            return false;
+        }
+        configured |= receiver.id == target;
+    }
+    configured && created.len() == hidden.len()
 }
 
 /// Require both an item method and a keyed lookup. Every other condition

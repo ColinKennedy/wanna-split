@@ -956,10 +956,14 @@ fn candidate(
         .finish(syntax, barriers, flow, source, &split)
         .or_else(|| projection::field_total(body, syntax, barriers, source, &split));
     let comparison = checks && size == 1 && scans::duplicate_check(body, &split, &hidden);
+    let selection = ordinary
+        && size == 2
+        && !hidden.is_empty()
+        && collection::nested_selection(body, syntax, &split, barriers);
     if (ordinary
         && !comparison
         && (size < 2
-            || (split.inputs.len() > 3 && !traversal && projection.is_none())
+            || (split.inputs.len() > 3 && !traversal && !selection && projection.is_none())
             || (!checks && split.outputs.is_empty())))
         || (checks && size < 3 && !comparison)
     {
@@ -1038,7 +1042,7 @@ fn candidate(
         // statements or a partial update are weak evidence on their own.
         let handles_parameter = most_statements >= 3 && last_uses.changed.is_empty();
         let enough_locals = credited >= 2 || (credited == 1 && (updates >= 2 || handles_parameter));
-        if guards == 0 && !enough_locals && !builds {
+        if guards == 0 && !enough_locals && !builds && !selection {
             return None;
         }
         let skip = uncredited.and_then(|i| i.checked_sub(guards)).or_else(|| {
@@ -1057,7 +1061,8 @@ fn candidate(
             credited,
             skip,
             series.as_ref().map(|(name, _)| *name),
-        ) {
+        ) && !configuration::prepares_call(body, &split, &hidden)
+        {
             return None;
         }
     }
@@ -1071,7 +1076,7 @@ fn candidate(
         + usize::from(ends_paragraph(source, range.end()));
     let value = if writer.is_some() {
         9
-    } else if validated || setup {
+    } else if validated || setup || selection && credited < 2 {
         5
     } else if checks {
         6

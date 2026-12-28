@@ -1,4 +1,4 @@
-//! One branch of a dispatcher can return a whole collection policy.
+//! A collection can own a complete traversal or a dispatch branch.
 use super::{assignment, inputs, scope::ScopeBarriers, Split, Syntax};
 use crate::dataflow::has_assignment;
 use ruff_python_ast::{comparable::ComparableExpr, ExceptHandler, Expr, Stmt};
@@ -80,6 +80,78 @@ fn methods(value: &Expr, barriers: &ScopeBarriers) -> Option<[&'static str; 2]> 
         }
         _ => None,
     }
+}
+
+/// Neighboring traversals often reuse loop variables. Those names do
+/// not disappear from the caller. Look for nested iteration feeding a
+/// single fresh collection instead of counting them as hidden locals.
+pub(super) fn nested_selection(
+    body: &[Stmt],
+    syntax: &Syntax,
+    split: &Split,
+    barriers: &ScopeBarriers,
+) -> bool {
+    let [output] = split.outputs.as_slice() else {
+        return false;
+    };
+    let Some(([initial, step], _)) = super::related::top_level(body, split) else {
+        return false;
+    };
+    let Some((name, value)) = assignment(initial) else {
+        return false;
+    };
+    let Some(methods) = methods(value, barriers) else {
+        return false;
+    };
+    if name != output
+        || !split.updated.is_empty()
+        || split.moved.len() < 3
+        || ruff_python_ast::helpers::any_over_body(std::slice::from_ref(step), |e| match e {
+            Expr::Subscript(slot) => !slot.ctx.is_load(),
+            Expr::Attribute(attr) => !attr.ctx.is_load(),
+            Expr::Call(call)
+                if syntax
+                    .discarded_calls
+                    .iter()
+                    .any(|c| c.range() == call.range()) =>
+            {
+                false
+            }
+            _ => super::mutation::writes(e),
+        })
+        || !syntax.loop_bodies.values().any(|suite| {
+            step.range().contains_range(*suite)
+                && syntax
+                    .loop_bodies
+                    .keys()
+                    .any(|inner| suite.contains_range(*inner))
+        })
+    {
+        return false;
+    }
+    let mut adds = false;
+    for call in syntax
+        .discarded_calls
+        .iter()
+        .filter(|c| step.range().contains_range(c.range()))
+    {
+        let Some(method) = call.func.as_attribute_expr() else {
+            return false;
+        };
+        let [arg] = call.arguments.args.as_ref() else {
+            return false;
+        };
+        if !matches!(method.value.as_ref(), Expr::Name(n) if n.id == name)
+            || !methods.contains(&method.attr.as_str())
+            || !call.arguments.keywords.is_empty()
+            || super::mutation::has_write(arg)
+            || !inputs(arg).any(|n| split.moved.iter().any(|local| local == n))
+        {
+            return false;
+        }
+        adds = true;
+    }
+    adds
 }
 
 fn contribution<'a>(
