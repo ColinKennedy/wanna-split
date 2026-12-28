@@ -244,21 +244,32 @@ classes. The excerpts omit module bindings and the enclosing function's
 locals, so the [full-file comparison](../../experiments/results/colin-kennedy/current.md)
 also checks agreement with the pinned project sources.
 
-The recommendation filters use the current first plan. Each color marks
+The **Leave alone** button marks an example for later exclusion. The
+gallery starts with eleven marked examples and hides marked rows by
+default. **Show all** and **Only marked** let the reviewer restore any
+example. The button stays available for immediate undo when the current
+example leaves the list. Each change is stored separately in the browser.
+Direct links can still open hidden examples. Blind review ignores the
+marks and the filters so it includes all 68 originals.
+
+The independent recommendation filters use the current first plan. Each color marks
 one proposed operation. **Preview caller** shows one possible call per
 range with illustrative names. **Study** shows the earlier plan and its
 judgment. Blind review hides recommendations until the reader asks to see
 them. A vote about a specific plan only appears with that same plan.
 
-The [gallery tests](../../experiments/test_gallery_refresh.py) run the
-real planner against twelve of the original functions, check the stored
-rewrite pairs and verify that a refresh leaves the study untouched.
+The [gallery tests](../../experiments/test_gallery_refresh.py) compare all
+160 displayed plans with the real planner. Thirteen examples also have
+independent expectations for exact ranges or silence. The tests check the
+stored rewrite pairs and verify that a refresh leaves the study untouched.
 The [spacing tests](../../experiments/test_spacing.py) exercise empty input,
-call order and failures on two reviewed implementations. The optional
-browser tests use Playwright for Python and a local Chrome installation.
+call order and failures on two reviewed implementations. The
+[menu tests](../../experiments/test_menu_path.py) compare both reviewed
+rewrites with the original using a stand-in menu tree. The optional browser
+tests use Playwright for Python and a local Chrome installation.
 
 ```powershell
-python -B -m unittest experiments.test_gallery_refresh experiments.test_spacing
+python -B -m unittest experiments.test_gallery_refresh experiments.test_spacing experiments.test_menu_path
 python -B experiments/results/colin-kennedy/test_view.py
 ```
 

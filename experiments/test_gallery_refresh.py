@@ -19,6 +19,16 @@ _CURRENT = '<script id="current" type="application/json">'
 _END = "</script>"
 
 
+def _lint(*paths: pathlib.Path) -> list[dict]:
+    """Build the current checkout and request the same alternatives as the viewer."""
+    command = ("cargo", "run", "--quiet", "-p", "read-that-back", "--")
+    options = ("--json", "--maximum-plans", "3")
+    output = subprocess.check_output(
+        (*command, *options, *paths), cwd=_FOLDER.parents[2]
+    )
+    return json.loads(output)
+
+
 class GalleryRefreshTests(unittest.TestCase):
     def setUp(self) -> None:
         folder = self.enterContext(tempfile.TemporaryDirectory())
@@ -27,14 +37,16 @@ class GalleryRefreshTests(unittest.TestCase):
         self.enterContext(contextlib.redirect_stdout(io.StringIO()))
 
     def test_real_planner_on_the_reviewed_functions(self) -> None:
-        """Check actual source boundaries and require silence on the controls."""
+        """Check every displayed plan and independently pin the reviewed boundaries."""
         html = (_FOLDER / "index.html").read_text(encoding="utf-8")
         items = json.loads(html.split(_RECORDS)[1].split(_END)[0])["items"]
         current = json.loads(html.split(_CURRENT)[1].split(_END)[0])
+        self.assertEqual(items.keys(), current.keys())
         expected = {
             "8728ed": ((141, 146), (156, 169)),  # GoogleStyle.draw
             "8df51c": ((586, 601),),  # _canonicalize
             "a81240": ((785, 793), (801, 812), (814, 820), (822, 841), (843, 859)),
+            "ce577d": ((1643, 1670),),  # menu_path
             "06b0fb": ((45, 54),),  # _help_map_lines
             "110771": (),  # _numbers
             "028444": (),  # _build_palette
@@ -45,34 +57,60 @@ class GalleryRefreshTests(unittest.TestCase):
             "e4c5e1": ((235, 241),),  # _authorized, including the default
             "bf3872": ((262, 268),),  # LayoutNotes.to_dict
         }
-        paths = tuple(self.gallery.with_name(f"{uid}.py") for uid in expected)
+        paths = tuple(self.gallery.with_name(f"{uid}.py") for uid in items)
         for path in paths:
             path.write_text(_MODULE(items[path.stem]), encoding="utf-8")
-        options = ("--json", "--maximum-plans", "3")
-        command = ("cargo", "run", "--quiet", "-p", "read-that-back", "--")
-        files = subprocess.check_output(
-            (*command, *options, *paths), cwd=_FOLDER.parents[2]
-        )
-        for path, report in zip(paths, json.loads(files), strict=True):
+        for path, report in zip(paths, _lint(*paths), strict=True):
             uid = path.stem
             name = items[uid]["name"]
-            with self.subTest(name=name):
+            with self.subTest(uid=uid, name=name):
+                self.assertEqual(pathlib.Path(report["file"]), path)
                 plans = next(
                     (f["plans"] for f in report["findings"] if f["function"] == name),
                     [],
                 )
                 self.assertEqual(plans, current[uid])
+                if uid not in expected:
+                    continue
                 first = plans[0] if plans else ()
                 self.assertEqual(
                     tuple((op["start"], op["end"]) for op in first), expected[uid]
                 )
-                if name == "SpatialInspector.describe_layout":
+                if uid == "a81240":
                     self.assertEqual(
                         [op.get("appends_to") for op in first],
                         [None, "lines", "lines", "lines", "lines"],
                     )
                     self.assertEqual(first[3]["outputs"], ["tab_refs"])
                     self.assertEqual(first[4]["outputs"], ["buddies"])
+                if uid == "ce577d":
+                    (walk,) = first
+                    self.assertEqual(
+                        walk["inputs"], ["menus", "ref", "registry", "segments"]
+                    )
+                    self.assertEqual(walk["outputs"], ["current", "found", "walked"])
+                    self.assertEqual(
+                        walk["hidden"],
+                        [
+                            "candidates",
+                            "index",
+                            "labels",
+                            "match",
+                            "segment",
+                            "shown",
+                            "sub",
+                            "wanted",
+                        ],
+                    )
+
+    def test_menu_walk_needs_no_further_split_after_extraction(self) -> None:
+        """A second run should leave the new caller and its helper alone."""
+        reviewed = json.loads((_FOLDER / "revisions.json").read_bytes())
+        (trial,) = reviewed["trials"]["ce577d"]
+        path = self.gallery.with_name("walk.py")
+        path.write_text(trial["versions"]["guided"], encoding="utf-8")
+        (report,) = _lint(path)
+        self.assertEqual(report["findings"], [])
 
     def test_gallery_displays_the_reviewed_edits_and_keeps_failed_trials_separate(
         self,
