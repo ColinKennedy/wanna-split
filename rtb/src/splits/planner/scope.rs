@@ -9,7 +9,7 @@ use ruff_python_ast::{
 use ruff_text_size::{Ranged, TextRange, TextSize};
 use std::collections::{HashMap, HashSet};
 
-const BUILTINS: [&str; 13] = [
+const BUILTINS: [&str; 14] = [
     "any",
     "all",
     "min",
@@ -23,6 +23,7 @@ const BUILTINS: [&str; 13] = [
     "list",
     "tuple",
     "sorted",
+    "isinstance",
 ];
 
 #[derive(Default, Clone, Copy)]
@@ -224,6 +225,7 @@ pub(super) enum Ownership {
     Mutation,
     Stream,
     Partition,
+    SelectedCallable,
 }
 
 /// A context manager can suppress an exception before a binding is
@@ -294,6 +296,7 @@ pub(super) struct ScopeBarriers<'a> {
     custom_generator: Option<TextRange>,
     pub(super) collected: Option<TextRange>,
     receiver_lambda: bool,
+    type_test: Option<(TextRange, &'a str)>,
     captures: Vec<TextRange>,
     protected: HashSet<&'a str>,
     shadowed: HashSet<&'a str>,
@@ -329,6 +332,7 @@ impl<'a> ScopeBarriers<'a> {
                     || (ownership != Ownership::Record
                         && (split.inputs.len() != 1 || split.outputs.len() != 2))
             })
+            || self.type_test.is_some() && ownership != Ownership::SelectedCallable
             || self
                 .custom_generator
                 .is_some_and(|at| ownership != Ownership::Record || !split.range.contains_range(at))
@@ -357,6 +361,20 @@ impl<'a> ScopeBarriers<'a> {
             return self.enclosed
                 || !matches!(self.definitions.as_slice(), [only] if split.range.contains_range(*only));
         }
+        if ownership == Ownership::SelectedCallable {
+            // Both definitions and the type test remain in the caller.
+            // The two inputs may be captured, but no private binding may be.
+            return self.enclosed
+                || self.definitions.len() != 2
+                || self
+                    .definitions
+                    .iter()
+                    .any(|r| r.end() > split.range.start())
+                || split
+                    .moved
+                    .iter()
+                    .any(|n| self.protected.contains(n.as_str()));
+        }
         self.definitions.iter().any(|definition| {
             definition.start() < split.range.end() && split.range.start() < definition.end()
         }) || split
@@ -367,7 +385,29 @@ impl<'a> ScopeBarriers<'a> {
             .any(|name| self.protected.contains(name.as_str()))
     }
 
-    fn consumes_generator(&self, call: &ExprCall) -> bool {
+    pub(super) fn selected_source(&self, test: &Expr) -> Option<&'a str> {
+        let (range, source) = self.type_test?;
+        (range == test.range()).then_some(source)
+    }
+
+    fn tests_item_type(&self, generator: &ExprGenerator, clause: &Comprehension) -> bool {
+        let Expr::Call(test) = generator.elt.as_ref() else {
+            return false;
+        };
+        let [Expr::Name(item), Expr::Name(kind)] = test.arguments.args.as_ref() else {
+            return false;
+        };
+        let allowed = HashSet::from(["isinstance", kind.id.as_str()]);
+        clause.ifs.is_empty()
+            && self.builtin(&test.func, "isinstance")
+            && test.arguments.keywords.is_empty()
+            && matches!(&clause.target, Expr::Name(n) if n.id == item.id)
+            && !allowed.contains(item.id.as_str())
+            && !self.locals.contains(kind.id.as_str())
+            && simple_reads(generator, clause, Some(&allowed))
+    }
+
+    fn consumes_generator(&mut self, call: &'a ExprCall) -> bool {
         let [Expr::Generator(generator), rest @ ..] = call.arguments.args.as_ref() else {
             return false;
         };
@@ -411,14 +451,26 @@ impl<'a> ScopeBarriers<'a> {
                 && matches!(map.func.as_ref(), Expr::Name(n)
                     if n.id != item.id && !self.locals.contains(n.id.as_str()));
         }
-        // A short-circuiting test over literal alternatives cannot keep
-        // the temporary iterator alive across the helper boundary.
         if self.builtin(&call.func, "any") || self.builtin(&call.func, "all") {
+            if !rest.is_empty() {
+                return false;
+            }
+            // A type test can select one of two local functions. Both
+            // the test and the closures must stay outside the helper.
+            if let Expr::Name(source) = &clause.iter {
+                if self.type_test.is_some()
+                    || !self.locals.contains(source.id.as_str())
+                    || !self.tests_item_type(generator, clause)
+                {
+                    return false;
+                }
+                self.type_test = Some((call.range(), source.id.as_str()));
+                return true;
+            }
             // A call producing the iterable is eager. Only the per-item
             // comparison runs later, and it must have no outside reads.
             if clause.iter.is_call_expr() {
-                return rest.is_empty()
-                    && generator.elt.is_compare_expr()
+                return generator.elt.is_compare_expr()
                     && simple_reads(generator, clause, None)
                     && !ruff_python_ast::helpers::any_over_expr(&clause.iter, |e| {
                         matches!(
@@ -437,8 +489,7 @@ impl<'a> ScopeBarriers<'a> {
                 Expr::Tuple(t) => &t.elts,
                 _ => return false,
             };
-            return rest.is_empty()
-                && alternatives.iter().all(Expr::is_literal_expr)
+            return alternatives.iter().all(Expr::is_literal_expr)
                 && simple_reads(generator, clause, Some(&self.locals));
         }
         // next consumes the temporary generator directly. A literal fallback

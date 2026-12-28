@@ -1,6 +1,7 @@
 //! Rank contiguous producer groups independently of reading time.
 mod branch_bodies;
 mod branch_operations;
+mod callable;
 mod caller;
 mod closure;
 mod collection;
@@ -847,8 +848,10 @@ fn candidate(
         });
     }
     let owned_closure = closure::owned(body, syntax, flow, &split);
+    let selected = callable::configuration(body, &split, &hidden, barriers);
     let mutation = mutation::target(body, &split, &hidden, flow, &uses)
-        .or_else(|| syntax.mapping_sections.target(&split, &hidden, flow, &uses));
+        .or_else(|| syntax.mapping_sections.target(&split, &hidden, flow, &uses))
+        .or_else(|| selected.map(str::to_owned));
     let callback = closure::adapter(body, flow, &split);
     let product = if size == 2 && split.raises && split.outputs.is_empty() {
         validated_record::operation(body, &split, &hidden, syntax, source)
@@ -859,6 +862,8 @@ fn candidate(
         scope::Ownership::Partition
     } else if callback.is_some() {
         scope::Ownership::Adapter
+    } else if selected.is_some() {
+        scope::Ownership::SelectedCallable
     } else if mutation.is_some() {
         scope::Ownership::Mutation
     } else if owned_closure.is_some() {
