@@ -9,6 +9,7 @@ mod emission;
 mod fields;
 mod payload;
 mod projection;
+mod related;
 mod repeated;
 mod resolution;
 mod reuse;
@@ -633,7 +634,7 @@ fn candidate(
     if !split.unset.is_empty()
         || split.awaits
         || split.inputs.len() > 4
-        || split.outputs.len() > 3
+        || split.outputs.len() > 5
         // Keep the recursive step visible with its stopping conditions.
         || syntax.recursive.iter().any(|call| range.contains_range(*call))
     {
@@ -674,6 +675,11 @@ fn candidate(
         })
         .cloned()
         .collect();
+    let record = if split.outputs.len() > 3 {
+        Some(related::normalized_fields(body, &split, &hidden)?)
+    } else {
+        None
+    };
     let builds = size == 2 && payload::builds(body, &split, &hidden);
     let owned_closure = closure::owned(body, syntax, flow, &split);
     let callback = closure::adapter(body, flow, &split);
@@ -699,11 +705,13 @@ fn candidate(
             || fields::cohesive(body, &split, &hidden)
             || dispatch::populates(body, &split, &hidden)
             || writeback::publishes(body, &split, &hidden));
+    let cursor = related::flushed_cursor(body, &split, &hidden);
     let writer = (split.returns == Returns::Never && !checks && !scoped_effect)
         .then(|| syntax.branches.writer(&split))
         .flatten();
     let appends_to = if !scoped_effect
         && writer.is_none()
+        && cursor.is_none()
         && !split.updated.is_empty()
         && !syntax.rebinds_result(flow, &statements, &split)
     {
@@ -793,7 +801,8 @@ fn candidate(
         if !traversal::cohesive(body, &split, &hidden, flow, last_uses) {
             return None;
         }
-    } else if ordinary && !checks && !validated && resolved_from.is_none() && callback.is_none() {
+    } else if ordinary && !checks && !validated && resolved_from.is_none()
+        && cursor.is_none() && callback.is_none() {
         // A few named calls that feed another call already read as a workflow.
         if !builds && statements.iter().all(|st| syntax.calls.contains(&st.range)) {
             return None;
@@ -820,10 +829,13 @@ fn candidate(
                 .replaced_default(subject, &split, &statements[guards..])
                 .then_some(0)
         });
+        // A guarded final call can finish a successful retry. It has no
+        // assignment of its own. Still check every producer up to the call.
+        let end = size - usize::from(related::finishes_retry(body, &split, &hidden));
         if !feeds_outputs(
             subject,
-            &statements[guards..],
-            &uses[guards..],
+            &statements[guards..end],
+            &uses[guards..end],
             &split.outputs,
             credited,
             skip,
@@ -832,16 +844,11 @@ fn candidate(
         }
     }
 
-    let mut outputs = split.outputs;
     let (range, assignment) = match projection {
-        Some((extended, assignment)) => {
-            hidden.append(&mut outputs);
-            hidden.sort();
-            (extended, Some(assignment))
-        }
-        None => (range, None),
-    };
-    let (start, end) = whole_lines(source, range, newlines)?;
+      Some((extended, assignment)) => (extended, Some(assignment)),
+      None => (range, None),
+  };
+     let (start, end) = whole_lines(source, range, newlines)?;
     let paragraph = usize::from(starts_paragraph(source, range.start()))
         + usize::from(ends_paragraph(source, range.end()));
     let value = if writer.is_some() {
@@ -856,13 +863,21 @@ fn candidate(
             + paragraph * 3
             + usize::from(
                 updates >= 2
-                    && last_uses.changed.is_empty()
-                    && !last.is_compound
-                    && !uses[size - 2].changed.is_empty(),
+                    && (cursor.is_some()
+                        || related::finishes_pair(syntax, &split, &statements, &uses)
+                        || (last_uses.changed.is_empty()
+                            && !last.is_compound
+                            && !uses[size - 2].changed.is_empty())),
             ) * 5
     } + 2 * forwarded.len().min(2);
+    // One normalized record pays the same interface cost as a pair.
+    let outputs = if record.is_some() {
+        2
+    } else {
+        split.outputs.len()
+    };
     let price = split.inputs.len()
-        + 4 * outputs.len().saturating_sub(1)
+        + 4 * outputs.saturating_sub(1)
         + usize::from(
             !last_uses.changed.is_empty()
                 && !effect
@@ -873,13 +888,18 @@ fn candidate(
     if value <= price {
         return None;
     }
-    let op = Operation {
+    let mut outputs = record.unwrap_or(split.outputs);
+  if assignment.is_some() {
+      hidden.append(&mut outputs);
+      hidden.sort();
+  }
+  let op = Operation {
         start,
         end,
         inputs: split.inputs,
         outputs,
         assignment,
-        mutates: writer.into_iter().collect(),
+        mutates: writer.or(cursor).into_iter().collect(),
         returns,
         converts,
         owned_closure,
@@ -1134,6 +1154,13 @@ fn describe(text: &mut String, op: &Operation, style: Style, depth: usize) {
             writeln!(
                 text,
                 "{indent}  Return all three values from one traversal. Keep the defaults for empty input and preserve the order of lookups, updates and any early stops. Leave the decision that uses the result in the caller."
+            )
+            .unwrap();
+        }
+        if op.outputs.len() > 3 {
+            writeln!(
+                text,
+                "{indent}  Return the fields in their original unpacking order. Keep the selection, defaults and conversions together, consuming iterators in the same order."
             )
             .unwrap();
         }

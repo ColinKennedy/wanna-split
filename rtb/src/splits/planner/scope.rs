@@ -9,7 +9,9 @@ use ruff_python_ast::{
 use ruff_text_size::{Ranged, TextRange, TextSize};
 use std::collections::{HashMap, HashSet};
 
-const BUILTINS: [&str; 10] = [
+const BUILTINS: [&str; 12] = [
+    "any",
+    "all",
     "min",
     "max",
     "sum",
@@ -335,6 +337,18 @@ impl<'a> ScopeBarriers<'a> {
                 && matches!(map.func.as_ref(), Expr::Name(n)
                     if n.id != item.id && !self.locals.contains(n.id.as_str()));
         }
+        // A short-circuiting test over literal alternatives cannot keep
+        // the temporary iterator alive across the helper boundary.
+        if self.builtin(&call.func, "any") || self.builtin(&call.func, "all") {
+            let alternatives = match &clause.iter {
+                Expr::List(l) => &l.elts,
+                Expr::Tuple(t) => &t.elts,
+                _ => return false,
+            };
+            return rest.is_empty()
+                && alternatives.iter().all(Expr::is_literal_expr)
+                && simple_reads(generator, clause, Some(&self.locals));
+        }
         // next consumes the temporary generator directly. A literal fallback
         // cannot change any bindings between creating it and reading the match.
         let first_match = self.builtin(&call.func, "next");
@@ -412,6 +426,13 @@ impl<'a> Visitor<'a> for ScopeBarriers<'a> {
     fn visit_expr(&mut self, expr: &'a Expr) {
         match expr {
             Expr::Call(call) if self.consumes_generator(call) => {}
+            // List expansion exhausts this generator in place. Its outer
+            // iterable is evaluated immediately in the enclosing scope.
+            Expr::List(list) => {
+                for item in &list.elts {
+                    self.visit_expr(expanded_iterable(item).unwrap_or(item));
+                }
+            }
             Expr::Generator(g)
                 if self.definitions.iter().any(|r| r.contains_range(g.range()))
                     && independent_iterable(g).is_some() => {}
@@ -435,17 +456,28 @@ impl<'a> Visitor<'a> for ScopeBarriers<'a> {
     }
 }
 
+fn expanded_iterable(item: &Expr) -> Option<&Expr> {
+    let generator = item.as_starred_expr()?.value.as_generator_expr()?;
+    let source = iteration_source(generator)?;
+    match source {
+        Expr::Name(_) => Some(source),
+        Expr::Attribute(a) if a.value.is_name_expr() => Some(source),
+        _ => None,
+    }
+}
+
+pub(super) fn independent_iterable(generator: &ExprGenerator) -> Option<&Expr> {
+    iteration_source(generator).filter(|iter| iter.is_name_expr())
+}
+
 /// When all delayed reads refer to iteration variables, only the iterable
 /// can capture a binding outside the generator.
-pub(super) fn independent_iterable(generator: &ExprGenerator) -> Option<&Expr> {
+fn iteration_source(generator: &ExprGenerator) -> Option<&Expr> {
     let [clause] = generator.generators.as_slice() else {
         return None;
     };
-    (!clause.is_async
-        && simple_target(&clause.target)
-        && clause.iter.is_name_expr()
-        && simple_reads(generator, clause, None))
-    .then_some(&clause.iter)
+    (!clause.is_async && simple_target(&clause.target) && simple_reads(generator, clause, None))
+        .then_some(&clause.iter)
 }
 
 pub(super) fn simple_target(target: &Expr) -> bool {
