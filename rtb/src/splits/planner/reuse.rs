@@ -1,4 +1,4 @@
-//! Recognize repeated operations at separate exits or adjacent write sites.
+//! Recognize repeated operations at separate exits or matching write sites.
 //! Only proven local roles may change spelling.
 mod updates;
 use super::{
@@ -14,7 +14,7 @@ use ruff_python_ast::{
 use ruff_text_size::{Ranged, TextRange};
 use std::cell::Cell;
 use std::collections::HashMap;
-pub(super) use updates::adjacent;
+pub(super) use updates::record_updates;
 
 #[derive(Default)]
 struct Tails<'a>(Vec<&'a [Stmt]>);

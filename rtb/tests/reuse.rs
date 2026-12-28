@@ -35,6 +35,28 @@ fn repeated_updates_take_different_owners_and_finish_each_before_the_next() {
 }
 
 #[test]
+fn include_every_matching_site_without_moving_intervening_work() {
+    let before = "    for _, _, r in source.records(active=True):
+        r[field] = high - (r.get(field, fallback) - adjustment)
+    notify.changed(source)
+";
+    let source = RESTORE.replace("    result =", &format!("{before}    result ="));
+    let found = analyze(&source, 1).unwrap();
+    let ops = &found[0].plans[0];
+    let calls: Vec<_> = ops.iter().map(|op| (op.start, op.end, op.reuse)).collect();
+    assert_eq!(calls, [(2, 4, Some(2)), (6, 8, Some(2)), (9, 11, Some(2))]);
+    for changed in [
+        source.replacen(" - adjustment", " + adjustment", 1),
+        source.replacen("_, _, r in", "r in", 1),
+    ] {
+        let found = analyze(&changed, 1).unwrap();
+        let ops = &found[0].plans[0];
+        assert_eq!(ops.len(), 2);
+        assert!(ops.iter().all(|op| op.reuse == Some(6)));
+    }
+}
+
+#[test]
 fn direct_indexed_updates_also_share_a_helper() {
     let source = "def apply(first, second, factor):
     for item in first.values():

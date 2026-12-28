@@ -1276,11 +1276,15 @@ pub fn analyze(
             }
         }
         sections::keep_complete_sections(&mut pool);
-        // A shared update earns its place only as a pair. Keep independent
-        // operations (e.g. computing its parameters) in the same plan.
-        let updates = reuse::adjacent(&function.node.body, &syntax, &subject, &barriers, &newlines);
-        if let Some([first, last]) = &updates {
-            pool.retain(|c| c.op.end < first.start || c.op.start > last.end);
+        // Keep independent operations between calls to the shared helper.
+        let updates =
+            reuse::record_updates(&function.node.body, &syntax, &subject, &barriers, &newlines);
+        if let Some(sites) = &updates {
+            pool.retain(|c| {
+                sites
+                    .iter()
+                    .all(|s| c.op.end < s.start || c.op.start > s.end)
+            });
         }
         pool.sort_by_key(|c| c.range.end());
         let ranked = choose(&pool, &(0..pool.len()).collect::<Vec<_>>(), maximum)
@@ -1288,8 +1292,8 @@ pub fn analyze(
             .filter(|p| p.score > 0 || updates.is_some())
             .map(|p| {
                 let mut plan: Vec<_> = p.items.iter().map(|&i| nested(i, &pool)).collect();
-                if let Some(pair) = &updates {
-                    plan.extend_from_slice(pair);
+                if let Some(sites) = &updates {
+                    plan.extend_from_slice(sites);
                     plan.sort_by_key(|op| op.start);
                 }
                 plan
@@ -1559,7 +1563,7 @@ pub fn render(findings: &[Finding], style: Style) -> String {
                 .iter()
                 .find(|op| op.reuse.is_some() && !op.mutates.is_empty())
             {
-                text.push_str("Use one shared private helper for the repeated updates only. Keep each loop and its following call together. Call it in the original order on the two objects.\n");
+                text.push_str("Use one shared private helper for the repeated updates only. Keep each loop and its following call together. Call it at each original site, leaving intervening work in place.\n");
                 if let [_, shared @ ..] = update.inputs.as_slice() {
                     if !shared.is_empty() {
                         writeln!(text, "A nested helper can capture {} and take just the object being updated.", shared.join(", ")).unwrap();

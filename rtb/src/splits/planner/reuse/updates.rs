@@ -1,4 +1,4 @@
-//! Two adjacent loops modify records yielded by different owners. Each
+//! Repeated loops modify records yielded by different owners. Each
 //! loop is immediately followed by the same operation on its own owner.
 use super::super::{mutation::has_write, sibling_split, whole_lines, Operation, Returns};
 use super::{Roles, ScopeBarriers, Subject, Syntax};
@@ -148,36 +148,45 @@ fn site(
     ))
 }
 
-pub(in super::super) fn adjacent(
+pub(in super::super) fn record_updates(
     body: &[Stmt],
     syntax: &Syntax,
     subject: &Subject,
     barriers: &ScopeBarriers,
     newlines: &[usize],
-) -> Option<[Operation; 2]> {
+) -> Option<Vec<Operation>> {
     if !syntax.recursive.is_empty() || body.len() > 120 {
         return None;
     }
-    body.windows(4).find_map(|window| {
-        if !matches!(
-            window,
-            [Stmt::For(_), Stmt::Expr(_), Stmt::For(_), Stmt::Expr(_)]
-        ) {
-            return None;
+    // Check every call site independently. Intervening statements still
+    // run in place and can change an argument between calls.
+    let candidates = body
+        .windows(2)
+        .filter(|w| matches!(w, [Stmt::For(_), Stmt::Expr(_)]));
+    if candidates.clone().take(2).count() < 2 {
+        return None;
+    }
+    let sites: Vec<_> = candidates
+        .filter_map(|w| site(w, syntax, subject, barriers, newlines))
+        .collect();
+    for (index, (template, first)) in sites.iter().enumerate() {
+        let mut group: Vec<_> = sites[index..]
+            .iter()
+            .filter(|(body, op)| {
+                first.inputs[1..] == op.inputs[1..]
+                    && template
+                        .iter()
+                        .map(ComparableStmt::from)
+                        .eq(body.iter().map(ComparableStmt::from))
+            })
+            .map(|(_, op)| op.clone())
+            .collect();
+        if group.iter().any(|op| op.mutates != first.mutates) {
+            for op in &mut group {
+                op.reuse = Some(first.start);
+            }
+            return Some(group);
         }
-        let (a, mut left) = site(&window[..2], syntax, subject, barriers, newlines)?;
-        let (b, mut right) = site(&window[2..], syntax, subject, barriers, newlines)?;
-        if left.mutates == right.mutates
-            || left.inputs[1..] != right.inputs[1..]
-            || !a
-                .iter()
-                .map(ComparableStmt::from)
-                .eq(b.iter().map(ComparableStmt::from))
-        {
-            return None;
-        }
-        left.reuse = Some(left.start);
-        right.reuse = left.reuse;
-        Some([left, right])
-    })
+    }
+    None
 }
