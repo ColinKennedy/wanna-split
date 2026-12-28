@@ -1,4 +1,5 @@
 //! Rank contiguous producer groups independently of reading time.
+mod branch_bodies;
 mod caller;
 mod closure;
 mod collection;
@@ -37,6 +38,9 @@ use std::fmt::Write;
 #[derive(Default)]
 struct Syntax<'a> {
     sensitive: bool,
+    // Only standalone yields can be delegated. The ordinary planner and
+    // enclosing helpers must still reject every generator.
+    yields: HashSet<TextSize>,
     nested_scope: bool,
     function_name: Option<&'a str>,
     recursive: Vec<TextRange>,
@@ -364,6 +368,11 @@ impl<'a> Visitor<'a> for Syntax<'a> {
                 }
             }
             Stmt::Expr(statement) => {
+                if !self.nested_scope && statement.value.is_yield_expr() {
+                    self.yields.insert(statement.value.start());
+                    visitor::walk_expr(self, &statement.value);
+                    return;
+                }
                 if let Expr::Call(call) = statement.value.as_ref() {
                     self.discarded_calls.push(call);
                 }
@@ -469,6 +478,12 @@ pub struct Operation {
     /// The final RHS belongs to the helper. The indexed store stays in the loop.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub assignment: Option<IndexedAssignment>,
+    /// Delegate to a generator in the original branch without collecting it.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub yield_from: bool,
+    /// Return the branch result directly, including None on fallthrough.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub returns_or_none: bool,
     /// The helper preserves the branch's final return expression.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub returns: Option<String>,
@@ -1014,6 +1029,17 @@ pub fn analyze(
         if syntax.sensitive {
             continue;
         }
+        if !syntax.yields.is_empty() {
+            if let Some(plan) =
+                branch_bodies::generators::plan(function.node, &syntax, &scopes, source, &newlines)
+            {
+                findings.push(Finding {
+                    function: function.name,
+                    plans: vec![plan],
+                });
+            }
+            continue;
+        }
         let flow = dataflow::trace(function.node);
         syntax.lists.retain_local_lists(&flow);
         let barriers = scopes.barriers(function.node, &flow, &syntax);
@@ -1061,6 +1087,15 @@ pub fn analyze(
         let group = reuse::plan(&function.node.body, &syntax, &subject, &barriers, &newlines)
             .or_else(|| {
                 strategies::plan(&function.node.body, &syntax, &subject, &barriers, &newlines)
+            })
+            .or_else(|| {
+                branch_bodies::dispatch(
+                    &function.node.body,
+                    &syntax,
+                    &subject,
+                    &barriers,
+                    &newlines,
+                )
             });
         let plans = group
             .into_iter()
@@ -1083,6 +1118,13 @@ fn describe(text: &mut String, op: &Operation, style: Style, depth: usize) {
         format!(
             "{} = helper(...) in the caller (return {} from the helper)",
             write.target, write.value
+        )
+    } else if op.yield_from {
+        format!("yield from helper({})", op.inputs.join(", "))
+    } else if op.returns_or_none {
+        format!(
+            "return helper({}) (fall through to None in the helper)",
+            op.inputs.join(", ")
         )
     } else if op.reuse.is_some() {
         format!("return shared_helper({})", op.inputs.join(", "))
@@ -1274,6 +1316,12 @@ pub fn render(findings: &[Finding], style: Style) -> String {
             }
             if plan.iter().any(|op| op.fills.is_some()) {
                 text.push_str("Keep selection and setup in the caller. Give each branch its own helper, including the default. Keep each rejection with the fields set on success.\n");
+            }
+            if plan.iter().any(|op| op.yield_from) {
+                text.push_str("Keep each if test in the caller. Move each body, including leading comments, to one helper. Resolve both defaults only inside the first condition. Use yield from for each remaining body so stopping early preserves the timing of calls, yields and errors.\n");
+            }
+            if plan.iter().any(|op| op.returns_or_none) {
+                text.push_str("Keep the if and else in the caller. Return the first helper's result directly. Call the second for its updates, then keep the final return None in the caller.\n");
             }
             let nested = style == Style::Deep && plan.iter().any(|op| !op.children.is_empty());
             if nested {
