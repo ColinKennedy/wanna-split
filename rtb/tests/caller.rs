@@ -158,6 +158,67 @@ fn neither_the_whole_summary_nor_a_prefix_of_the_same_appends_is_a_step() {
     stays_inline(source);
 }
 
+const BULLETIN: &str = "def announce(events, channel):
+    'Report the available events.'
+    labels = []
+    for event in events:
+        if event.hidden:
+            continue
+        kind = event.kind
+        name = event.name
+        labels.append(f'{kind} {name}')
+    if not labels:
+        labels.append('empty')
+";
+
+#[test]
+fn a_single_delivery_call_does_not_justify_moving_the_entire_report() {
+    for ending in [
+        "channel.out.send(' | '.join(labels))",
+        "deliver(labels)",
+        "channel.write(tuple(labels))",
+    ] {
+        stays_inline(&format!("{BULLETIN}    {ending}\n"));
+    }
+}
+
+#[test]
+fn keep_a_report_step_when_the_caller_does_more_than_forward_it() {
+    for ending in [
+        "channel.out.send(labels, timestamp())",
+        "channel.out.send(labels, style=mode)",
+        "channel.out.send(separator.join(labels))",
+        "channel.out.send([label for label in labels if visible(label)])",
+        "channel.pick().send(labels)",
+        "channel.out.send(labels)\n    channel.flush()",
+        "channel.events = {event: tag for event, tag in channel.events.items() if tag in labels}",
+    ] {
+        let source = format!("{BULLETIN}    {ending}\n");
+        let findings = analyze(&source, 10).unwrap();
+        assert!(
+            findings
+                .iter()
+                .flat_map(|f| f.plans.iter().flatten())
+                .any(|op| (op.start, op.end) == (3, 11)),
+            "{source}\n{findings:?}"
+        );
+    }
+}
+
+#[test]
+fn a_delivery_call_can_finish_an_earlier_workflow() {
+    let body = BULLETIN.replace("'Report the available events.'", "channel.prepare(events)");
+    let source = format!("{body}    channel.out.send(' | '.join(labels))\n");
+    let findings = analyze(&source, 10).unwrap();
+    assert!(
+        findings
+            .iter()
+            .flat_map(|f| f.plans.iter().flatten())
+            .any(|op| (op.start, op.end) == (3, 11)),
+        "{findings:?}"
+    );
+}
+
 #[test]
 fn a_second_loop_should_not_need_a_detail_of_the_first_to_finish_the_object() {
     let source = "def colors(dark):

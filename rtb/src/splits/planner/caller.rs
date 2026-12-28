@@ -1,7 +1,7 @@
 //! Check what the caller still does after moving a top-level producer.
 use super::{prepares_argument, Operation};
 use crate::functions::skip_docstring;
-use ruff_python_ast::{Expr, Stmt, StmtFunctionDef};
+use ruff_python_ast::{helpers::is_dotted_name, Expr, Stmt, StmtFunctionDef};
 use ruff_text_size::{Ranged, TextRange};
 
 /// Converting one item to an iterable of one still only prepares input.
@@ -130,6 +130,22 @@ fn packages_outputs(value: &Expr, outputs: &[String]) -> bool {
     }
 }
 
+/// Sending a finished value to a single destination can be as thin as
+/// returning it. Choosing a destination or passing more data adds work.
+fn forwarded_value(statement: &Stmt) -> Option<&Expr> {
+    match statement {
+        Stmt::Return(ret) => ret.value.as_deref(),
+        Stmt::Expr(stmt) => {
+            let call = stmt.value.as_call_expr()?;
+            let [value] = call.arguments.args.as_ref() else {
+                return None;
+            };
+            (call.arguments.keywords.is_empty() && is_dotted_name(&call.func)).then_some(value)
+        }
+        _ => None,
+    }
+}
+
 /// Match the final update even when a conditional or loop controls it.
 fn last_update(statement: &Stmt) -> Option<(&str, &str)> {
     match statement {
@@ -166,10 +182,10 @@ pub(super) fn would_empty_or_fragment_caller(
             return true;
         }
     }
-    let [body @ .., Stmt::Return(ret)] = statements else {
+    let [body @ .., last] = statements else {
         return false;
     };
-    let Some(value) = ret.value.as_deref() else {
+    let Some(value) = forwarded_value(last) else {
         return false;
     };
     if op.outputs.is_empty() {
