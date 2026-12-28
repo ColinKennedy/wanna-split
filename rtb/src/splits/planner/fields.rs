@@ -27,21 +27,6 @@ fn receiver(mut value: &Expr) -> Option<&str> {
     Some(value.as_name_expr()?.id.as_str())
 }
 
-/// A temporary may be computed directly or chosen by two alternatives.
-fn temporary(stmt: &Stmt) -> Option<&str> {
-    let Stmt::If(choice) = stmt else {
-        return Some(assignment(stmt)?.0);
-    };
-    let ([first], [other]) = (choice.body.as_slice(), choice.elif_else_clauses.as_slice()) else {
-        return None;
-    };
-    let [second] = other.body.as_slice() else {
-        return None;
-    };
-    let name = assignment(first)?.0;
-    (other.test.is_none() && assignment(second)?.0 == name).then_some(name)
-}
-
 /// Each temporary feeds the next store. All store paths start at the
 /// result binding, including indexed access to its fields.
 fn edits(stmt: &Stmt, result: &str, hidden: &[String]) -> Option<()> {
@@ -51,7 +36,10 @@ fn edits(stmt: &Stmt, result: &str, hidden: &[String]) -> Option<()> {
     }
     let mut pending = None;
     for step in &branch.body {
-        if let Some(local) = temporary(step) {
+        if let Some(local) = assignment(step)
+            .map(|(name, _)| name)
+            .or_else(|| related::chosen_name(step.as_if_stmt()?))
+        {
             if !hidden.iter().any(|n| n == local) || pending.replace(local).is_some() {
                 return None;
             }

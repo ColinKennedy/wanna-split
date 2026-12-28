@@ -64,6 +64,7 @@ struct Syntax<'a> {
     mentions: HashMap<&'a str, Vec<TextRange>>,
     // Only plain assignments to one local can replace an incoming binding.
     assignments: HashMap<TextRange, &'a str>,
+    choices: HashMap<TextRange, &'a str>,
     // An alias may start a resolution inside a branch. Only statements in
     // that same suite can belong to it.
     aliases: HashMap<TextSize, &'a [Stmt]>,
@@ -355,6 +356,9 @@ impl<'a> Visitor<'a> for Syntax<'a> {
 
     fn visit_stmt(&mut self, stmt: &'a Stmt) {
         if let Stmt::If(choice) = stmt {
+            if let Some(name) = related::chosen_name(choice) {
+                self.choices.insert(stmt.range(), name);
+            }
             self.branches.record(&choice.body);
             for alternate in &choice.elif_else_clauses {
                 self.branches.record(&alternate.body);
@@ -1061,7 +1065,18 @@ fn candidate(
         // A forwarded parameter can support one private local. Two setup
         // statements or a partial update are weak evidence on their own.
         let handles_parameter = most_statements >= 3 && last_uses.changed.is_empty();
-        let enough_locals = credited >= 2 || (credited == 1 && (updates >= 2 || handles_parameter));
+        let enough_locals = credited >= 2
+            || (credited == 1
+                && (updates >= 2
+                    || handles_parameter
+                    || related::shared_calculation(
+                        syntax,
+                        flow,
+                        block,
+                        &statements,
+                        &split,
+                        &hidden,
+                    )));
         if guards == 0 && !enough_locals && !builds && !selection {
             return None;
         }

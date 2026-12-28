@@ -1,7 +1,7 @@
 //! Evidence that multiple outputs belong to one operation.
 use super::{
-    assignment, inputs, mutation::has_write, sections::append_receiver, Split, Statement, Syntax,
-    Uses,
+    assignment, inputs, mutation::has_write, sections::append_receiver, Block, Dataflow, Split,
+    Statement, Syntax, Uses,
 };
 use crate::dataflow::has_assignment;
 use ruff_python_ast::{
@@ -19,6 +19,58 @@ pub(super) fn top_level<'a>(body: &'a [Stmt], split: &Split) -> Option<(&'a [Stm
 
 pub(super) fn reads(expr: &Expr, name: &str) -> bool {
     inputs(expr).any(|n| n == name)
+}
+
+/// Each arm makes exactly one assignment to the same binding.
+pub(super) fn chosen_name(choice: &StmtIf) -> Option<&str> {
+    let ([first], [other]) = (choice.body.as_slice(), choice.elif_else_clauses.as_slice()) else {
+        return None;
+    };
+    let [second] = other.body.as_slice() else {
+        return None;
+    };
+    let name = assignment(first)?.0;
+    (other.test.is_none() && assignment(second)?.0 == name).then_some(name)
+}
+
+/// An if/else can hide one implementation detail when its private choice
+/// feeds a calculation shared by separate statements in the caller. Stop
+/// counting uses when the binding changes, even if the spelling survives.
+pub(super) fn shared_calculation(
+    syntax: &Syntax,
+    flow: &Dataflow,
+    block: &Block,
+    statements: &[&Statement],
+    split: &Split,
+    hidden: &[String],
+) -> bool {
+    let ([choice, finish], [local], [result]) = (statements, hidden, split.outputs.as_slice())
+    else {
+        return false;
+    };
+    if split.moved != hidden
+        || !split.updated.is_empty()
+        || !(1..=2).contains(&split.inputs.len())
+        || syntax.choices.get(&choice.range).copied() != Some(local.as_str())
+        || syntax.assignments.get(&finish.range).copied() != Some(result.as_str())
+        || syntax.forwarding.contains(&finish.range)
+    {
+        return false;
+    }
+    let Some(id) = flow.names.iter().position(|n| n == result) else {
+        return false;
+    };
+    block
+        .statements
+        .iter()
+        .skip_while(|st| st.range.start() < split.range.end())
+        .map(|st| Uses::new(flow, st))
+        .take_while(|u| {
+            !u.written.contains(id) && !u.changed.contains(id) && !u.deleted.contains(id)
+        })
+        .filter(|u| u.touched.contains(id))
+        .nth(1)
+        .is_some()
 }
 
 fn call(stmt: &Stmt) -> Option<&ExprCall> {
