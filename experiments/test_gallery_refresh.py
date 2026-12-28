@@ -1,5 +1,7 @@
 """Refresh a temporary gallery without running any of its Python snippets."""
 
+import ast
+import collections
 import contextlib
 import io
 import json
@@ -14,6 +16,7 @@ _FOLDER = pathlib.Path(__file__).parent / "results" / "colin-kennedy"
 _GALLERY_TOOLS = runpy.run_path(str(_FOLDER / "refresh.py"))
 _REFRESH = _GALLERY_TOOLS["main"]
 _MODULE = _GALLERY_TOOLS["_module"]
+_SCRIPT = _GALLERY_TOOLS["_script"]
 _RECORDS = '<script id="records" type="application/json">'
 _CURRENT = '<script id="current" type="application/json">'
 _END = "</script>"
@@ -35,6 +38,378 @@ class GalleryRefreshTests(unittest.TestCase):
         self.gallery = pathlib.Path(folder) / "index.html"
         self.errors = self.enterContext(contextlib.redirect_stderr(io.StringIO()))
         self.enterContext(contextlib.redirect_stdout(io.StringIO()))
+
+    def test_new_panels_preserve_the_first_run_and_the_blind_review(self) -> None:
+        """Independently check membership, votes, links and complete statement spans."""
+        page = (_FOLDER / "index.html").read_text(encoding="utf-8")
+
+        def read(name):
+            start, end = _SCRIPT(page, name)
+            return json.loads(page[start:end])
+
+        known = set(read("records")["items"])
+        for panel, count in (("fresh", 48), ("changes", 10), ("second", 66)):
+            dataset = read(panel)
+            items = dataset["items"]
+            self.assertEqual(len(items), count)
+            self.assertCountEqual(dataset["order"], items)
+            self.assertTrue(set(dataset["tour"]) <= items.keys())
+            self.assertTrue(known.isdisjoint(items))
+            known.update(items)
+            self.assertEqual(items.keys(), read(panel + "-current").keys())
+            for uid, item in items.items():
+                with self.subTest(panel=panel, uid=uid):
+                    project = item["project"]
+                    self.assertTrue(dataset["licenses"][project])
+                    commit = dataset["projects"][project]["sha"]
+                    self.assertEqual(
+                        item["url"],
+                        f"https://github.com/{project}/blob/{commit}/{item['path']}#L{item['lo']}-L{item['hi']}",
+                    )
+                    tree = ast.parse(_MODULE(item))
+                    suites = tuple(
+                        value
+                        for node in ast.walk(tree)
+                        for _, value in ast.iter_fields(node)
+                        if isinstance(value, list)
+                        and value
+                        and isinstance(value[0], ast.stmt)
+                    )
+                    self.assertEqual(len(item["readers"]), 2)
+                    self.assertEqual(bool(item["plan"]), bool(item["proposal"]))
+                    if item.get("previousProposal"):
+                        self.assertTrue(item["previous"])
+                        self.assertFalse(item["proposal"])
+                        self.assertEqual(item["previousProposal"]["id"], uid)
+                    if item["proposal"]:
+                        self.assertEqual(item["proposal"]["id"], uid)
+                    for reader in item["readers"]:
+                        self.assertEqual(reader["id"], uid)
+                        first, last = reader["start"], reader["end"]
+                        if reader["verdict"] != "split":
+                            self.assertEqual((first, last), (0, 0))
+                            continue
+                        self.assertLessEqual(first, last)
+                        self.assertTrue(
+                            any(
+                                any(s.lineno == first for s in suite)
+                                and any(s.end_lineno == last for s in suite)
+                                for suite in suites
+                            ),
+                            (first, last),
+                        )
+
+        fresh = read("fresh")
+        self.assertEqual(len(fresh["projects"]), 6)
+        second = read("second")
+        self.assertEqual(len(second["projects"]), 8)
+        self.assertTrue(
+            second["projects"].keys().isdisjoint(read("changes")["projects"])
+        )
+        self.assertEqual(
+            tuple(
+                sum(p[k] for p in second["projects"].values())
+                for k in ("functions", "flagged")
+            ),
+            (4400, 687),
+        )
+        self._check_sample(
+            fresh,
+            {
+                "clearQuiet": 17,
+                "splitQuiet": 11,
+                "splitFlag": 3,
+                "other": 4,
+                "mixed": 1,
+            },
+        )
+        self._check_sample(
+            second,
+            {
+                "clearQuiet": 13,
+                "splitQuiet": 21,
+                "splitFlag": 4,
+                "other": 7,
+                "mixed": 3,
+            },
+        )
+        for panel, votes in (
+            (fresh, {"use": 7, "revise": 3, "skip": 6}),
+            (second, {"use": 10, "revise": 5, "skip": 6}),
+        ):
+            self.assertEqual(
+                collections.Counter(
+                    r["proposal"]["verdict"]
+                    for r in panel["items"].values()
+                    if r["plan"]
+                ),
+                votes,
+            )
+        self.assertEqual(
+            {k for k, row in second["items"].items() if row["cohort"] == "difference"},
+            {"3a9e53", "509382"},
+        )
+        self.assertEqual(
+            second["items"]["3a9e53"]["previousProposal"]["verdict"], "skip"
+        )
+        self.assertEqual(second["items"]["509382"]["previous"], [])
+        self.assertEqual(second["items"]["509382"]["proposal"]["verdict"], "use")
+        changes = read("changes")
+        self.assertEqual(
+            tuple(
+                sum(p[k] for p in changes["projects"].values())
+                for k in ("files", "functions", "before", "flagged")
+            ),
+            (2062, 31380, 1587, 1592),
+        )
+        self.assertCountEqual(
+            changes["tour"], ("c4dffc", "43e907", "05285f", "733a62", "e62db4")
+        )
+        for uid, item in changes["items"].items():
+            self.assertEqual(item["previous"] != item["plan"], uid in changes["tour"])
+            self.assertEqual(changes["items"][item["match"]]["match"], uid)
+
+    def _check_sample(self, fresh, categories) -> None:
+        """Keep eligibility and agreement independent of the extra recommendations."""
+        rows = tuple(fresh["items"].values())
+        primary = tuple(r for r in rows if r["cohort"] == "primary")
+        for project in fresh["projects"]:
+            for low, high in ((12, 19), (20, 34), (35, 60)):
+                self.assertEqual(
+                    sum(
+                        r["project"] == project and low <= r["size"] <= high
+                        for r in primary
+                    ),
+                    2,
+                )
+            self.assertEqual(
+                sum(
+                    r["project"] == project
+                    and r["cohort"] == "extra"
+                    and bool(r["plan"])
+                    for r in rows
+                ),
+                2,
+            )
+        self.assertEqual(
+            collections.Counter(r["category"] for r in primary), categories
+        )
+        self.assertEqual(sum(bool(r["plan"]) for r in primary), 4)
+
+    def test_new_panels_show_real_plans_for_every_example(self) -> None:
+        """Run the CLI on all 124 snippets without consulting their review ideas."""
+        page = (_FOLDER / "index.html").read_text(encoding="utf-8")
+        expected = {
+            "406653": ((118, 124), (127, 135)),
+            "099a1a": ((79, 114),),
+            "113a2f": ((393, 403), (409, 441)),
+            "002d1f": ((1452, 1466),),
+            "0090f1": ((370, 395), (398, 403)),
+            "01936a": ((1144, 1162),),
+            "056702": ((134, 154),),
+            "056d78": ((1532, 1538), (1577, 1581)),
+            "091177": ((729, 751), (756, 761), (766, 791)),
+            "0c4ec2": ((1375, 1391),),
+            "12a9ff": ((946, 957), (961, 976)),
+            "18c310": ((313, 330),),
+            "509382": ((729, 741), (744, 746)),
+            "3a9e53": (),
+        }
+        quiet = frozenset(
+            [
+                "001d76",
+                "1a29ee",
+                "0ca5e3",
+                "008906",
+                "009c55",
+                "00d466",
+                "013a17",
+                "025574",
+                "02dabc",
+                "035295",
+                "03bb3e",
+                "04343b",
+                "04bac2",
+                "062c0c",
+                "07857c",
+                "08340b",
+                "0ac6cf",
+                "0b86ad",
+                "0b8d35",
+                "0c4f49",
+                "0ef35a",
+                "2284f1",
+            ]
+        )
+        expected.update(dict.fromkeys(quiet, ()))
+        for panel in ("fresh", "changes", "second"):
+            start, end = _SCRIPT(page, panel)
+            items = json.loads(page[start:end])["items"]
+            start, end = _SCRIPT(page, panel + "-current")
+            current = json.loads(page[start:end])
+            paths = tuple(self.gallery.with_name(f"{uid}.py") for uid in items)
+            for path in paths:
+                path.write_text(_MODULE(items[path.stem]), encoding="utf-8")
+            for path, report in zip(paths, _lint(*paths), strict=True):
+                uid = path.stem
+                with self.subTest(panel=panel, uid=uid):
+                    self.assertEqual(pathlib.Path(report["file"]), path)
+                    plans = next(
+                        (
+                            f["plans"]
+                            for f in report["findings"]
+                            if f["function"] == items[uid]["name"]
+                        ),
+                        [],
+                    )
+                    self.assertEqual(plans, current[uid])
+                    if uid in expected:
+                        first = plans[0] if plans else ()
+                        self.assertEqual(
+                            tuple((o["start"], o["end"]) for o in first),
+                            expected.pop(uid),
+                        )
+        self.assertFalse(expected)
+
+    def test_batch_two_matches_the_reviewed_decisions(self) -> None:
+        """Pin the first plan independently of the viewer's suggested caller text."""
+        page = (_FOLDER / "index.html").read_text(encoding="utf-8")
+        start, end = _SCRIPT(page, "second")
+        originals = json.loads(page[start:end])["items"]
+        start, end = _SCRIPT(page, "second-current")
+        current = json.loads(page[start:end])
+        start, end = _SCRIPT(page, "batch-actions")
+        review = json.loads(page[start:end])
+        unchanged = frozenset(
+            (
+                "000bbd",
+                "000d1b",
+                "000ff4",
+                "00250a",
+                "002a5e",
+                "004a17",
+                "00b063",
+                "00f8c7",
+                "018b2e",
+                "01afb9",
+                "01d8f7",
+                "02a2b3",
+                "039486",
+                "06183f",
+                "0d847a",
+                "0e4635",
+                "101ea8",
+                "1c63dd",
+                "1c87fe",
+                "1cc20b",
+                "2744b0",
+                "3a9e53",
+                "3aed3c",
+            )
+        )
+        revised = {
+            "001c7d": ((271, 281),),
+            "003784": ((32, 40),),
+            "0039fc": ((142, 150),),
+            "005f5a": ((610, 621),),
+            "0074cd": ((381, 390), (393, 419)),
+            "007bce": ((1172, 1191),),
+            "00b0e1": ((2932, 2942),),
+            "018693": ((276, 294),),
+            "030a09": ((398, 406),),
+            "039cb6": ((134, 175),),
+            "049a09": ((667, 678), (687, 689), (691, 693)),
+            "05aa54": ((188, 214),),
+            "0668a1": ((3545, 3562),),
+            "086e1e": ((2773, 2807), (2809, 2819)),
+            "0ac3c0": ((521, 529),),
+            "0beea9": ((56, 77),),
+            "0d0e46": ((548, 581),),
+            "11f63b": (),
+            "120a22": ((3415, 3435),),
+            "18ac49": ((141, 176), (178, 196), (199, 210)),
+            "1f12fe": ((1971, 1993),),
+            "29cab6": ((528, 554),),
+            "355074": ((203, 219), (221, 248)),
+            "36cb4e": ((176, 199),),
+            "455f0e": ((310, 317), (327, 334)),
+        }
+        self.assertEqual(review.keys(), originals.keys())
+        self.assertEqual(current.keys(), originals.keys())
+        self.assertEqual(
+            collections.Counter(r["action"] for r in review.values()),
+            {"missed": 15, "close": 7, "leave": 23, "change": 3, "keep": 18},
+        )
+        self.assertEqual(
+            {uid for uid, r in review.items() if r["action"] == "leave"}, unchanged
+        )
+        self.assertEqual(
+            {
+                uid
+                for uid, r in review.items()
+                if r["action"] in ("missed", "close", "change")
+            },
+            revised.keys(),
+        )
+        for uid, item in originals.items():
+            with self.subTest(uid=uid):
+                plans = current[uid]
+                if uid in unchanged:
+                    self.assertFalse(item["plan"])
+                    self.assertFalse(plans)
+                elif uid in revised:
+                    first = plans[0] if plans else ()
+                    self.assertEqual(
+                        tuple((op["start"], op["end"]) for op in first), revised[uid]
+                    )
+                    if revised[uid]:
+                        self.assertEqual(
+                            tuple(
+                                (op["start"], op["end"]) for op in review[uid]["ops"]
+                            ),
+                            revised[uid],
+                        )
+                else:
+                    self.assertTrue(item["plan"])
+                    self.assertEqual(plans[0], item["plan"])
+
+    def test_batch_two_interfaces_preserve_effects_and_control_flow(self) -> None:
+        """Keep nested helpers, paired writes and early exits visible to an editor."""
+        page = (_FOLDER / "index.html").read_text(encoding="utf-8")
+        start, end = _SCRIPT(page, "second-current")
+        plans = json.loads(page[start:end])
+        init, fill = plans["0074cd"][0]
+        self.assertEqual(init["appends_to"], "pvrs")
+        self.assertEqual(fill["mutates"], ["padded"])
+        self.assertEqual(fill["inputs"], ["glyphs", "merger", "padded", "self"])
+        (bump,) = plans["0beea9"][0]
+        (save,) = bump["children"]
+        self.assertEqual(bump["inputs"], ["self", "version"])
+        self.assertEqual(save["inputs"], bump["inputs"])
+        self.assertEqual((save["start"], save["end"]), (69, 77))
+        project, packaging, build = plans["18ac49"][0]
+        self.assertEqual(project["mutates"], ["content"])
+        self.assertEqual(packaging["mutates"], ["content"])
+        self.assertEqual(build["outputs"], ["build_system"])
+        (author,) = project["children"]
+        self.assertEqual(author["caller_append"], 'project_content["authors"]')
+        self.assertEqual((author["start"], author["end"]), (145, 153))
+        parameters, first, second = plans["049a09"][0]
+        self.assertNotIn("reuse", parameters)
+        self.assertEqual(first["reuse"], second["reuse"])
+        self.assertEqual(first["inputs"][1:], second["inputs"][1:])
+        self.assertEqual((first["mutates"], second["mutates"]), (["G"], ["B"]))
+        self.assertEqual(plans["05aa54"][0][0]["success_flag"], "ok")
+        self.assertEqual(
+            plans["0ac3c0"][0][0]["mutates"], ["known_hash", "required_hash"]
+        )
+        self.assertEqual(
+            plans["0039fc"][0][0]["assignment"],
+            {"target": "self.area", "value": "area / 2"},
+        )
+        self.assertTrue(plans["36cb4e"][0][0]["fallback_none"])
+        for uid in ("001c7d", "29cab6", "007bce"):
+            self.assertTrue(plans[uid][0][0]["returns_branch"])
 
     def test_real_planner_on_the_reviewed_functions(self) -> None:
         """Check every displayed plan and independently pin the reviewed boundaries."""
@@ -348,3 +723,17 @@ class GalleryRefreshTests(unittest.TestCase):
         self.assertEqual(error.exception.code, 2)
         self.assertIn(_CURRENT, self.errors.getvalue())
         self.assertEqual(self.gallery.read_bytes(), b"historical results")
+
+    def test_missing_second_payload_never_partially_updates_the_first(self) -> None:
+        """A broken final panel must leave even a stale first panel untouched."""
+        empty = '{"items":{}}'
+        incomplete = (
+            f'{_RECORDS}{empty}{_END}{_CURRENT}{{"stale":[]}}{_END}'
+            f'<script id="second" type="application/json">{empty}{_END}'
+        )
+        self.gallery.write_text(incomplete, encoding="utf-8")
+        with self.assertRaises(SystemExit) as error:
+            _REFRESH([], self.gallery)
+        self.assertEqual(error.exception.code, 2)
+        self.assertIn("second-current", self.errors.getvalue())
+        self.assertEqual(self.gallery.read_text(encoding="utf-8"), incomplete)

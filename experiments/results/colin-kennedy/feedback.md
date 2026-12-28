@@ -7,6 +7,74 @@ These are the reviewer's preferences and open questions. The blind votes
 in **Study** remain independent. A preference here is evidence to test
 against other functions, never an instruction to match a project or name.
 
+## Batch 2 decisions
+
+The reviewer checked **all 21** functions under **Batch 2 → All new examples
+→ Has recommendations** when RTB flagged 21 of 66. The reviewer explicitly
+confirmed agreement on every unmentioned example. These decisions apply to
+the first plan visible at review time. A different plan, an alternate plan
+or a new finding requires a separate judgment.
+
+| First plan | Lines | Reviewer's decision |
+| --- | --- | --- |
+| [IndexCompiler.getOffsets](index.html?set=second#006e82/study) | 422–429 | Agree |
+| [MSDialect._fetch_multi_indexes](index.html?set=second#00b3da/study) | 4680–4686 | Agree |
+| [_LoadElement._adjust_effective_path_for_current_path](index.html?set=second#010951/study) | 1673–1681 | Agree |
+| [readTTCHeader](index.html?set=second#0181d9/study) | 808–810, 823–825, 828–830, 832–834 | Agree |
+| [compose_all](index.html?set=second#034eed/study) | 209–225 | Agree |
+| [minimal_branching](index.html?set=second#049a09/study) | 667–678 | Also consider one shared helper for 687–689 and 691–693 |
+| [GenerateJsonSchema._garbage_collect_definitions](index.html?set=second#05029e/study) | 2771–2783 | Agree |
+| [ScriptInfo.load_app](index.html?set=second#0834df/study) | 340–356 | Agree |
+| [_decimal_validation_pattern](index.html?set=second#083891/study) | 2947–2975 | Agree |
+| [GenerateJsonSchema.named_tuple_schema](index.html?set=second#0a0a4a/study) | 2039–2047 | Agree |
+| [explain_template_loading_attempts](index.html?set=second#11f63b/study) | 136–177 | Too much moves. The caller only joins and logs the report. |
+| [Layout.generate_project_content](index.html?set=second#18ac49/study) | 199–210 | Keep this split and look above it for more sections. |
+| [_get_win_folder_from_registry](index.html?set=second#1d04e9/study) | 171–184 | Agree |
+| [VersionSolver._propagate](index.html?set=second#22cd12/study) | 247–249 | Agree |
+| [Attribute._setattrs](index.html?set=second#23c6a9/study) | 2795–2806 | Agree |
+| [Flask.create_jinja_environment](index.html?set=second#293634/study) | 479–492 | Agree |
+| [_hierarchical_codelength](index.html?set=second#509382/study) | 729–741, 744–746 | Agree |
+| [merge_setting](index.html?set=second#557e19/study) | 96–103 | Agree |
+| [_make_eq_script](index.html?set=second#5731f4/study) | 1860–1886 | Agree |
+| [load_dotenv](index.html?set=second#69c14c/study) | 745–752 | Agree |
+| [HTTPAdapter.get_connection](index.html?set=second#78b020/study) | 535–551 | Agree |
+
+The five **Leave alone** marks in the first selection are
+[VECTOR.__init__](index.html?set=second#3a9e53),
+[HTTPDigestAuth.handle_401](index.html?set=second#2744b0),
+[scoreBatch](index.html?set=second#000bbd),
+[SecureCookieSessionInterface.save_session](index.html?set=second#3aed3c) and
+[_fista](index.html?set=second#01afb9). The reviewer also confirmed
+[DefaultDialect.dbapi_version](index.html?set=second#000d1b).
+The reviewer then agreed to leave the other 17 in that group alone.
+
+### No recommendations on the first run
+
+The [45 functions with no recommendation on the first run](index.html?set=second&review=quiet)
+are fully reviewed. The groups describe decisions about those exact
+sources. Current recommendations can change without moving the examples
+between groups.
+
+| Group | Reviewer's decision |
+| --- | --- |
+| [23 leave alone](index.html?set=second&review=leave) | Keep together. The full list is in the [planning notes](../../../documentation/plans/choosing_splits.md#leave-alone-in-batch-2). |
+| [15 proposed splits](index.html?set=second&review=missed) | Agree with the proposed splits, with two adjustments below. |
+| [7 close calls](index.html?set=second&review=close) | Agree with all seven proposed splits. |
+
+The [22 agreed boundaries](../../../documentation/plans/choosing_splits.md#recommended-splits-in-the-45-functions-with-no-initial-recommendation)
+include two specific adjustments.
+
+In [pair positioning](index.html?set=second#0074cd/caller), include the
+initialization loop at 381–390 as well as the second pass at 393–419.
+The list is already attached to the destination before filling it. Keep
+the count update between the loops and leave the final merge visible.
+
+In [version handling](index.html?set=second#0beea9/caller), the reviewer
+prefers considering the entire bump branch at 56–77. The caller chooses
+between displaying the current version and bumping it. The file operation
+at 69–77 can be a further split inside that branch. Check for a dry run
+after displaying the change and before touching the file.
+
 ## Requested boundaries
 
 | Example | What the caller should show | What the helper should own |

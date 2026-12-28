@@ -77,8 +77,261 @@ outside the earlier file read. A context manager can suppress exceptions,
 so do not assume an input written inside its suite is always available
 afterward. Keep this recommendation available for reader review.
 
+### Generalization beyond the first gallery
+
+Use [fresh projects](../../experiments/results/colin-kennedy/index.html?set=fresh)
+to check whether changes motivated by the original examples improve other
+code. Keep the 36 functions selected without seeing any recommendations
+separate from the 12 additional flagged examples. Freeze the reader votes
+and first plans. Once a sample informs a rule, use new projects to test
+whether that rule transfers. Count the functions where the plan changes
+and inspect the actual boundaries, including changes to readable code.
+
+Mark the four quiet examples in **Start here** as **Leave alone** for browsing.
+They are [Click's progress generator](../../experiments/results/colin-kennedy/index.html?set=fresh#1a29ee),
+[HTTPX host patterns](../../experiments/results/colin-kennedy/index.html?set=fresh#0ca5e3),
+[Click's stream handling](../../experiments/results/colin-kennedy/index.html?set=fresh#113a2f)
+and [Rich's progress update](../../experiments/results/colin-kennedy/index.html?set=fresh#002d1f).
+Keep the render, yield and update order visible in the generator. Preserve
+the accepted atomic file split as a positive example for future experiments.
+Direct links and blind review must still show all four. Do not automatically
+mark future quiet cases or change analyzer behavior based on a browser mark.
+Also mark [the packaging metadata validator](../../experiments/results/colin-kennedy/index.html?set=fresh#008906).
+The reviewer uses `lv` for **Leave alone**.
+- [Text.extend_style](../../experiments/results/colin-kennedy/index.html?set=fresh#001d76)
+- [create_ssl_context](../../experiments/results/colin-kennedy/index.html?set=fresh#2284f1)
+- [ProgressBar.render_progress](../../experiments/results/colin-kennedy/index.html?set=fresh#0c4f49)
+- [emit](../../experiments/results/colin-kennedy/index.html?set=fresh#0ef35a)
+- [Parameter.__init__](../../experiments/results/colin-kennedy/index.html?set=fresh#0ac6cf)
+- [_show_fixtures_per_test](../../experiments/results/colin-kennedy/index.html?set=fresh#0b86ad)
+- [BaseClient.__init__](../../experiments/results/colin-kennedy/index.html?set=fresh#0b8d35)
+- [_normalize_extras](../../experiments/results/colin-kennedy/index.html?set=fresh#062c0c)
+- [filter_by_ranges](../../experiments/results/colin-kennedy/index.html?set=fresh#07857c)
+- [Parser.parse_flow_mapping_key](../../experiments/results/colin-kennedy/index.html?set=fresh#08340b)
+- [Syntax._get_line_numbers_color](../../experiments/results/colin-kennedy/index.html?set=fresh#025574)
+- [_detect_not_equal](../../experiments/results/colin-kennedy/index.html?set=fresh#02dabc)
+- [Client._send_single_request](../../experiments/results/colin-kennedy/index.html?set=fresh#035295)
+- [put](../../experiments/results/colin-kennedy/index.html?set=fresh#03bb3e)
+- [PytestPluginManager.parse_hookimpl_opts](../../experiments/results/colin-kennedy/index.html?set=fresh#04343b)
+- [Group.command](../../experiments/results/colin-kennedy/index.html?set=fresh#04bac2)
+- [VersionRange._build](../../experiments/results/colin-kennedy/index.html?set=fresh#009c55)
+- [Scanner.scan_flow_scalar_breaks](../../experiments/results/colin-kennedy/index.html?set=fresh#00d466)
+- [IdMaker._idval_from_function](../../experiments/results/colin-kennedy/index.html?set=fresh#013a17)
+
+### Fresh boundaries to compare
+
+Keep the manual proposals and illustrative callers distinct from the live
+plans and the blind source reviews.
+
+- [PyYAML reduction](../../experiments/results/colin-kennedy/index.html?set=fresh#18c310/idea-caller).
+  The reviewer agrees with both readers on 313–330. Recognize the five
+  normalized fields as one result because they come from a single unpack.
+  A helper takes just `data`. Preserve the dispatch order, padding, defaults
+  and the order of consuming iterators. This exception needs stronger
+  evidence than five unrelated outputs in the same span.
+- [macOS platform tags](../../experiments/results/colin-kennedy/index.html?set=fresh#091177/idea-caller).
+  Extract the **bodies** of all three conditions. Leave each decision
+  visible. Lines 729–751 fill the missing version and architecture together.
+  Lines 756–761 and 766–791, including their leading explanations, produce
+  lazy sequences with `yield from`. Keep the pre-11 compatibility tags
+  within the last branch. Require that iteration order, partial consumption,
+  errors and the timing of the platform probe are preserved. Test generator
+  delegation separately from helpers that return a value.
+- [PyYAML tag URI scanning](../../experiments/results/colin-kennedy/index.html?set=fresh#0c4ec2/idea-caller).
+  The proposed loop and setup at 1375–1387 expose `chunks`, `length` and
+  `ch`. Extend through 1391 to make the scanner responsible for flushing
+  the final prefix. Return the chunks and the character already read for
+  the error message. Keep the cursor movement and number of peeks identical.
+- [Rich full justification](../../experiments/results/colin-kennedy/index.html?set=fresh#056702/idea-caller).
+  Prefer a free function that returns the finished line to a method that
+  updates the collection. Try 134–153 plus the right side of 154. Returning
+  tokens alone leaves the join visible. Pass `line`, `width`, `console`
+  and the locally imported `Text` to preserve import timing. Keep the final
+  line guard and each indexed write in the loop. A later error must leave
+  preceding writes intact. Compare with moving the whole 131–154 loop.
+- [Rich renderable collection](../../experiments/results/colin-kennedy/index.html?set=fresh#056d78/idea-caller).
+  Try 1532–1538 as a free function that selects an append callback from
+  `_append` and `justify`. The returned closure captures stable bindings.
+  Treat this case separately from moving a nested function whose uses all
+  stay in the helper. Try 1577–1581 as a method applying the console style
+  after the last text flush. Keep the lazy imports, dispatch, flushes and
+  appends in order. Both readers would rename `check_text` to `flush_text`.
+- [PyYAML mapping entries](../../experiments/results/colin-kennedy/index.html?set=fresh#406653).
+  Consider moving 127–135 along with the existing 118–124 suggestion as
+  **two** helpers. The loop consumes entries into an already anchored node.
+  A method takes only `node`, hides `item_key` and `item_value` and leaves
+  the end event in the caller. Keep the comments when assessing the split.
+  Following the inactive duplicate-key check and old assignment costs the
+  reader effort. A short explanation of why an operation is ordered a
+  certain way can also make it easier to follow. Avoid a blanket bonus for
+  comment count.
+- [HTTPX URL arguments](../../experiments/results/colin-kennedy/index.html?set=fresh#099a1a).
+  Try 78–114 including the guard, or 79–114 with it visible. The helper
+  should own the type table, validation, decoding and query normalization.
+  Pass the original dictionary positionally and show its mutation. Expanding
+  `**kwargs` at the call would change which dictionary receives the writes.
+  Compare this with the three inputs for just the error text at 100–102.
+- [Click atomic writes](../../experiments/results/colin-kennedy/index.html?set=fresh#113a2f).
+  The reviewer agrees with both readers on 409–441, including the leading
+  explanation on 405–408. The narrower retry loop at 422–438 needs
+  `filename`, `flags`, `perm` and two local imports. The entire operation receives
+  `filename` and `binary` and returns the descriptor and path of the same
+  temporary file. Retain the import timing, collision handling, Windows
+  exception check and permission restoration. Never hoist filesystem calls
+  out of the loop. Mode validation on 393–403 is a separate question.
+- [PyYAML quoted output](../../experiments/results/colin-kennedy/index.html?set=fresh#12a9ff/idea-caller).
+  The reviewer endorses both boundaries in a single plan. Move 946–957
+  into a method writing one escaped character and 961–976 into a method
+  writing a continuation and returning the updated `start` cursor. Preserve
+  the predicates, the separate `start = end + 1`, column updates before
+  encoding, indentation flags and leading-space escape.
+- [Rich task timing](../../experiments/results/colin-kennedy/index.html?set=fresh#002d1f).
+  Compare the suggested 1452–1466 with 1452–1460. Both receive `task`
+  and `update_completed` on `self`. The first owns all timing details. The
+  second leaves the separate transition to finished visible. It can happen
+  without adding a positive sample. Keep both operations inside the lock and
+  the optional refresh outside.
+- [pytest status dispatch](../../experiments/results/colin-kennedy/index.html?set=fresh#0090f1).
+  Try the bodies of both branches separately. Lines 370–395 compute the
+  subtest status from `report` and `quiet`. A fallthrough must still yield
+  `None`, just like the hook's final fallback. Lines 398–403 update a
+  passing parent's outcome and explanation from `report` and `config`.
+  Preserve the order of lookups, the mutation and the final `None`.
+- [pytest call rewriting](../../experiments/results/colin-kennedy/index.html?set=fresh#01936a).
+  The reviewer suggests moving 1146–1162. Include 1144–1145 and their
+  comment so only `call` crosses into the method. Return both `new_call`
+  and `expl`, following the convention used by `visit_operand`. Keep the
+  positional and keyword visits in order and preserve every remaining
+  operand slice. Assigning the result and formatting the outer explanation
+  stay in the caller.
+- Check [Click's definition lists](../../experiments/results/colin-kennedy/index.html?set=fresh#5cee8d)
+  and [Rich's terminal size](../../experiments/results/colin-kennedy/index.html?set=fresh#09992e)
+  separately. A missing range and a good range ranked third need different
+  changes. Agreement on the need for a split alone does not establish that
+  a plan helps.
+
+### Batch 2 review
+
+Use the [eight-project sample](../../experiments/results/colin-kennedy/index.html?set=second)
+to test whether those preferences transfer. Separate the 48 functions
+selected in advance, the 16 extra flagged functions and the two changes
+between builds. Keep predictions separate from the reviewer's decisions,
+the two blind source reads and the current analyzer.
+
+#### Adjustments to the first plans
+
+The reviewer examined [all 21 initial recommendations](../../experiments/results/colin-kennedy/feedback.md#batch-2-decisions)
+and agreed with every unmentioned first plan. Keep those judgments tied to
+the original boundaries. Inspect the three comments separately.
+
+- [Minimum branching](../../experiments/results/colin-kennedy/index.html?set=second#049a09).
+  Keep 667–678. The reviewer identified duplicate operations at 687–689
+  and 691–693. Each updates every edge and then clears the same graph's
+  cache. Call one helper first on `G` and then on `B`. A free helper also
+  needs `attr`, `default`, `max_weight` and `shift`. A nested helper could
+  capture those bindings. Do not lift the cache clear out of either call.
+- [Flask template diagnostics](../../experiments/results/colin-kennedy/index.html?set=second#11f63b).
+  The reviewer rejects moving 136–177. The public function would do little
+  beyond joining and logging the completed report. Keep the attempt loop
+  visible. Leave the function without a recommendation unless a smaller
+  helper has a clear purpose of its own.
+- [Poetry project content](../../experiments/results/colin-kennedy/index.html?set=second#18ac49).
+  Preserve 199–210. The reviewer asks for other opportunities above it.
+  Group project metadata at 141–176 and optional packaging at 178–196.
+  Inside the first stage, return the validated author from 145–153,
+  leaving the actual list append in the caller after a successful return.
+  Preserve the second attribute access in the failure message, missing-key
+  deletion and when each dependency is converted.
+
+#### Keep the recommended splits
+
+The reviewer endorses the other five first plans in **Start here**, in
+addition to keeping the build-system operation above.
+
+- [Module flow and root cost](../../experiments/results/colin-kennedy/index.html?set=second#509382).
+  Keep 729–741 together and isolate 744–746 as well.
+- [Font collection reads](../../experiments/results/colin-kennedy/index.html?set=second#0181d9).
+  Keep the four checked reads, with the version decisions and unpacking visible.
+- [Index offsets](../../experiments/results/colin-kennedy/index.html?set=second#006e82).
+  Keep 422–429. An explicit empty case can justify a short caller when the
+  other branch owns the position arithmetic.
+- [App discovery](../../experiments/results/colin-kennedy/index.html?set=second#0834df).
+  Keep the factory, explicit import and default search at 340–356 together.
+- [Named tuple schema](../../experiments/results/colin-kennedy/index.html?set=second#0a0a4a).
+  Keep 2039–2047. The caller appends one complete field schema and updates
+  the required count.
+
+#### Recommended splits in the 45 functions with no initial recommendation
+
+The reviewer accepted [15 proposals](../../experiments/results/colin-kennedy/index.html?set=second&review=missed)
+and [seven close calls](../../experiments/results/colin-kennedy/index.html?set=second&review=close).
+Keep the following boundaries in the first plan. The two adjustments
+are the extra initialization pass in `merge` and the full bump branch in
+`VersionCommand.handle`. Names in the caller previews illustrate the
+operation. The analyzer infers the data flow without naming the helper.
+
+| Caller | Lines | What the helper owns |
+| --- | --- | --- |
+| [StatisticsControlPen._update](../../experiments/results/colin-kennedy/index.html?set=second#0039fc/caller) | 142–150 | Compute the area and preserve both reads of the contour starts. Assign the property in the caller. |
+| [merge](../../experiments/results/colin-kennedy/index.html?set=second#0074cd/caller) | 381–390, 393–419 | Initialize records, then fill padded records. The caller publishes the list first and updates the count between passes. |
+| [Column._make_proxy](../../experiments/results/colin-kennedy/index.html?set=second#00b0e1/caller) | 2932–2942 | Resolve all columns before copying the foreign keys. |
+| [is_d_separator](../../experiments/results/colin-kennedy/index.html?set=second#018693/caller) | 276–294 | Normalize and cross-check three node sets before the search. |
+| [_find_partition](../../experiments/results/colin-kennedy/index.html?set=second#030a09/caller) | 398–406 | Return a checked cell before changing the partition. |
+| [rooted_tree_isomorphism](../../experiments/results/colin-kennedy/index.html?set=second#039cb6/caller) | 134–175 | One traversal produces labels and ordered children. |
+| [pipe](../../experiments/results/colin-kennedy/index.html?set=second#0668a1/caller) | 3545–3562 | Annotate the selected converter in place. |
+| [_Definitions.finalize_schema](../../experiments/results/colin-kennedy/index.html?set=second#086e1e/caller) | 2773–2807, 2809–2819 | Resolve references and then apply deferred discriminators. Both passes update shared schemas. |
+| [VersionCommand.handle](../../experiments/results/colin-kennedy/index.html?set=second#0beea9/caller) | 56–77 | Increment and display the version, then honor the dry-run check. Inside this helper, 69–77 can handle the write. |
+| [make_class](../../experiments/results/colin-kennedy/index.html?set=second#120a22/caller) | 3415–3435 | Prepare the field mapping and class body, preserving destructive reads in order. |
+| [_make_repr_script](../../experiments/results/colin-kennedy/index.html?set=second#1f12fe/caller) | 1971–1993 | Build the expression and its formatter bindings together. |
+| [Flask.create_url_adapter](../../experiments/results/colin-kennedy/index.html?set=second#29cab6/caller) | 528–554 | Handle the returning request branch, leaving the context choice visible. |
+| [RequestEncodingMixin._encode_files](../../experiments/results/colin-kennedy/index.html?set=second#355074/caller) | 203–219, 221–248 | Append form values and files to the same list in two ordered calls. |
+| [super_len](../../experiments/results/colin-kennedy/index.html?set=second#36cb4e/caller) | 176–199 | Probe the descriptor and return the length or the expected failure value. |
+| [extract_zipped_paths](../../experiments/results/colin-kennedy/index.html?set=second#455f0e/caller) | 310–317, 327–334 | Find the archive and member together. Keep the fallback checks in the caller and cleanup with extraction. |
+| [PSInterpreter.do_token](../../experiments/results/colin-kennedy/index.html?set=second#001c7d/caller) | 271–281 | Parse the final fallback using the original injected callables. |
+| [buildVFStatTable](../../experiments/results/colin-kennedy/index.html?set=second#003784/caller) | 32–40 | Find a font or report its absence, then return its region. |
+| [Builder.addAxisValueRecord](../../experiments/results/colin-kennedy/index.html?set=second#005f5a/caller) | 610–621 | Check for duplicates before the caller appends. |
+| [fetchall_for_returning](../../experiments/results/colin-kennedy/index.html?set=second#007bce/caller) | 1172–1191 | Flatten the columns and transpose them to rows. |
+| [_pydantic_create_model_callback](../../experiments/results/colin-kennedy/index.html?set=second#05aa54/caller) | 188–214 | Return a success flag and the base. A successful lookup may itself return `None`. |
+| [HTTPRepository.calculate_sha256](../../experiments/results/colin-kennedy/index.html?set=second#0ac3c0/caller) | 521–529 | Update both digests in one pass, preserving the optional update. |
+| [ShowCommand.display_package_tree](../../experiments/results/colin-kennedy/index.html?set=second#0d0e46/caller) | 548–581 | Select, order and draw the branches after the package heading. |
+
+#### Leave alone in Batch 2
+
+The reviewer marked 23 examples, including all five without a plan in
+the initial **Start here** selection. Keep the marks on these examples
+if the planner or list changes.
+
+- [MySQLDialect_cymysql.is_disconnect](../../experiments/results/colin-kennedy/index.html?set=second#000ff4)
+- [_ORMDMLState._get_orm_crud_kv_pairs](../../experiments/results/colin-kennedy/index.html?set=second#00250a)
+- [registry._resolve_type_with_events](../../experiments/results/colin-kennedy/index.html?set=second#002a5e)
+- [_SecretField.__get_pydantic_core_schema__](../../experiments/results/colin-kennedy/index.html?set=second#004a17)
+- [PydanticModelTransformer.set_frozen](../../experiments/results/colin-kennedy/index.html?set=second#00b063)
+- [download_file](../../experiments/results/colin-kennedy/index.html?set=second#00f8c7)
+- [_find_path_start](../../experiments/results/colin-kennedy/index.html?set=second#018b2e)
+- [generic_recursion_self_type](../../experiments/results/colin-kennedy/index.html?set=second#01d8f7)
+- [GraphMLWriter.attr_type](../../experiments/results/colin-kennedy/index.html?set=second#02a2b3)
+- [_ClassBuilder.build_class](../../experiments/results/colin-kennedy/index.html?set=second#039486)
+- [UninstallPathSet._remove_files](../../experiments/results/colin-kennedy/index.html?set=second#06183f)
+- [Flask.handle_exception](../../experiments/results/colin-kennedy/index.html?set=second#0d847a)
+- [evolve](../../experiments/results/colin-kennedy/index.html?set=second#0e4635)
+- [Blueprint.add_url_rule](../../experiments/results/colin-kennedy/index.html?set=second#101ea8)
+- [Converter.__init__](../../experiments/results/colin-kennedy/index.html?set=second#1c63dd)
+- [_init](../../experiments/results/colin-kennedy/index.html?set=second#1c87fe)
+- [HTTPAdapter.build_response](../../experiments/results/colin-kennedy/index.html?set=second#1cc20b)
+- [DefaultDialect.dbapi_version](../../experiments/results/colin-kennedy/index.html?set=second#000d1b)
+- [VECTOR.__init__](../../experiments/results/colin-kennedy/index.html?set=second#3a9e53)
+- [HTTPDigestAuth.handle_401](../../experiments/results/colin-kennedy/index.html?set=second#2744b0)
+- [scoreBatch](../../experiments/results/colin-kennedy/index.html?set=second#000bbd)
+- [SecureCookieSessionInterface.save_session](../../experiments/results/colin-kennedy/index.html?set=second#3aed3c)
+- [_fista](../../experiments/results/colin-kennedy/index.html?set=second#01afb9)
+
 ## Decisions and open questions
 
+- Prefer a free function when its inputs already identify the work. Keep
+  the query separate from mutation when a helper can return a result and
+  leave the existing assignment visible in the caller. Never turn an
+  incremental update into a deferred batch. Verify evaluation order before
+  splitting even the right side of an assignment.
 - Prefer precision. Silence is a valid result even for a very long function.
   An editor may interpret any finding as an obligation to change the code.
 - Recommend only contiguous statements in the same block, preserving their

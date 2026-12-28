@@ -50,6 +50,13 @@ def _menu_ids(page: Page) -> tuple[str, ...]:
     )
 
 
+def _preview_calls(page: Page) -> tuple[str, ...]:
+    """Read the proposed replacements in caller order, ignoring indentation."""
+    return tuple(
+        line.strip() for line in page.locator(".preview .txt").all_text_contents()
+    )
+
+
 class ViewerTests(unittest.TestCase):
     """Exercise the controls the reader sees without executing any displayed Python."""
 
@@ -59,7 +66,7 @@ class ViewerTests(unittest.TestCase):
         cls.browser = engine.chromium.launch(channel="chrome", headless=True)
         cls.addClassCleanup(cls.browser.close)
 
-    def open_case(self, name: str, size: tuple[int, int]):
+    def open_case(self, name: str, size: tuple[int, int], *, query: str = "") -> Page:
         """Load the real file in a fresh browser context, including its deep link."""
         context = self.browser.new_context(
             viewport={"width": size[0], "height": size[1]}
@@ -70,9 +77,404 @@ class ViewerTests(unittest.TestCase):
         page.on("pageerror", lambda exc: errors.append(str(exc)))
         self.addCleanup(self.assertEqual, errors, [])
         page.set_default_timeout(5000)
-        page.goto(f"{_PAGE}#{name}")
+        page.goto(f"{_PAGE}{query}#{name}")
         page.wait_for_selector("main h2")
         return page
+
+    def test_collection_tabs_and_blind_reviews(self) -> None:
+        collections = (
+            ("fresh", "Fresh", 48, "113a2f"),
+            ("changes", "New splits", 10, "c4dffc"),
+            ("second", "Batch 2", 66, "509382"),
+        )
+        for size in _SIZES:
+            page = self.open_case("8df51c", size)
+            for collection, label, count, example in collections:
+                with self.subTest(size=size, collection=collection):
+                    page.click(f"#{collection}Tab")
+                    self.assertIn(
+                        label, page.inner_text('.panels [aria-current="page"]')
+                    )
+                    page.select_option("#reviewStatus", "all")
+                    page.select_option("#subset", "all")
+                    everyone = _menu_ids(page)
+                    self.assertEqual(len(frozenset(everyone)), count)
+                    self.assertEqual(len(everyone), count)
+                    self.assertIn(example, everyone)
+
+                    page.check('[name="recommendations"][value="has"]')
+                    page.click("#blind")
+                    self.assertEqual(_menu_ids(page), everyone)
+                    self.assertTrue(page.is_disabled("#subset"))
+                    self.assertEqual(
+                        frozenset(
+                            page.locator(
+                                "#menu .item small:last-child"
+                            ).all_inner_texts()
+                        ),
+                        {"Original"},
+                    )
+                    page.click(f'#menu [data-id="{example}"]')
+                    self.assertTrue(page.url.endswith("#blind"))
+                    self.assertEqual(page.inner_text(".top .pill"), "Blind review")
+                    for selector in (
+                        "#study",
+                        "#reviewUpdates",
+                        "#reviewStatus",
+                        "#recFilter",
+                        "#leaveAlone",
+                        "#layer",
+                        "#preview",
+                        ".lead",
+                        ".leaveMark",
+                        ".op",
+                        ".ln.hi1",
+                    ):
+                        self.assertFalse(page.is_visible(selector), selector)
+                    page.click("#reveal")
+                    self.assertIn("Codex A", page.inner_text(".stack"))
+                    self.assertIn("Codex B", page.inner_text(".stack"))
+                    self.assertTrue(page.is_visible(".ln.hi1"))
+                    page.click("#hide")
+                    self.assertFalse(page.is_visible(".ln.hi1"))
+                    self.assertNotIn("Codex", page.inner_text(".stack"))
+            page.click("#originalsTab")
+            self.assertEqual(
+                page.inner_text('.panels [aria-current="page"]'), "Originals"
+            )
+
+    def test_batch_two_cohorts_and_first_run_recommendations(self) -> None:
+        page = self.open_case("509382", _SIZES[0], query="?set=second")
+        page.select_option("#reviewStatus", "all")
+        page.select_option("#subset", "all")
+        everyone = _menu_ids(page)
+        # Filters follow current plans. Recheck the first run only where it differs.
+        page.select_option("#subset", "updated")
+        changed = frozenset(_menu_ids(page))
+        originally_flagged = frozenset()
+        for uid in changed:
+            page.click(f'#menu [data-id="{uid}"]')
+            page.select_option("#layer", "study")
+            if page.locator(".op").count():
+                originally_flagged |= {uid}
+
+        combined = ()
+        for subset, total, first_count in (
+            ("primary", 48, 4),
+            ("extra", 16, 16),
+            ("difference", 2, 1),
+        ):
+            with self.subTest(subset=subset):
+                page.select_option("#subset", subset)
+                group = _menu_ids(page)
+                combined += group
+                self.assertEqual(len(group), total)
+                self.assertEqual(page.inner_text("#nBoth"), str(total))
+                page.check('[name="recommendations"][value="has"]')
+                flagged = frozenset(_menu_ids(page))
+                self.assertEqual(page.inner_text("#nHas"), str(len(flagged)))
+                first = (flagged - changed) | originally_flagged.intersection(group)
+                self.assertEqual(len(first), first_count)
+                page.check('[name="recommendations"][value="none"]')
+                self.assertEqual(page.inner_text("#nNone"), str(total - len(flagged)))
+                self.assertCountEqual(_menu_ids(page), frozenset(group) - flagged)
+                page.check('[name="recommendations"][value="both"]')
+        self.assertCountEqual(combined, everyone)
+
+    def test_batch_two_review_links_partition_the_first_run(self) -> None:
+        page = self.open_case("509382", _SIZES[0], query="?set=second")
+        page.click("#reviewQuiet")
+        self.assertEqual(page.input_value("#subset"), "quiet")
+        self.assertEqual(page.input_value("#reviewStatus"), "all")
+        quiet = _menu_ids(page)
+        self.assertEqual(len(quiet), 45)
+        self.assertIn("3a9e53", quiet)
+
+        def group(review: str, uid: str, label: str) -> tuple[str, ...]:
+            """Read the linked group even when the selected case has a local mark."""
+            page.goto(f"{_PAGE}?set=second&review={review}#{uid}")
+            self.assertEqual(page.input_value("#subset"), review)
+            page.select_option("#reviewStatus", "all")
+            self.assertEqual(
+                page.get_attribute('#menu [aria-current="true"]', "data-id"), uid
+            )
+            if page.get_attribute("#leaveAlone", "aria-pressed") == "true":
+                self.assertIn("Marked leave alone", page.inner_text(".lead"))
+                page.click("#leaveAlone")
+            self.assertIn(label, page.inner_text(".lead strong"))
+            return _menu_ids(page)
+
+        missed = group("missed", "0039fc", "You agreed with the proposed split")
+        close = group("close", "001c7d", "You agreed with the proposed split")
+        leave = group("leave", "3a9e53", "You marked this leave alone")
+        self.assertCountEqual(missed + close + leave, quiet)
+        keep = group("keep", "509382", "You agreed with the first plan")
+        change = group("change", "18ac49", "Your feedback on the first plan")
+        self.assertEqual(len(keep + change), 21)
+        page.select_option("#subset", "all")
+        self.assertCountEqual(quiet + keep + change, _menu_ids(page))
+
+    def test_original_quiet_filter_is_independent_of_marks_and_current_plans(
+        self,
+    ) -> None:
+        page = self.open_case("3a9e53", _SIZES[0], query="?set=second&review=quiet")
+        self.assertEqual(page.input_value("#subset"), "quiet")
+        page.select_option("#reviewStatus", "all")
+        if page.get_attribute("#leaveAlone", "aria-pressed") != "true":
+            page.click("#leaveAlone")
+        self.assertIn("Marked leave alone", page.inner_text(".lead"))
+        quiet = _menu_ids(page)
+        page.check('[name="recommendations"][value="has"]')
+        now_flagged = _menu_ids(page)
+        self.assertEqual(len(now_flagged), 22)
+        page.check('[name="recommendations"][value="none"]')
+        self.assertEqual(len(_menu_ids(page)), 23)
+        self.assertCountEqual(now_flagged + _menu_ids(page), quiet)
+        page.fill("#query", "VECTOR.__init__")
+        self.assertEqual(_menu_ids(page), ("3a9e53",))
+        page.select_option("#reviewStatus", "hide")
+        self.assertEqual(_menu_ids(page), ())
+        page.select_option("#reviewStatus", "only")
+        self.assertEqual(_menu_ids(page), ("3a9e53",))
+        page.check('[name="recommendations"][value="has"]')
+        self.assertEqual(_menu_ids(page), ())
+        page.check('[name="recommendations"][value="both"]')
+        self.assertEqual(_menu_ids(page), ("3a9e53",))
+        self.assertEqual(page.input_value("#subset"), "quiet")
+
+    def test_batch_two_updates_show_current_calls_and_the_withdrawn_split(self) -> None:
+        """A direct link opens the current plan even when a review idea exists."""
+        query = "?set=second&review=updates"
+        for size in _SIZES:
+            with self.subTest(size=size):
+                page = self.open_case("0074cd/caller", size, query=query)
+                self.assertEqual(page.input_value("#subset"), "updated")
+                self.assertEqual(len(_menu_ids(page)), 25)
+                self.assertEqual(page.input_value("#layer"), "rtb")
+                self.assertEqual(
+                    _preview_calls(page),
+                    (
+                        "_initialize_pairs(merger, glyphs, pvrs)",
+                        "_fill_padded_pairs(merger, self, glyphs, padded)",
+                    ),
+                )
+                page.goto(f"{_PAGE}{query}#0beea9/caller")
+                self.assertEqual(_preview_calls(page), ("self._bump_version(version)",))
+                page.click(".substep summary")
+                self.assertIn(
+                    "self._save_version(version)", page.inner_text(".substep")
+                )
+                page.goto(f"{_PAGE}{query}#05aa54/caller")
+                (call,) = _preview_calls(page)
+                self.assertEqual(
+                    tuple(s.strip() for s in call.splitlines()),
+                    (
+                        "ok, base_info = _resolve_model_base(ctx)",
+                        "if not ok:",
+                        "return",
+                    ),
+                )
+                page.goto(f"{_PAGE}{query}#11f63b")
+                self.assertEqual(page.input_value("#layer"), "rtb")
+                self.assertFalse(page.is_visible("#preview"))
+                self.assertIn("Current RTB · no split", page.inner_text(".stack"))
+                page.check('[name="recommendations"][value="none"]')
+                self.assertEqual(_menu_ids(page), ("11f63b",))
+                page.check('[name="recommendations"][value="has"]')
+                self.assertEqual(len(_menu_ids(page)), 24)
+
+    def test_batch_two_manual_caller_and_blind_review_hide_each_others_labels(
+        self,
+    ) -> None:
+        for size in _SIZES:
+            with self.subTest(size=size):
+                page = self.open_case(
+                    "0039fc/idea-caller", size, query="?set=second&review=missed"
+                )
+                page.select_option("#reviewStatus", "all")
+                self.assertEqual(page.input_value("#layer"), "idea")
+                self.assertEqual(
+                    _preview_calls(page), ("self.area = self._contour_area(nodes, n)",)
+                )
+                self.assertNotIn("self._contourStarts", page.inner_text(".code"))
+                self.assertIn("sumNodes = sum(nodes)", page.inner_text(".code"))
+                self.assertIn("Current RTB", page.inner_text(".stack"))
+                page.click("#preview")
+                self.assertIn("self._contourStarts", page.inner_text(".code"))
+                self.assertTrue(page.url.endswith("&review=missed#0039fc/idea"))
+                page.click("#blind")
+                self.assertEqual(page.url, f"{_PAGE}?set=second#blind")
+                page.reload()
+                page.click('#menu [data-id="0039fc"]')
+                self.assertEqual(len(_menu_ids(page)), 66)
+                self.assertFalse(page.is_visible("#reviewQuiet"))
+                self.assertFalse(page.is_visible(".lead"))
+                self.assertFalse(page.is_visible("#preview"))
+                self.assertFalse(page.is_visible(".ln.hi1"))
+                self.assertIn("self._contourStarts", page.inner_text(".code"))
+
+    def test_batch_two_added_and_removed_plans_keep_their_own_votes(self) -> None:
+        for size in _SIZES:
+            with self.subTest(size=size):
+                page = self.open_case("509382/caller", size, query="?set=second")
+                self.assertEqual(page.inner_text("main h2"), "_hierarchical_codelength")
+                self.assertEqual(
+                    _preview_calls(page),
+                    (
+                        "enter_flow, exit_flow = _module_boundary_flows(links, path)",
+                        "codelength = _root_codebook_length(prefixes, enter_flow)",
+                    ),
+                )
+                self.assertIn("for module in prefixes:", page.inner_text(".code"))
+                self.assertEqual(page.locator(".stack .pill").first.inner_text(), "Use")
+                page.select_option("#layer", "previous")
+                self.assertIn("Earlier RTB build", page.inner_text(".stack"))
+                self.assertFalse(page.is_visible("#preview"))
+                self.assertFalse(page.is_visible(".op"))
+                self.assertNotIn("Codex on", page.inner_text(".stack"))
+                page.select_option("#layer", "rtb")
+                self.assertEqual(page.locator(".op").count(), 2)
+
+                page.goto(f"{_PAGE}?set=second#3a9e53")
+                self.assertEqual(page.inner_text("main h2"), "VECTOR.__init__")
+                self.assertIn("Current RTB · no split", page.inner_text(".stack"))
+                self.assertNotIn("Codex on", page.inner_text(".stack"))
+                page.select_option("#layer", "previous")
+                self.assertEqual(
+                    page.locator(".stack .pill").first.inner_text(), "Skip"
+                )
+                self.assertEqual(page.locator(".ln.hi1").count(), 14)
+                page.click("#preview")
+                self.assertEqual(
+                    _preview_calls(page),
+                    ("_validate_vector_options(dim, storage_format, storage_type)",),
+                )
+                self.assertIn("self.dim = dim", page.inner_text(".code"))
+                page.click('[data-layer="rtb"]')
+                self.assertFalse(page.is_visible(".ln.hi1"))
+                self.assertNotIn("Codex on", page.inner_text(".stack"))
+
+    def test_collection_marks_survive_navigation_and_independent_blind_votes(
+        self,
+    ) -> None:
+        page = self.open_case("113a2f", _SIZES[0], query="?set=fresh")
+        marks = ()
+        for collection, uid in (
+            ("fresh", "113a2f"),
+            ("changes", "c4dffc"),
+            ("second", "509382"),
+        ):
+            address = f"{_PAGE}?set={collection}#{uid}"
+            page.goto(address)
+            mark = page.locator("#leaveAlone")
+            marked = mark.get_attribute("aria-pressed") == "false"
+            mark.click()
+            page.select_option("#reviewStatus", "only")
+            self.assertEqual(uid in _menu_ids(page), marked)
+            marks += ((collection, uid, marked),)
+
+            page.click("#blind")
+            page.click(f'#menu [data-id="{uid}"]')
+            choice = "split" if marked else "clear"
+            page.click(f'[data-choice="{choice}"]')
+            page.click("#blind")
+            self.assertEqual(mark.get_attribute("aria-pressed"), str(marked).lower())
+
+        for collection, uid, marked in marks:
+            with self.subTest(collection=collection):
+                page.goto(f"{_PAGE}?set={collection}#{uid}")
+                page.reload()
+                expected = str(marked).lower()
+                self.assertEqual(
+                    page.get_attribute("#leaveAlone", "aria-pressed"), expected
+                )
+                # Preserve each collection's on-disk key even if two IDs coincide.
+                key = f"read-that-back-{collection}-leave-alone-1.{uid}"
+                self.assertEqual(
+                    page.evaluate("key => localStorage.getItem(key)", key), expected
+                )
+                self.assertIn("Your review", page.inner_text(".stack"))
+
+    def test_review_updates_includes_marked_cases_and_restores_deep_links(self) -> None:
+        for size in _SIZES:
+            with self.subTest(size=size):
+                page = self.open_case("002d1f", size, query="?set=fresh")
+                page.click("#reviewUpdates")
+                self.assertEqual(page.input_value("#subset"), "updated")
+                self.assertEqual(page.input_value("#reviewStatus"), "all")
+                updates = _menu_ids(page)
+                self.assertTrue({"113a2f", "002d1f", "056702"}.issubset(updates))
+                self.assertNotIn("5cee8d", updates)
+                page.click('#menu [data-id="113a2f"]')
+                self.assertEqual(
+                    page.get_attribute("#leaveAlone", "aria-pressed"), "true"
+                )
+                page.click("#preview")
+                self.assertTrue(
+                    page.url.endswith("?set=fresh&review=updates#113a2f/caller")
+                )
+                page.reload()
+                self.assertEqual(page.input_value("#subset"), "updated")
+                self.assertEqual(_menu_ids(page), updates)
+                self.assertEqual(
+                    _preview_calls(page),
+                    (
+                        "_check_atomic_mode(mode)",
+                        "fd, tmp_filename = _open_atomic_temp_file(filename, binary)",
+                    ),
+                )
+                self.assertIn("f = _wrap_io_open(fd, mode", page.inner_text(".code"))
+                page.select_option("#layer", "study")
+                self.assertIn("First run · no split", page.inner_text(".stack"))
+                self.assertFalse(page.is_visible("#preview"))
+                page.click('#menu [data-id="002d1f"]')
+                page.click("#preview")
+                self.assertEqual(
+                    _preview_calls(page),
+                    ("self._update_task_timing(task, update_completed)",),
+                )
+                self.assertIn("self.refresh()", page.inner_text(".code"))
+                page.select_option("#layer", "reader0")
+                page.reload()
+                self.assertEqual(page.input_value("#layer"), "reader0")
+                self.assertEqual(
+                    page.locator(".ln.hi1").last.get_attribute("data-row"), "1460"
+                )
+                self.assertEqual(_menu_ids(page), updates)
+
+    def test_fresh_callers_keep_assignment_targets_and_generator_branches(self) -> None:
+        page = self.open_case(
+            "056702/caller", _SIZES[0], query="?set=fresh&review=updates"
+        )
+        self.assertEqual(page.inner_text("main h2"), "Lines.justify")
+        self.assertEqual(
+            _preview_calls(page),
+            ("self[line_index] = _justify_line(line, width, console, Text)",),
+        )
+        self.assertIn(
+            "if line_index == len(self._lines) - 1:", page.inner_text(".code")
+        )
+        self.assertNotIn('Text("").join(tokens)', page.inner_text(".code"))
+        page.select_option("#layer", "study")
+        self.assertIn(
+            'self[line_index] = Text("").join(tokens)', page.inner_text(".code")
+        )
+        self.assertFalse(page.is_visible(".op"))
+
+        page.click('#menu [data-id="091177"]')
+        page.click("#preview")
+        self.assertEqual(
+            _preview_calls(page),
+            (
+                "version, arch = _fill_mac_defaults(version, arch)",
+                "yield from _mac_10_tags(version, arch)",
+                "yield from _mac_11_and_later_tags(version, arch)",
+            ),
+        )
+        caller = page.inner_text(".code")
+        self.assertIn("if version is None or arch is None:", caller)
+        self.assertIn("if (10, 0) <= version < (11, 0):", caller)
+        self.assertIn("if version >= (11, 0):", caller)
 
     def test_filters_follow_current_plans_and_stay_hidden_during_blind_review(
         self,

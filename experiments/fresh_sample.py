@@ -1,0 +1,467 @@
+"""Sample pinned Python projects offline, without executing their code."""
+
+from __future__ import annotations
+
+import argparse
+import ast
+import dataclasses
+import hashlib
+import io
+import itertools
+import json
+import pathlib
+import subprocess
+import urllib.request
+import zipfile
+from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
+
+_WORK = pathlib.Path(__file__).resolve().parents[1] / "runs" / "fresh-python"
+_SOURCES = _WORK / "sources"
+_SIZES = ((12, 19), (20, 34), (35, 60))
+_EXCLUDED = frozenset(("tests", "test", "_vendor", "vendor", "examples", "fixtures"))
+_SEED = "rtb-fresh-python-1"
+
+
+@dataclasses.dataclass(frozen=True)
+class Project:
+    """Restrict each snapshot to its production package."""
+
+    name: str
+    commit: str
+    package: str
+
+
+_PROJECTS = (
+    Project("pallets/click", "fb0a8e1a6283e5267478120a6cc0a01909fff3b0", "src/click"),
+    Project("encode/httpx", "e347fb5e93b91f7cf63a575f595f33db8d90fe20", "httpx"),
+    Project(
+        "pypa/packaging", "219904a1428b96bf7031d11738dc45b42c241b2b", "src/packaging"
+    ),
+    Project("Textualize/rich", "7d1483398facc2a90e7dd247cf5a355980fb2d97", "rich"),
+    Project(
+        "pytest-dev/pytest", "eccdf3e55b5701fc05ac7b0361fb377b65b07695", "src/_pytest"
+    ),
+    Project("yaml/pyyaml", "a93e028b5f193cbd80e188f983fa2ff8d30c02f2", "lib/yaml"),
+)
+_SECOND = (
+    Project("psf/requests", "411597aec6a58dd07c89e27edfd3c092fc5a9cb8", "src/requests"),
+    Project("pallets/flask", "49943b5a94413a530761350f04e896f76e8d620e", "src/flask"),
+    Project(
+        "pydantic/pydantic", "9b7d695f1a77d838387f71b3051546bc5a7b918e", "pydantic"
+    ),
+    Project(
+        "networkx/networkx", "b8ddbea92fd41f6c6086d73197922bceed6d9924", "networkx"
+    ),
+    Project(
+        "python-poetry/poetry", "142d70d104cbec65db28619e5468496158f3584b", "src/poetry"
+    ),
+    Project(
+        "python-attrs/attrs", "bc28ba9b990378ae74de9243aba5adcad562f9f7", "src/attr"
+    ),
+    Project(
+        "sqlalchemy/sqlalchemy",
+        "f33348ac54a4a406ceb1031050d389d9ad0c05c6",
+        "lib/sqlalchemy",
+    ),
+    Project(
+        "fonttools/fonttools",
+        "2191a70e03309b5ff8372a30e4f842c954edb8b7",
+        "Lib/fontTools",
+    ),
+)
+_SURVEY_PROJECTS = _PROJECTS + (
+    Project("django/django", "bb4be85f88aa6535bcebf2cf2f7ea5661d8b45b5", "django"),
+    Project("sphinx-doc/sphinx", "456bf308c6fdf530a7f3e03098462470381bca93", "sphinx"),
+    Project(
+        "scikit-learn/scikit-learn",
+        "d7914e80432c3d0ae44911ab67b4aeb0e3c2d391",
+        "sklearn",
+    ),
+    Project("pandas-dev/pandas", "e398c4f39b69f77267604d3497d8a5d25175c459", "pandas"),
+)
+
+
+def _eligible(path: pathlib.PurePosixPath, project: Project) -> bool:
+    """Omit tests, vendored libraries and sample programs."""
+    return (
+        path.is_relative_to(project.package)
+        and path.suffix == ".py"
+        and not _EXCLUDED.intersection(path.parts)
+        and not path.name.startswith("test_")
+    )
+
+
+def _fetch(project: Project) -> None:
+    """Copy only Python sources and distribution notices into the local cache."""
+    url = f"https://codeload.github.com/{project.name}/zip/{project.commit}"
+    folder = (_SOURCES / project.name / project.commit).resolve()
+    with urllib.request.urlopen(url, timeout=60) as response:
+        archive = response.read(60_000_000)
+    with zipfile.ZipFile(io.BytesIO(archive)) as snapshot:
+        for entry in snapshot.infolist():
+            source = pathlib.PurePosixPath(entry.filename)
+            if entry.is_dir() or not source.parts[0].endswith(project.commit):
+                continue
+            path = pathlib.PurePosixPath(*source.parts[1:])
+            notice = len(path.parts) == 1 and path.name.lower().startswith(
+                ("license", "notice", "copying", "authors")
+            )
+            if not _eligible(path, project) and not notice:
+                continue
+            destination = (folder / path).resolve()
+            if not destination.is_relative_to(folder) or entry.file_size > 5_000_000:
+                raise ValueError(f"Unexpected entry in {project.name}: {path}")
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            destination.write_bytes(snapshot.read(entry))
+
+
+@dataclasses.dataclass(frozen=True)
+class Example:
+    """Keep original line numbers so a plan can be checked against the full file."""
+
+    project: str
+    commit: str
+    path: str
+    function: str
+    lo: int
+    hi: int
+    size: int
+    rank: str
+
+
+def _definitions(tree: ast.AST, prefix: tuple[str, ...] = (), *, survey=False):
+    """Match RTB's dotted names. Only the survey includes nested and async functions."""
+    for node in ast.iter_child_nodes(tree):
+        scope = prefix
+        if isinstance(node, (ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)):
+            scope = (*prefix, node.name)
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            if survey or isinstance(node, ast.FunctionDef):
+                yield ".".join(scope), node
+            if not survey:
+                continue
+        yield from _definitions(node, scope, survey=survey)
+
+
+def _files(project: Project) -> tuple[pathlib.Path, ...]:
+    """Use the same package boundaries for cached and newly downloaded snapshots."""
+    folder = _SOURCES / project.name / project.commit
+    paths = tuple(
+        sorted(
+            path
+            for path in folder.rglob("*.py")
+            if _eligible(pathlib.PurePosixPath(path.relative_to(folder)), project)
+        )
+    )
+    if not paths:
+        raise ValueError(f"Missing snapshot for {project.name}. Run with --fetch.")
+    return paths
+
+
+def _examples(project: Project):
+    """Measure nonblank, noncomment body lines outside the docstring."""
+    folder = _SOURCES / project.name / project.commit
+    for path in _files(project):
+        relative = path.relative_to(folder).as_posix()
+        text = path.read_text(encoding="utf-8-sig")
+        lines = text.splitlines()
+        for name, node in _definitions(ast.parse(text, relative)):
+            first = node.body[0].lineno
+            if ast.get_docstring(node) is not None:
+                first = node.body[0].end_lineno + 1
+            size = sum(
+                bool(line.strip()) and not line.lstrip().startswith("#")
+                for line in lines[first - 1 : node.end_lineno]
+            )
+            if not 12 <= size <= 60 or node.end_lineno - node.lineno >= 120:
+                continue
+            key = f"{_SEED}:{project.name}:{project.commit}:{relative}:{name}:{node.lineno}"
+            rank = hashlib.sha256(key.encode()).hexdigest()
+            yield Example(
+                project.name,
+                project.commit,
+                relative,
+                name,
+                node.lineno,
+                node.end_lineno,
+                size,
+                rank,
+            )
+
+
+def _sample(
+    candidates: tuple[Example, ...], projects: tuple[Project, ...] = _PROJECTS
+) -> tuple[Example, ...]:
+    """Take two per project and size band before asking RTB for any plans."""
+    selected = []
+    for project in projects:
+        for low, high in _SIZES:
+            group = tuple(
+                row
+                for row in candidates
+                if row.project == project.name and low <= row.size <= high
+            )
+            if len(group) < 2:
+                raise ValueError(
+                    f"Not enough functions in {project.name} at {low}–{high}"
+                )
+            selected.extend(sorted(group, key=lambda row: row.rank)[:2])
+    return tuple(sorted(selected, key=lambda row: row.rank))
+
+
+def _path(row: Example) -> pathlib.Path:
+    """Locate a definition in the unmodified file seen by the CLI."""
+    return _SOURCES / row.project / row.commit / row.path
+
+
+def _findings(binary: pathlib.Path, paths: tuple[pathlib.Path, ...], maximum: int):
+    """Run RTB on complete files and require one report per path in input order."""
+    findings = {}
+    for batch in itertools.batched(paths, 12):
+        raw = subprocess.check_output(
+            (binary.resolve(), "--json", "--maximum-plans", str(maximum), *batch)
+        )
+        for path, report in zip(batch, json.loads(raw), strict=True):
+            if pathlib.Path(report["file"]) != path:
+                raise ValueError(f"Unexpected report for {path}")
+            findings[path] = report["findings"]
+    return findings
+
+
+def _match(findings, path, function, lo, hi):
+    """Disambiguate repeated names using the first plan's source range."""
+    matches = tuple(
+        item["plans"]
+        for item in findings[path]
+        if item["function"] == function
+        and lo <= item["plans"][0][0]["start"] <= item["plans"][0][-1]["end"] <= hi
+    )
+    if len(matches) > 1:
+        raise ValueError(f"Ambiguous definition {function} in {path}")
+    return matches[0] if matches else []
+
+
+def _plans(binary: pathlib.Path, candidates: tuple[Example, ...]) -> dict:
+    """Keep up to three alternatives for each eligible review item."""
+    findings = _findings(binary, tuple(sorted({_path(row) for row in candidates})), 3)
+    return {
+        row.rank: _match(findings, _path(row), row.function, row.lo, row.hi)
+        for row in candidates
+    }
+
+
+def _review_items(candidates, chosen, plans, projects=_PROJECTS):
+    """Keep two extra recommendations per project out of the independent sample."""
+    extra = []
+    for project in projects:
+        remaining = (
+            row
+            for row in candidates
+            if row.project == project.name and row not in chosen and plans[row.rank]
+        )
+        extra.extend(sorted(remaining, key=lambda row: row.rank)[:2])
+    return tuple(sorted((*chosen, *extra), key=lambda row: row.rank))
+
+
+def _blind_sources(examples: tuple[Example, ...], folder: pathlib.Path, start=1) -> int:
+    """Give readers only anonymous IDs, line numbers and the original Python."""
+    directory = folder / "blind"
+    directory.mkdir(exist_ok=True)
+    index = start - 1
+    for index, batch in enumerate(itertools.batched(examples, 6), start):
+        excerpts = []
+        for row in batch:
+            lines = _path(row).read_text(encoding="utf-8-sig").splitlines()
+            numbered = "\n".join(
+                f"{i} {lines[i - 1]}" for i in range(row.lo, row.hi + 1)
+            )
+            excerpts.append(f"### {row.rank[:6]}\n{numbered}")
+        (directory / f"{index}.txt").write_text("\n\n".join(excerpts), encoding="utf-8")
+    return index + 1
+
+
+def _analyze(candidates, chosen, binary, previous, projects, folder):
+    """Save findings separately from the source-only selection and blind reviews."""
+    current = _plans(binary, candidates)
+    selected = _review_items(candidates, chosen, current, projects)
+    prior = _plans(previous, candidates) if previous else None
+    comparisons = ()
+    results = {
+        "snapshot": hashlib.sha256(binary.read_bytes()).hexdigest(),
+        "plans": current,
+        "previous": prior,
+        "review": tuple(row.rank for row in selected),
+    }
+    if projects == _SECOND and prior is not None:
+        # The two source readers received these separately, after the main selection.
+        comparisons = tuple(
+            row
+            for row in candidates
+            if current[row.rank][:1] != prior[row.rank][:1] and row not in selected
+        )
+        results["comparisons"] = tuple(row.rank for row in comparisons)
+    reviewed = (*selected, *comparisons)
+    if len({row.rank[:6] for row in reviewed}) != len(reviewed):
+        raise ValueError("Duplicate blind review identifier")
+    (folder / "analysis.json").write_bytes(json.dumps(results, indent=2).encode())
+    next_batch = _blind_sources(selected, folder)
+    _blind_sources(comparisons, folder, next_batch)
+    print("review", len(reviewed))
+    print("flagged", sum(map(bool, current.values())))
+    print("independent flagged", sum(bool(current[row.rank]) for row in chosen))
+    if prior is not None:
+        print(
+            "changed first plan", sum(current[k][:1] != prior[k][:1] for k in current)
+        )
+
+
+def _first_plans(findings, path, definitions):
+    """Index by definition line so a moved split still counts as one change."""
+    plans = {}
+    for name, node in definitions:
+        matches = _match(findings, path, name, node.lineno, node.end_lineno)
+        if matches:
+            plans[name, node.lineno] = matches[0]
+    if len(plans) != len(findings[path]):
+        raise ValueError(f"Unmatched RTB finding in {path}")
+    return plans
+
+
+def _survey_project(project: Project, previous: pathlib.Path, binary: pathlib.Path):
+    """Count all definitions, including those with no recommendation from either build."""
+    paths = _files(project)
+    folder = _SOURCES / project.name / project.commit
+    before = _findings(previous, paths, 1)
+    after = _findings(binary, paths, 1)
+    count = 0
+    changes = []
+    for path in paths:
+        tree = ast.parse(path.read_bytes(), filename=str(path))
+        definitions = tuple(_definitions(tree, survey=True))
+        count += len(definitions)
+        old = _first_plans(before, path, definitions)
+        new = _first_plans(after, path, definitions)
+        for key in sorted(old.keys() | new.keys()):
+            if old.get(key) == new.get(key):
+                continue
+            name, line = key
+            changes.append(
+                {
+                    "project": project.name,
+                    "path": path.relative_to(folder).as_posix(),
+                    "function": name,
+                    "line": line,
+                    "previous": old.get(key),
+                    "current": new.get(key),
+                }
+            )
+    counts = {
+        "files": len(paths),
+        "definitions": count,
+        "previous_flagged": sum(map(len, before.values())),
+        "current_flagged": sum(map(len, after.values())),
+        "changed": len(changes),
+    }
+    return counts, tuple(changes)
+
+
+def _survey(
+    previous: pathlib.Path,
+    binary: pathlib.Path,
+    repositories: tuple[Project, ...],
+    folder: pathlib.Path,
+) -> None:
+    """Keep the comparison of all definitions separate from the blind review files."""
+    projects = {}
+    totals = Counter()
+    changes = []
+    for project in repositories:
+        counts, changed = _survey_project(project, previous, binary)
+        projects[project.name] = {"commit": project.commit, **counts}
+        totals.update(counts)
+        changes.extend(changed)
+        print(project.name, counts, flush=True)
+    summary = {
+        "previous_sha256": hashlib.sha256(previous.read_bytes()).hexdigest(),
+        "current_sha256": hashlib.sha256(binary.read_bytes()).hexdigest(),
+        "projects": projects,
+        "totals": totals,
+    }
+    directory = folder / "survey"
+    directory.mkdir(parents=True, exist_ok=True)
+    for name, data in (("summary", summary), ("changes", changes)):
+        (directory / f"{name}.json").write_bytes(
+            (json.dumps(data, indent=2) + "\n").encode()
+        )
+    print("total", dict(totals))
+
+
+def main(argv: tuple[str, ...] | None = None) -> None:
+    """Select the independent sample before analysis, or compare two builds in full."""
+    parser = argparse.ArgumentParser(
+        description=__doc__,
+        epilog=(
+            "By default, write population.json and sample.json in runs/fresh-python/ "
+            "before running RTB. Select two functions per project in each size band "
+            "(12-19, 20-34, 35-60 body lines). With --binary, also write analysis.json "
+            "and blind/ with up to two extra flagged functions per project. "
+            "The survey writes only survey/summary.json and survey/changes.json."
+        ),
+    )
+    parser.add_argument(
+        "--fetch", action="store_true", help="Download pinned sources before analysis"
+    )
+    parser.add_argument(
+        "--binary",
+        type=pathlib.Path,
+        help="Run this RTB executable on the original files",
+    )
+    parser.add_argument(
+        "--previous",
+        type=pathlib.Path,
+        help="Compare first plans. In batch two, include additional changes in separate blind files.",
+    )
+    parser.add_argument(
+        "--survey",
+        action="store_true",
+        help="Compare first plans across all definitions in this batch. "
+        "Requires --binary and --previous.",
+    )
+    parser.add_argument(
+        "--batch",
+        choices=("first", "second"),
+        default="first",
+        help="Use the original six projects (ten for --survey), or eight more projects in runs/fresh-python/second/.",
+    )
+    options = parser.parse_args(argv)
+    if options.previous and not options.binary:
+        parser.error("--previous requires --binary")
+    if options.survey and not (options.binary and options.previous):
+        parser.error("--survey requires --binary and --previous")
+    projects = _SURVEY_PROJECTS if options.survey else _PROJECTS
+    folder = _WORK
+    if options.batch == "second":
+        projects = _SECOND
+        folder = _WORK / "second"
+    folder.mkdir(parents=True, exist_ok=True)
+    if options.fetch:
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            tuple(pool.map(_fetch, projects))
+    if options.survey:
+        _survey(options.previous, options.binary, projects, folder)
+        return
+    candidates = tuple(row for project in projects for row in _examples(project))
+    chosen = _sample(candidates, projects)
+    for name, records in (("population", candidates), ("sample", chosen)):
+        payload = tuple(dataclasses.asdict(item) for item in records)
+        (folder / f"{name}.json").write_bytes(
+            (json.dumps(payload, indent=2) + "\n").encode()
+        )
+        print(name, len(records))
+    if options.binary:
+        _analyze(candidates, chosen, options.binary, options.previous, projects, folder)
+
+
+if __name__ == "__main__":
+    main()

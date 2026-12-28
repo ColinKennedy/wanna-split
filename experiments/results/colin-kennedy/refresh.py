@@ -15,6 +15,12 @@ _BINARY = _RELEASE / (
 )
 _BATCH_SIZE = 32
 _END = "</script>"
+_PANELS = (
+    ("records", "current"),
+    ("fresh", "fresh-current"),
+    ("changes", "changes-current"),
+    ("second", "second-current"),
+)
 
 
 def _script(html: str, name: str) -> tuple[int, int]:
@@ -73,6 +79,25 @@ def _analyze(items: dict, binary: pathlib.Path) -> dict:
     return plans
 
 
+def _refresh(html: str, binary: pathlib.Path) -> str:
+    """Update all present panels in memory, leaving every frozen result intact."""
+    for records, live in _PANELS:
+        if records != "records" and not any(
+            f'<script id="{name}"' in html for name in (records, live)
+        ):
+            continue
+        start, end = _script(html, live)
+        first, last = _script(html, records)
+        items = json.loads(html[first:last])["items"]
+        plans = _analyze(items, binary)
+        payload = json.dumps(plans, separators=(",", ":"), sort_keys=True)
+        payload = payload.replace("<", r"\u003c")
+        html = html[:start] + payload + html[end:]
+        flagged = sum(map(bool, plans.values()))
+        print(f"{records} has recommendations for {flagged} of {len(items)} functions.")
+    return html
+
+
 def main(args: list[str] | None = None, gallery: pathlib.Path = _GALLERY) -> int:
     """Write only changed plans, or return 1 for stale data in check mode."""
     parser = argparse.ArgumentParser(description=__doc__)
@@ -86,22 +111,14 @@ def main(args: list[str] | None = None, gallery: pathlib.Path = _GALLERY) -> int
     options = parser.parse_args(args)
     try:
         html = gallery.read_bytes().decode("utf-8")
-        start, end = _script(html, "current")
-        first, last = _script(html, "records")
-        items = json.loads(html[first:last])["items"]
-        plans = _analyze(items, options.binary)
-        payload = json.dumps(plans, separators=(",", ":"), sort_keys=True)
-        payload = payload.replace("<", r"\u003c")
-        if payload != html[start:end]:
+        updated = _refresh(html, options.binary)
+        if updated != html:
             if options.check:
                 print(f"Stale RTB plans in {gallery}", file=sys.stderr)
                 return 1
-            gallery.write_bytes((html[:start] + payload + html[end:]).encode("utf-8"))
+            gallery.write_bytes(updated.encode("utf-8"))
     except (KeyError, OSError, ValueError, subprocess.CalledProcessError) as error:
         parser.error(str(error))
-    print(
-        f"RTB suggests helpers for {sum(map(bool, plans.values()))} of {len(items)} functions."
-    )
     return 0
 
 
