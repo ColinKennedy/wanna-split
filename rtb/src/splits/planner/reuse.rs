@@ -34,20 +34,36 @@ impl<'a> StatementVisitor<'a> for Tails<'a> {
     }
 }
 
-/// Role markers cannot collide with a Python identifier. Attribute names,
-/// keyword labels and nonlocal references retain their exact spelling.
+/// Role markers cannot collide with a Python identifier. Outside the
+/// supplied source expression, attributes and keyword labels stay exact.
 struct Roles<'a> {
     names: [&'a str; 3],
+    /// An expansion takes this one source lookup as a call argument.
+    source: Option<TextRange>,
     unsupported: Cell<bool>,
 }
 
 impl Transformer for Roles<'_> {
     fn visit_expr(&self, expr: &mut Expr) {
+        if self.source == Some(expr.range()) {
+            if let Expr::Attribute(field) = expr {
+                *expr = field.value.as_ref().clone();
+            }
+        }
         match expr {
             Expr::Name(n) => {
                 if let Some(index) = self.names.iter().position(|name| *name == n.id.as_str()) {
                     n.id = Name::new_static(["$input", "$result", "$item"][index]);
                 }
+            }
+            // Expansion sites keep the same iteration names. Do not
+            // rename a comprehension's own binding as an outside role.
+            Expr::ListComp(list)
+                if self.source.is_some()
+                    && matches!(list.generators.as_slice(), [clause] if !clause.is_async
+                    && matches!(&clause.target, Expr::Name(n) if !self.names.contains(&n.id.as_str()))) =>
+            {
+                transformer::walk_expr(self, expr);
             }
             Expr::Named(_)
             | Expr::ListComp(_)
@@ -156,6 +172,7 @@ fn site(
     let (start, end) = whole_lines(subject.source, range, newlines)?;
     let roles = Roles {
         names: [input, list, item],
+        source: None,
         unsupported: Cell::new(false),
     };
     let mut normalized = body.to_vec();

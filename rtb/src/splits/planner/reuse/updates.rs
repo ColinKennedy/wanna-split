@@ -1,10 +1,13 @@
-//! Repeated loops modify records yielded by different owners. Each
-//! loop is immediately followed by the same operation on its own owner.
-use super::super::{mutation::has_write, sibling_split, whole_lines, Operation, Returns};
+//! Repeated loops act on different owners and finish each independently.
+use super::super::{
+    assignment,
+    mutation::{self, has_write},
+    related, sibling_split, whole_lines, Operation, Returns,
+};
 use super::{Roles, ScopeBarriers, Subject, Syntax};
 use ruff_python_ast::{
     comparable::{ComparableExpr, ComparableStmt},
-    helpers::{any_over_expr, is_dotted_name},
+    helpers::{any_over_body, any_over_expr, is_dotted_name},
     visitor::transformer::Transformer,
     Expr, Stmt,
 };
@@ -81,14 +84,68 @@ fn update(body: &[Stmt]) -> Option<(&str, &str)> {
     Some((owner, item))
 }
 
+/// A checked expansion adds values to one accumulator and then converts
+/// it. Its source is the first expression evaluated by the loop, even in
+/// an eager list comprehension. The initializer stays in the caller.
+fn expansion<'a>(init: &Stmt, body: &'a [Stmt]) -> Option<(&'a str, &'a str, &'a Expr)> {
+    let [Stmt::For(step), finish] = body else {
+        return None;
+    };
+    let (owner, result @ Expr::Call(_)) = assignment(finish)? else {
+        return None;
+    };
+    let (target, Expr::Call(_)) = assignment(init)? else {
+        return None;
+    };
+    let item = step.target.as_name_expr()?.id.as_str();
+    let [setup @ .., Stmt::If(guard), Stmt::Expr(action)] = step.body.as_slice() else {
+        return None;
+    };
+    let call = action.value.as_call_expr()?;
+    let method = call.func.as_attribute_expr()?;
+    let bucket = method.value.as_subscript_expr()?;
+    let source = match step.iter.as_ref() {
+        Expr::ListComp(list) => &list.generators.first()?.iter,
+        other => other,
+    };
+    if target != owner
+        || step.is_async
+        || !step.orelse.is_empty()
+        || setup.is_empty()
+        || !setup
+            .iter()
+            .all(|s| assignment(s).is_some_and(|(n, _)| n != owner))
+        || !guard.elif_else_clauses.is_empty()
+        || !matches!(guard.body.as_slice(), [Stmt::Raise(_)])
+        || bucket.value.as_name_expr()?.id != owner
+        || !matches!(method.attr.as_str(), "add" | "append" | "extend" | "update")
+        || !call.arguments.keywords.is_empty()
+        || !matches!(call.arguments.args.as_ref(), [arg] if !arg.is_starred_expr())
+        || any_over_body(body, |e| {
+            e.range() != action.value.range() && mutation::writes(e)
+        })
+        || !related::reads(result, owner)
+    {
+        return None;
+    }
+    Some((owner, item, source))
+}
+
 fn site(
+    init: Option<&Stmt>,
     body: &[Stmt],
     syntax: &Syntax,
     subject: &Subject,
     barriers: &ScopeBarriers,
     newlines: &[usize],
 ) -> Option<(Vec<Stmt>, Operation)> {
-    let (owner, item) = update(body)?;
+    let (owner, item, source) = if body[1].is_assign_stmt() {
+        let (owner, item, source) = expansion(init?, body)?;
+        (owner, item, Some(source))
+    } else {
+        let (owner, item) = update(body)?;
+        (owner, item, None)
+    };
     let range = body[0].range().cover(body[1].range());
     let statements = subject
         .flow
@@ -100,8 +157,7 @@ fn site(
     let split = sibling_split(subject, statements, range)?;
     if split.returns != Returns::Never
         || split.awaits
-        || split.raises
-        || !split.outputs.is_empty()
+        || (source.is_none() && (split.raises || !split.outputs.is_empty()))
         || !split.unset.is_empty()
         || split.updated.iter().any(|n| n != owner)
         || split.inputs.len() > 5
@@ -113,11 +169,40 @@ fn site(
     let mut args = split.inputs;
     let position = args.iter().position(|n| n == owner)?;
     args[..=position].rotate_right(1);
+    let names = if let Some(source) = source {
+        let root = match source {
+            Expr::Attribute(field) => field.value.as_name_expr()?,
+            _ => source.as_name_expr()?,
+        };
+        let name = root.id.as_str();
+        if split.outputs != [owner]
+            || args.len() != 2
+            || args[1] != name
+            || syntax
+                .mentions
+                .get(name)?
+                .iter()
+                .any(|r| range.contains_range(*r) && *r != root.range())
+        {
+            return None;
+        }
+        if let Expr::Attribute(field) = source {
+            args[1] = format!("{name}.{}", field.attr);
+        }
+        [name, owner, ""]
+    } else {
+        [owner, "", item]
+    };
     let roles = Roles {
-        names: [owner, "", item],
+        names,
+        source: source.map(Ranged::range),
         unsupported: Cell::new(false),
     };
     let mut normalized = body.to_vec();
+    if source.is_some() {
+        // Compare the initializers too, without moving their evaluation.
+        normalized.insert(0, init?.clone());
+    }
     roles.visit_body(&mut normalized);
     if roles.unsupported.get() {
         return None;
@@ -141,6 +226,7 @@ fn site(
             start,
             end,
             inputs: args,
+            outputs: split.outputs,
             hidden,
             mutates: vec![owner.to_owned()],
             ..Operation::default()
@@ -162,18 +248,28 @@ pub(in super::super) fn record_updates(
     // run in place and can change an argument between calls.
     let candidates = body
         .windows(2)
-        .filter(|w| matches!(w, [Stmt::For(_), Stmt::Expr(_)]));
+        .enumerate()
+        .filter(|(_, w)| matches!(w, [Stmt::For(_), Stmt::Expr(_) | Stmt::Assign(_)]));
     if candidates.clone().take(2).count() < 2 {
         return None;
     }
     let sites: Vec<_> = candidates
-        .filter_map(|w| site(w, syntax, subject, barriers, newlines))
+        .filter_map(|(i, w)| {
+            site(
+                i.checked_sub(1).map(|j| &body[j]),
+                w,
+                syntax,
+                subject,
+                barriers,
+                newlines,
+            )
+        })
         .collect();
     for (index, (template, first)) in sites.iter().enumerate() {
         let mut group: Vec<_> = sites[index..]
             .iter()
             .filter(|(body, op)| {
-                first.inputs[1..] == op.inputs[1..]
+                (!first.outputs.is_empty() || first.inputs[1..] == op.inputs[1..])
                     && template
                         .iter()
                         .map(ComparableStmt::from)

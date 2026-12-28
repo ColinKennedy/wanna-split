@@ -1398,6 +1398,12 @@ fn describe(text: &mut String, op: &Operation, style: Style, depth: usize) {
             "return helper({}) (fall through to None in the helper)",
             op.inputs.join(", ")
         )
+    } else if op.reuse.is_some() && !op.outputs.is_empty() {
+        format!(
+            "{} = shared_helper({})",
+            op.outputs.join(", "),
+            op.inputs.join(", ")
+        )
     } else if op.reuse.is_some() && !op.mutates.is_empty() {
         format!("shared_helper({})", op.inputs.join(", "))
     } else if op.returns_branch {
@@ -1531,7 +1537,7 @@ fn describe(text: &mut String, op: &Operation, style: Style, depth: usize) {
             .unwrap();
         }
         if let [name] = op.outputs.as_slice() {
-            if op.inputs.contains(name) && !op.edits_replacement {
+            if op.inputs.contains(name) && !op.edits_replacement && op.reuse.is_none() {
                 writeln!(
                     text,
                     "{indent}  In the same block, pass in {name} and assign the result back to {name}. Preserve the order and number of calls."
@@ -1620,7 +1626,12 @@ pub fn render(findings: &[Finding], style: Style) -> String {
         }
         for (i, plan) in finding.plans.iter().enumerate() {
             writeln!(text, "Plan {}", i + 1).unwrap();
-            if let Some(update) = plan
+            if plan
+                .iter()
+                .any(|op| op.reuse.is_some() && !op.outputs.is_empty())
+            {
+                text.push_str("Use one shared private helper for the repeated loops and final conversions only. Keep each initializer in the caller before reading its source. Complete each call and assignment before starting the next.\n");
+            } else if let Some(update) = plan
                 .iter()
                 .find(|op| op.reuse.is_some() && !op.mutates.is_empty())
             {

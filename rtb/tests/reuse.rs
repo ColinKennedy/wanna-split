@@ -269,3 +269,105 @@ fn identical_text_with_an_extra_scope_or_dynamic_binding_is_not_reusable() {
         no_shared_helper(&shared.replace("item.strip()", value));
     }
 }
+
+const EXPAND: &str = "def compose(fields):
+    headers = buckets()
+    for entry in [clean(row) for row in fields.head]:
+        words = [word.lower() for word in entry.split(',') if word]
+        key = words[0]
+        values = words[1:]
+        if not values:
+            raise ValueError('missing', entry)
+        headers[key].update(values)
+    headers = list(headers.items())
+    trailers = buckets()
+    for entry in [clean(row) for row in fields.tail]:
+        words = [word.lower() for word in entry.split(',') if word]
+        key = words[0]
+        values = words[1:]
+        if not values:
+            raise ValueError('missing', entry)
+        trailers[key].update(values)
+    trailers = list(trailers.items())
+    return send(headers, trailers)
+";
+
+#[test]
+fn read_each_source_after_its_own_initializer_and_store_the_converted_result() {
+    let found = analyze(EXPAND, 1).unwrap();
+    let [a, b] = found[0].plans[0].as_slice() else {
+        panic!("{found:?}")
+    };
+    assert_eq!((a.start, a.end, b.start, b.end), (3, 10, 12, 19));
+    for (op, target, source) in [
+        (a, "headers", "fields.head"),
+        (b, "trailers", "fields.tail"),
+    ] {
+        assert_eq!(op.reuse, Some(3));
+        assert_eq!(op.inputs, [target, source]);
+        assert_eq!(op.mutates, [target]);
+        assert_eq!(op.outputs, [target]);
+    }
+    for style in [Style::Ranges, Style::Review] {
+        let report = render(&found, style);
+        assert!(
+            report.contains("headers = shared_helper(headers, fields.head)"),
+            "{report}"
+        );
+        assert!(
+            report.contains("trailers = shared_helper(trailers, fields.tail)"),
+            "{report}"
+        );
+        assert!(!report.contains("return shared_helper") && !report.contains("can capture"));
+    }
+}
+
+#[test]
+fn shared_expansions_require_the_same_steps_effects_and_independent_locals() {
+    for (old, new) in [
+        ("clean(row)", "normalize(row)"),
+        ("if word]", "if not word]"),
+        ("entry.split(',')", "entry.split(':')"),
+        ("'missing'", "'incomplete'"),
+        ("if not values:", "if not key:"),
+        ("headers[key].update", "headers[key].extend"),
+        ("list(headers.items())", "tuple(headers.items())"),
+        ("fields.head", "fetch(fields.head)"),
+        ("fields.head", "fields.head or []"),
+        ("clean(row)", "clean(row, fields.head)"),
+        ("words[0]", "words.pop()"),
+        (
+            "headers[key].update(values)",
+            "audit(values)\n        headers[key].update(values)",
+        ),
+        (
+            "return send(headers, trailers)",
+            "return send(headers, trailers, key)",
+        ),
+        ("trailers = buckets()", "trailers = headers"),
+        ("trailers = buckets()", "trailers = buckets(1)"),
+        (
+            "trailers = buckets()",
+            "audit(key)\n    trailers = buckets()",
+        ),
+    ] {
+        no_shared_helper(&EXPAND.replacen(old, new, 1));
+    }
+    for unsafe_read in [
+        "clean(row, fields.head)",
+        "clean(row.pop())",
+        "clean((last := row))",
+    ] {
+        no_shared_helper(&EXPAND.replace("clean(row)", unsafe_read));
+    }
+    no_shared_helper(&EXPAND.replace(".update(values)", ".pop(values)"));
+    no_shared_helper(&EXPAND.replace(".update(values)", ".update(values.pop())"));
+    no_shared_helper(&EXPAND.replace(
+        "values = words[1:]",
+        "values = words[1:]\n        audit(values)",
+    ));
+    no_shared_helper(&EXPAND.replace(
+        "return send(headers, trailers)",
+        "return send(headers, trailers, lambda: entry)",
+    ));
+}
