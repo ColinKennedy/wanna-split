@@ -37,6 +37,18 @@ def _ranges(plans: list[list[dict]]) -> tuple[tuple[int, int], ...]:
     return tuple((op["start"], op["end"]) for op in plans[0]) if plans else ()
 
 
+def _reviewed_interface(operations: list[dict]) -> list[dict]:
+    """Compare every field recorded at review time, before split codes existed."""
+    result = []
+    for operation in operations:
+        original = operation.copy()
+        original.pop("code")
+        original["children"] = _reviewed_interface(operation["children"])
+        result.append(original)
+
+    return result
+
+
 def _lint(*paths: pathlib.Path) -> list[dict]:
     """Build the current checkout and request the same alternatives as the viewer."""
     command = ("cargo", "run", "--quiet", "-p", "wanna-split", "--")
@@ -524,13 +536,21 @@ class GalleryRefreshTests(unittest.TestCase):
             },
             revised.keys(),
         )
+        # The old reviews pin the complete interfaces. Pin the new rule IDs
+        # separately so a new field cannot disguise a resolved disagreement.
+        reviewed_rules = {
+            "0181d9": ("WS202",) * 4,
+            "509382": ("WS213", "WS201"),
+            "22cd12": ("WS204",),
+            "23c6a9": ("WS208",),
+        }
         for uid, item in originals.items():
             with self.subTest(uid=uid):
                 plans = current[uid]
                 if uid in _DIFFERENCES:
                     self.assertEqual(_ranges(plans), _DIFFERENCES[uid])
                     # Remove the difference once the planner agrees.
-                    self.assertNotEqual(plans[0], item["plan"])
+                    self.assertNotEqual(_reviewed_interface(plans[0]), item["plan"])
                 elif uid in unchanged:
                     self.assertFalse(item["plan"])
                     self.assertFalse(plans)
@@ -548,7 +568,11 @@ class GalleryRefreshTests(unittest.TestCase):
                         )
                 else:
                     self.assertTrue(item["plan"])
-                    self.assertEqual(plans[0], item["plan"])
+                    self.assertEqual(_reviewed_interface(plans[0]), item["plan"])
+                    self.assertEqual(
+                        tuple(op["code"] for op in plans[0]),
+                        reviewed_rules.get(uid, ("WS201",)),
+                    )
 
     def test_batch_two_interfaces_preserve_effects_and_control_flow(self) -> None:
         """Keep nested helpers, paired writes and early exits visible to an editor."""
