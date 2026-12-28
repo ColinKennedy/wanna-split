@@ -65,7 +65,20 @@ pub struct Dataflow {
 /// Trace how values and control move through `function`.
 #[must_use]
 pub fn trace(function: &StmtFunctionDef) -> Dataflow {
-    let mut tracer = Tracer::default();
+    trace_function(function, false)
+}
+
+/// An outline can turn a conditional read into an eager argument. Every
+/// context manager can suppress a failure before the argument is bound.
+pub(crate) fn trace_for_planning(function: &StmtFunctionDef) -> Dataflow {
+    trace_function(function, true)
+}
+
+fn trace_function(function: &StmtFunctionDef, contexts_may_suppress: bool) -> Dataflow {
+    let mut tracer = Tracer {
+        contexts_may_suppress,
+        ..Tracer::default()
+    };
     tracer.flow.parameters = parameter_names(&function.parameters)
         .iter()
         .map(|name| tracer.find_id(name))
@@ -133,6 +146,7 @@ impl Jump {
 
 #[derive(Default)]
 struct Tracer {
+    contexts_may_suppress: bool,
     flow: Dataflow,
     ids: HashMap<String, usize>,
     /// Where each block is in `flow.blocks`, by the start of its first statement.
@@ -554,10 +568,11 @@ impl Tracer {
         let raised = self.take_jumps(first, Jump::Raise);
         // If the body never gets to its end then code after it would be pointless,
         // unless `with` hides errors.
-        let hides_errors = node
-            .items
-            .iter()
-            .any(|item| is_suppressing(&item.context_expr))
+        let hides_errors = self.contexts_may_suppress
+            || node
+                .items
+                .iter()
+                .any(|item| is_suppressing(&item.context_expr))
             || (is_followed && ends.is_empty());
 
         if hides_errors {

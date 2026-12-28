@@ -1240,7 +1240,7 @@ pub fn analyze(
             }
             continue;
         }
-        let flow = dataflow::trace(function.node);
+        let flow = dataflow::trace_for_planning(function.node);
         syntax.lists.retain_local_lists(&flow);
         syntax.mapping_sections = mapping_sections::Sections::find(&function.node.body, &syntax);
         let barriers = scopes.barriers(function.node, &flow, &syntax);

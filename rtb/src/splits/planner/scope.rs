@@ -1,12 +1,12 @@
 //! Scope-sensitive regions that need not disqualify the rest of a function.
-use super::{Dataflow, Event, Split, Syntax, Uses};
+use super::{Dataflow, Event, Split, Syntax};
 use crate::functions::imported_name;
 use ruff_python_ast::{
     visitor::{self, Visitor},
     Alias, Comprehension, ExceptHandler, Expr, ExprCall, ExprGenerator, Pattern, Stmt,
     StmtFunctionDef, TypeParams,
 };
-use ruff_text_size::{Ranged, TextRange, TextSize};
+use ruff_text_size::{Ranged, TextRange};
 use std::collections::{HashMap, HashSet};
 
 const BUILTINS: [&str; 14] = [
@@ -92,7 +92,6 @@ impl<'a> Scopes<'a> {
         let mut barriers = ScopeBarriers {
             shadowed: self.shadowed.clone(),
             enclosed: self.nested.contains(&function.range()),
-            context: Context::first(&function.body, flow),
             ..ScopeBarriers::default()
         };
         let mut locals = flow.parameters.clone();
@@ -126,6 +125,19 @@ impl<'a> Scopes<'a> {
         }
         barriers.locals = local;
         barriers.visit_body(&function.body);
+        // Moving the only binding of a name read in an earlier context
+        // would turn an unbound local into a global lookup.
+        if !barriers.contexts.is_empty() {
+            for (&name, mentions) in &syntax.mentions {
+                if barriers
+                    .contexts
+                    .iter()
+                    .any(|range| mentions.iter().any(|at| range.contains_range(*at)))
+                {
+                    barriers.context_names.insert(name);
+                }
+            }
+        }
         if barriers.protected.contains("__class__")
             || !shared.is_disjoint(&barriers.protected)
             || barriers
@@ -228,71 +240,13 @@ pub(super) enum Ownership {
     SelectedCallable,
 }
 
-/// A context manager can suppress an exception before a binding is
-/// initialized. Do not turn conditional reads of such names into arguments.
-struct Context<'a> {
-    range: TextRange,
-    preceding: Option<TextSize>,
-    touched: HashSet<&'a str>,
-    conditional: HashSet<&'a str>,
-}
-
-impl<'a> Context<'a> {
-    fn first(body: &[Stmt], flow: &'a Dataflow) -> Option<Self> {
-        let range = body.iter().find(|stmt| stmt.is_with_stmt())?.range();
-        let top = &flow.blocks.first()?.statements;
-        let index = top.iter().position(|stmt| stmt.range == range)?;
-        let usage = Uses::new(flow, &top[index]);
-        let name = |id: usize| flow.names[id].as_str();
-        Some(Self {
-            range,
-            preceding: index.checked_sub(1).map(|i| top[i].range.end()),
-            touched: usage.touched.iter().map(name).collect(),
-            conditional: usage
-                .written
-                .iter()
-                .chain(usage.deleted.iter())
-                .map(name)
-                .collect(),
-        })
-    }
-
-    fn permits(&self, split: &Split, ownership: Ownership) -> bool {
-        // Both results are bound before the caller even starts the
-        // context. A suppressed exception cannot skip their assignment.
-        if ownership == Ownership::Partition {
-            return split.range.end() < self.range.start();
-        }
-        // A call inside the original suite can change an existing object.
-        // No new binding has to survive a suppressed failure.
-        if matches!(ownership, Ownership::Mutation | Ownership::Stream) {
-            return self.range.contains_range(split.range) && split.outputs.is_empty();
-        }
-        let [output] = split.outputs.as_slice() else {
-            return false;
-        };
-        if split.moved.is_empty() {
-            return false;
-        }
-        if self.preceding == Some(split.range.end()) {
-            return self.touched.contains(output.as_str())
-                && !self.conditional.contains(output.as_str());
-        }
-        split.range.start() >= self.range.end()
-            && split
-                .inputs
-                .iter()
-                .all(|name| !self.conditional.contains(name.as_str()))
-    }
-}
-
 #[derive(Default)]
 pub(super) struct ScopeBarriers<'a> {
     locals: HashSet<&'a str>,
     definitions: Vec<TextRange>,
     enclosed: bool,
-    context: Option<Context<'a>>,
-    additional_contexts: bool,
+    contexts: Vec<TextRange>,
+    context_names: HashSet<&'a str>,
     custom_generator: Option<TextRange>,
     pub(super) collected: Option<TextRange>,
     receiver_lambda: bool,
@@ -325,7 +279,6 @@ impl<'a> ScopeBarriers<'a> {
 
     pub(super) fn excludes_except(&self, split: &Split, ownership: Ownership) -> bool {
         if self.blocked
-            || (self.additional_contexts && ownership != Ownership::Stream)
             || (self.receiver_lambda && ownership != Ownership::Partition)
             || self.collected.is_some_and(|at| {
                 !split.range.contains_range(at)
@@ -343,11 +296,9 @@ impl<'a> ScopeBarriers<'a> {
         {
             return true;
         }
-        if self
-            .context
-            .as_ref()
-            .is_some_and(|c| !c.permits(split, ownership))
-        {
+        // Suppressed failures are part of the planner's control flow.
+        // Only the specialized in-place operations may enter a suite.
+        if !self.permits_contexts(split, ownership) {
             return true;
         }
         if ownership == Ownership::Adapter {
@@ -383,6 +334,25 @@ impl<'a> ScopeBarriers<'a> {
             .chain(&split.inputs)
             .chain(&split.outputs)
             .any(|name| self.protected.contains(name.as_str()))
+    }
+
+    fn permits_contexts(&self, split: &Split, ownership: Ownership) -> bool {
+        if self.contexts.is_empty() || ownership == Ownership::Stream {
+            return true;
+        }
+        if ownership == Ownership::Mutation
+            && matches!(self.contexts.as_slice(), [only] if only.contains_range(split.range))
+            && split.outputs.is_empty()
+        {
+            return true;
+        }
+        self.contexts
+            .iter()
+            .all(|range| range.intersect(split.range).is_none())
+            && !split
+                .moved
+                .iter()
+                .any(|name| self.context_names.contains(name.as_str()))
     }
 
     pub(super) fn selected_source(&self, test: &Expr) -> Option<&'a str> {
@@ -579,14 +549,9 @@ impl<'a> Visitor<'a> for ScopeBarriers<'a> {
     }
 
     fn visit_stmt(&mut self, stmt: &'a Stmt) {
-        if matches!(stmt, Stmt::With(_)) {
-            // A context manager may suppress an exception and skip a write.
-            // A stream transfer checks the dominating bindings before
-            // opening its own context. Other plans require one context.
-            self.additional_contexts |= self
-                .context
-                .as_ref()
-                .is_none_or(|c| c.range != stmt.range());
+        if let Stmt::With(node) = stmt {
+            self.blocked |= node.is_async;
+            self.contexts.push(stmt.range());
         }
         if let Stmt::FunctionDef(definition) = stmt {
             self.definitions.push(stmt.range());
