@@ -15,6 +15,7 @@ mod mapping_sections;
 mod mutation;
 mod passes;
 mod payload;
+mod postconditions;
 mod products;
 mod projection;
 mod related;
@@ -76,6 +77,7 @@ struct Syntax<'a> {
     bound: HashSet<&'a str>,
     calls: HashSet<TextRange>,
     loop_bodies: HashMap<TextRange, TextRange>,
+    after_scan: HashMap<TextSize, &'a [Stmt]>,
     discarded_calls: Vec<&'a ExprCall>,
     argument_setup: HashSet<TextRange>,
     forwarding: HashSet<TextRange>,
@@ -150,6 +152,18 @@ impl Syntax<'_> {
         self.mentions
             .get(name)
             .is_some_and(|mentions| mentions.iter().all(|at| range.contains_range(*at)))
+    }
+
+    fn hidden(&self, flow: &Dataflow, split: &Split) -> Vec<String> {
+        split
+            .moved
+            .iter()
+            .filter(|name| {
+                self.confined(name, split.range)
+                    && !flow.parameters.iter().any(|id| flow.names[id] == **name)
+            })
+            .cloned()
+            .collect()
     }
 
     /// The caller keeps the argument but no longer needs to inspect it in
@@ -329,6 +343,9 @@ impl<'a> Visitor<'a> for Syntax<'a> {
     fn visit_body(&mut self, body: &'a [Stmt]) {
         self.operations.record(body);
         for (index, stmt) in body.iter().enumerate() {
+            if matches!(&body[index..], [Stmt::For(_), Stmt::If(_), ..]) {
+                self.after_scan.insert(stmt.end(), &body[index + 1..]);
+            }
             if matches!(assignment(stmt), Some((_, Expr::Name(_)))) {
                 self.aliases.insert(stmt.start(), &body[index..]);
             }
@@ -707,15 +724,7 @@ fn candidate(
     {
         return None;
     }
-    let mut hidden: Vec<_> = split
-        .moved
-        .iter()
-        .filter(|name| {
-            syntax.confined(name, range)
-                && !flow.parameters.iter().any(|id| flow.names[id] == **name)
-        })
-        .cloned()
-        .collect();
+    let mut hidden = syntax.hidden(flow, &split);
     if dispatch::ordered(body, &split, &hidden) {
         if barriers.excludes(&split) {
             return None;
@@ -1261,6 +1270,8 @@ pub fn analyze(
         let mut subject = Subject::new(source, &flow, &[]);
         subject.planning = true;
         subject.guarded_result = resolution::guarded_result(&function.node.body);
+        let useful =
+            |c: &Candidate| !caller::would_empty_or_fragment_caller(function.node, &c.op, c.range);
         let mut pool = Vec::new();
         for block in &flow.blocks {
             if block.statements.len() > 120 {
@@ -1278,10 +1289,13 @@ pub fn analyze(
                     block,
                     split,
                     &newlines,
-                ) {
-                    if !caller::would_empty_or_fragment_caller(function.node, &c.op, c.range) {
-                        pool.push(c);
-                    }
+                )
+                .filter(useful)
+                {
+                    let complete =
+                        postconditions::finish(&c, &syntax, &barriers, &subject, block, &newlines)
+                            .filter(|next| !next.range.contains_range(substantive) && useful(next));
+                    pool.push(complete.unwrap_or(c));
                 }
             }
         }
