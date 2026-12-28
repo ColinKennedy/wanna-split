@@ -249,7 +249,7 @@ pub(super) struct ScopeBarriers<'a> {
     contexts: Vec<TextRange>,
     context_names: HashSet<&'a str>,
     custom_generator: Option<TextRange>,
-    pub(super) collected: Option<TextRange>,
+    collected: Vec<TextRange>,
     receiver_lambda: bool,
     type_test: Option<(TextRange, &'a str)>,
     captures: Vec<TextRange>,
@@ -278,14 +278,16 @@ impl<'a> ScopeBarriers<'a> {
         self.excludes_except(split, Ownership::Ordinary)
     }
 
+    pub(super) fn collects_in(&self, range: TextRange) -> bool {
+        self.collected.iter().any(|at| range.contains_range(*at))
+    }
+
     pub(super) fn excludes_except(&self, split: &Split, ownership: Ownership) -> bool {
         if self.blocked
             || (self.receiver_lambda && ownership != Ownership::Partition)
-            || self.collected.is_some_and(|at| {
-                !split.range.contains_range(at)
-                    || (ownership != Ownership::Record
-                        && (split.inputs.len() != 1 || split.outputs.len() != 2))
-            })
+            || (self.collects_in(split.range)
+                && ownership != Ownership::Record
+                && (split.inputs.len() != 1 || split.outputs.len() != 2))
             || self.type_test.is_some() && ownership != Ownership::SelectedCallable
             || self
                 .custom_generator
@@ -444,34 +446,37 @@ impl<'a> ScopeBarriers<'a> {
             if !rest.is_empty() {
                 return false;
             }
-            // A type test can select one of two local functions. Both
-            // the test and the closures must stay outside the helper.
             if let Expr::Name(source) = &clause.iter {
-                if self.type_test.is_some()
-                    || !self.locals.contains(source.id.as_str())
-                    || !self.tests_item_type(generator, clause)
-                {
+                if !self.locals.contains(source.id.as_str()) {
                     return false;
                 }
-                self.type_test = Some((call.range(), source.id.as_str()));
-                return true;
+                // A type test can select one of two local functions. Both
+                // the test and the closures must stay outside the helper.
+                if self.tests_item_type(generator, clause) {
+                    return self
+                        .type_test
+                        .replace((call.range(), source.id.as_str()))
+                        .is_none();
+                }
+                // A temporary predicate can read other bindings on each
+                // iteration. Keep the call where it is, but don't reject
+                // work elsewhere. The builtin never retains the generator.
+                if generator.elt.is_call_expr()
+                    && clause.ifs.is_empty()
+                    && !super::mutation::has_write(&generator.elt)
+                    && !has_scope_or_assignment(&generator.elt)
+                {
+                    self.captures.push(call.range());
+                    return true;
+                }
+                return false;
             }
             // A call producing the iterable is eager. Only the per-item
             // comparison runs later, and it must have no outside reads.
             if clause.iter.is_call_expr() {
                 return generator.elt.is_compare_expr()
                     && simple_reads(generator, clause, None)
-                    && !ruff_python_ast::helpers::any_over_expr(&clause.iter, |e| {
-                        matches!(
-                            e,
-                            Expr::Named(_)
-                                | Expr::Generator(_)
-                                | Expr::Lambda(_)
-                                | Expr::ListComp(_)
-                                | Expr::SetComp(_)
-                                | Expr::DictComp(_)
-                        )
-                    });
+                    && !has_scope_or_assignment(&clause.iter);
             }
             let alternatives = match &clause.iter {
                 Expr::List(l) => &l.elts,
@@ -591,10 +596,9 @@ impl<'a> Visitor<'a> for ScopeBarriers<'a> {
                         .iter()
                         .any(|r| r.contains_range(call.range())) =>
             {
-                self.collected = Some(
-                    self.collected
-                        .map_or(call.range(), |at| at.cover(call.range())),
-                );
+                // An eager collection constrains only the operation that
+                // moves it. Separate calls may surround independent work.
+                self.collected.push(call.range());
                 // Only the outer generator is known to finish here.
                 visitor::walk_expr(self, &call.arguments.args[0]);
             }
@@ -632,6 +636,20 @@ impl<'a> Visitor<'a> for ScopeBarriers<'a> {
     }
 }
 
+fn has_scope_or_assignment(expr: &Expr) -> bool {
+    ruff_python_ast::helpers::any_over_expr(expr, |e| {
+        matches!(
+            e,
+            Expr::Named(_)
+                | Expr::Generator(_)
+                | Expr::Lambda(_)
+                | Expr::ListComp(_)
+                | Expr::SetComp(_)
+                | Expr::DictComp(_)
+        )
+    })
+}
+
 fn local_target(target: &Expr) -> bool {
     match target {
         Expr::Name(_) => true,
@@ -658,7 +676,7 @@ pub(super) fn independent_iterable(generator: &ExprGenerator) -> Option<&Expr> {
 
 /// When all delayed reads refer to iteration variables, only the iterable
 /// can capture a binding outside the generator.
-fn iteration_source(generator: &ExprGenerator) -> Option<&Expr> {
+pub(super) fn iteration_source(generator: &ExprGenerator) -> Option<&Expr> {
     let [clause] = generator.generators.as_slice() else {
         return None;
     };

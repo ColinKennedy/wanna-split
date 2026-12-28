@@ -830,7 +830,9 @@ fn candidate(
     } else {
         None
     };
-    let builds = size == 2 && payload::builds(body, &split, &hidden);
+    let builds = size == 2
+        && (payload::builds(body, &split, &hidden)
+            || comprehensions::filtered_entries(body, &split, &hidden, barriers));
     if let Some(mutates) = mutation::stream::consumers(body, &split, &hidden) {
         if barriers.excludes_except(&split, scope::Ownership::Stream) {
             return None;
@@ -1006,7 +1008,7 @@ fn candidate(
         .map_or((0, None), |(count, input)| (count, Some(input)));
     let resolved_from = resolution::input(syntax, &split, size);
     let series = products::series(body, &split, barriers, &hidden);
-    if (series.is_some() || barriers.collected.is_some())
+    if (series.is_some() || barriers.collects_in(split.range))
         && products::hidden_writes(body, &split, syntax)
     {
         return None;

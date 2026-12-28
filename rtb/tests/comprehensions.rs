@@ -1,6 +1,62 @@
 //! A named stage can hide an eager intermediate list that has no binding.
 use read_that_back::splits::planner::analyze;
 
+const ENTRIES: &str = "def schedule(batch, worker):
+    totals = summarize([job.cost for job in batch.jobs or []])
+    queues = sorted(queue for queue, load in totals.entries() if load >= 8)
+    if not queues:
+        return []
+    return worker.start(queues)
+";
+
+#[test]
+fn collect_the_selected_keys_after_projecting_and_aggregating_all_rows() {
+    for source in [
+        ENTRIES.to_owned(),
+        ENTRIES
+            .replace("sorted(", "tuple(")
+            .replace("job.cost", "job[1]"),
+    ] {
+        let found = analyze(&source, 1).unwrap();
+        let op = &found[0].plans[0][0];
+        assert_eq!((op.start, op.end), (2, 3));
+        assert_eq!(op.inputs, ["batch"]);
+        assert_eq!(op.hidden, ["totals"]);
+        assert_eq!(op.outputs, ["queues"]);
+        assert!(op.mutates.is_empty());
+    }
+}
+
+#[test]
+fn two_calls_need_a_private_aggregate_and_distinct_selection_and_result_fields() {
+    for source in [
+        ENTRIES.replace("job.cost", "job"),
+        ENTRIES.replace("job.cost", "DEFAULT"),
+        ENTRIES.replace("job.cost", "job.pop()"),
+        ENTRIES.replace("job.cost", "(last := job.cost)"),
+        ENTRIES.replace("batch.jobs or []", "catalog"),
+        ENTRIES.replace("totals.entries()", "worker.entries()"),
+        ENTRIES.replace(" if load >= 8", ""),
+        ENTRIES.replace("load >= 8", "queue.active"),
+        ENTRIES.replace("load >= 8", "load >= batch.minimum"),
+        ENTRIES.replace("load >= 8", "load.pop()"),
+        ENTRIES.replace("queue for", "load for"),
+        ENTRIES.replace("sorted(", "defer("),
+        ENTRIES.replace("batch, worker", "batch, worker, sorted"),
+        format!(
+            "from tools import defer as tuple\n{}",
+            ENTRIES.replace("sorted(", "tuple(")
+        ),
+        ENTRIES.replace("worker.start(queues)", "worker.start(queues, totals)"),
+        ENTRIES.replace(
+            "    if not queues:\n        return []\n    return worker.start(queues)",
+            "    return queues",
+        ),
+    ] {
+        assert!(analyze(&source, 3).unwrap().is_empty(), "{source}");
+    }
+}
+
 const PAIRS: &str = "def compile_form(schema, policy):
     fields = [Field(result if result else entry.default, origin=entry.kind)
               for entry, result in [(entry, lookup(entry)) for entry in schema.options]]

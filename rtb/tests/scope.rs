@@ -168,6 +168,93 @@ fn definitions_and_the_names_they_observe_stay_in_the_caller() {
     }
 }
 
+const SEPARATE: &str = "def describe(record, fields):
+    before = sorted(field.name for field in fields)
+    raw = record.name
+    normalized = raw.strip()
+    label = normalized.upper()
+    after = sorted(field.unit for field in fields)
+    return render(before, label, after)
+";
+
+#[test]
+fn eager_collections_constrain_only_the_range_that_moves_them() {
+    for source in [
+        SEPARATE.to_owned(),
+        SEPARATE.replace("sorted(", "tuple("),
+        SEPARATE.replace("field.unit", "label.format(field.unit)"),
+    ] {
+        let found = analyze(&source, 3).unwrap();
+        let op = &found[0].plans[0][0];
+        assert_eq!((op.start, op.end), (3, 5));
+        assert_eq!(op.inputs, ["record"]);
+        assert_eq!(op.outputs, ["label"]);
+        assert_eq!(op.hidden, ["normalized", "raw"]);
+    }
+    for source in [
+        format!("sorted = keep\n{SEPARATE}"),
+        SEPARATE.replace("record, fields", "record, fields, sorted"),
+        SEPARATE.replace("field.name", "(last := field.name)"),
+        SEPARATE.replace("field.unit", "raw.format(field.unit)"),
+        SEPARATE.replace("sorted(", "("),
+    ] {
+        assert!(analyze(&source, 3).unwrap().is_empty(), "{source}");
+    }
+}
+
+const PREDICATE: &str = "def select(item, rules):
+    if any(policy.matches(item, rule) for rule in rules):
+        return None
+    raw = item.name
+    normalized = raw.strip()
+    label = normalized.upper()
+    return display(label)
+";
+
+#[test]
+fn each_eager_consumer_still_protects_its_own_captures() {
+    let source = "def describe(record, fields):
+    raw = record.name
+    normalized = raw.strip()
+    labels = sorted(normalized.format(field) for field in fields)
+    units = sorted(field.unit for field in fields)
+    return render(labels, units)
+";
+    for caller in [
+        source.to_owned(),
+        source.replace("sorted(normalized.format", "any(normalized.format"),
+    ] {
+        assert!(analyze(&caller, 3).unwrap().is_empty(), "{caller}");
+    }
+    let direct = source.replace(
+        "sorted(normalized.format(field) for field in fields)",
+        "normalized.upper()",
+    );
+    assert!(!analyze(&direct, 1).unwrap().is_empty());
+}
+
+#[test]
+fn keep_a_short_circuit_predicate_in_the_caller_and_plan_the_next_operation() {
+    for source in [PREDICATE.to_owned(), PREDICATE.replace("any(", "all(")] {
+        let found = analyze(&source, 3).unwrap();
+        let op = &found[0].plans[0][0];
+        assert_eq!((op.start, op.end), (4, 6));
+        assert_eq!(op.inputs, ["item"]);
+        assert_eq!(op.outputs, ["label"]);
+    }
+    for source in [
+        format!("from tools import later as any\n{PREDICATE}"),
+        PREDICATE.replace("item, rules", "item, rules, any"),
+        PREDICATE.replace("any(", "later("),
+        PREDICATE.replace("item, rule)", "(last := item), rule)"),
+        PREDICATE.replace("item, rule)", "item.pop(), rule)"),
+        PREDICATE.replace("item, rule)", "(x for x in item), rule)"),
+        PREDICATE.replace("for rule in rules", "for rule in rules if rule"),
+    ] {
+        assert!(analyze(&source, 3).unwrap().is_empty(), "{source}");
+    }
+}
+
 const ROW: &str = "def summarize(row, names):
     top = min(r[1] for _, r in row)
     bottom = max(r[1] + r[3] for _, r in row)
