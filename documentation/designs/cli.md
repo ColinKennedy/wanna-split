@@ -41,6 +41,53 @@ If projects use different formats, choose `--output-format text` or
 `--output-format json` for the run. The command exits with **0** on success,
 including when it finds splits, and **2** on errors.
 
+## Preview the source
+
+Add `--show-source` to any text style to see the full block for each
+recommendation. For example, run `wanna-split --show-source --style caller
+source.py` from [the alerts folder](../../experiments/cases/alerts/).
+The first helper takes two inputs, returns one value and hides five names.
+
+```text
+source.py:2: WS201 Lines 2-7: (batch, config) -> endpoint    raw = batch["target"]
+                                                             cleaned = raw.strip().lower()
+                                                             aliases = config["aliases"]
+                                                             channel = aliases.get(cleaned, cleaned)
+                                                             destinations = config["destinations"]
+                                                             endpoint = destinations[channel]
+  Keep internal: aliases, channel, cleaned, destinations, raw
+```
+
+The location uses the first line. The message includes both endpoints,
+counting from 1. Inside [Vim or Neovim](https://vimhelp.org/quickfix.txt.html),
+use this quickfix format to skip headings and indented source, including
+comments that look like diagnostics.
+
+```vim
+let &grepformat = '%-G %.%#,%f:%l: %m,%-G%.%#'
+let &grepprg = 'wanna-split --show-source --style caller'
+:grep %
+:copen
+```
+
+Each function starts at plan 1. With `--maximum-plans 3`, a shared range can
+appear in more than one alternative. `--style deep` groups optional inner
+splits under their enclosing helper. Rule filters and ignores apply before
+rendering. Suppressing a nested split removes its recommendation, while
+the outer preview still includes those lines of Python.
+
+The preview preserves comments, blank lines and relative indentation.
+It expands tabs at eight-column stops and escapes control characters.
+If the longest line and the message won't fit side by side, the complete
+block appears below the message. Files and pipes use a fixed width of 120
+columns. Long lines stay intact.
+
+Use this flag only where it is safe to print literals and comments.
+It is available only on the command line. If a project selects JSON, add
+`--output-format text`. Omit `--show-source` for machine-readable reports.
+The [four-case review](../../experiments/results/source_preview.md) compares
+the extra information with the increase in output size.
+
 ## Configure a project
 
 For each file, wanna-split uses the nearest ancestor `pyproject.toml`

@@ -6,6 +6,8 @@ function gets at most one complete plan by default. Use
 `--maximum-plans 3` for up to three mutually exclusive alternatives.
 `--json` includes the full hierarchy, private locals and interfaces.
 The five text styles are described in [self-evaluation](self_evaluation.md).
+Use [`--show-source`](cli.md#preview-the-source) with any text style to
+inspect the original Python for each surviving operation.
 
 ## How the planner chooses operations
 

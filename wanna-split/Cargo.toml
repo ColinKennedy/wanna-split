@@ -1,6 +1,6 @@
 [package]
 name = "wanna-split"
-version = "0.1.1"
+version = "0.1.2"
 edition = "2021"
 description = "Estimate how long a person takes to read each Python function, and where to split the long ones."
 repository = "https://github.com/ColinKennedy/wanna-split"
@@ -15,8 +15,10 @@ ruff_python_parser = "0.0.9"
 ruff_text_size = "0.0.9"
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"
+terminal_size = "0.4"
 thiserror = "2"
 toml = "1"
+unicode-width = "0.2"
 
 [dev-dependencies]
 tempfile = "3.27.0"

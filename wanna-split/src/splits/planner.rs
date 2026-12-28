@@ -18,6 +18,7 @@ mod mutation;
 mod passes;
 mod payload;
 mod postconditions;
+mod preview;
 mod printing;
 mod products;
 mod projection;
@@ -38,6 +39,7 @@ mod writeback;
 use super::*;
 use crate::{dataflow, functions::find_functions};
 use clap::ValueEnum;
+pub use preview::SourcePreview;
 use ruff_python_ast::{
     visitor::{self, Visitor},
     BoolOp, Expr, ExprCall, Stmt, StmtFunctionDef,
@@ -1583,7 +1585,13 @@ pub fn analyze_with_rules(
     Ok(findings)
 }
 
-fn describe(text: &mut String, op: &Operation, style: Style, depth: usize) {
+fn describe(
+    text: &mut String,
+    op: &Operation,
+    style: Style,
+    depth: usize,
+    source: Option<&preview::Source<'_>>,
+) {
     let indent = "  ".repeat(depth);
     let result = if let Some(write) = &op.assignment {
         format!(
@@ -1644,15 +1652,18 @@ fn describe(text: &mut String, op: &Operation, style: Style, depth: usize) {
     } else {
         op.outputs.join(", ")
     };
-    writeln!(
-        text,
-        "{indent}{} Lines {}-{}: ({}) -> {result}",
+    let message = format!(
+        "{} Lines {}-{}: ({}) -> {result}",
         op.code.name(),
         op.start,
         op.end,
         op.inputs.join(", ")
-    )
-    .unwrap();
+    );
+    if let Some(source) = source {
+        source.write_block(text, op, &message);
+    } else {
+        writeln!(text, "{indent}{message}").unwrap();
+    }
     if let (Some(target), [record]) = (&op.caller_append, op.outputs.as_slice()) {
         writeln!(
             text,
@@ -1767,11 +1778,19 @@ fn describe(text: &mut String, op: &Operation, style: Style, depth: usize) {
 
 /// Give optional inner operations their own scope. Merely indenting three
 /// ranges in the same list made editors promote the inner calls to the caller.
-fn describe_children(text: &mut String, op: &Operation, depth: usize) {
+fn describe_children(
+    text: &mut String,
+    op: &Operation,
+    depth: usize,
+    source: Option<&preview::Source<'_>>,
+) {
     if op.children.is_empty() {
         return;
     }
     let indent = "  ".repeat(depth);
+    if source.is_some() {
+        text.push('\n');
+    }
     writeln!(
         text,
         "{indent}Inside the private helper for lines {}-{} only",
@@ -1801,25 +1820,39 @@ fn describe_children(text: &mut String, op: &Operation, depth: usize) {
         .unwrap();
     }
     for child in &op.children {
-        describe(text, child, Style::Deep, depth + 1);
+        describe(text, child, Style::Deep, depth + 1, source);
     }
     for child in &op.children {
-        describe_children(text, child, depth + 1);
+        describe_children(text, child, depth + 1, source);
     }
 }
 
 pub fn render(findings: &[Finding], style: Style) -> String {
+    render_report(findings, style, None, &mut HashSet::new())
+}
+
+fn render_report(
+    findings: &[Finding],
+    style: Style,
+    source: Option<&preview::Source<'_>>,
+    shown: &mut HashSet<&'static str>,
+) -> String {
     let mut text = String::new();
     if findings.is_empty() {
         return text;
     }
-    text.push_str("wanna-split: Consider these private helpers (original line numbers). Preserve behavior and evaluation order.\n");
+    let mut guidance = |message: &'static str| {
+        if shown.insert(message) {
+            text.push_str(message);
+        }
+    };
+    guidance("wanna-split: Consider these private helpers (original line numbers). Preserve behavior and evaluation order.\n");
     if style == Style::Outline {
-        text.push_str("Try outlining each range below as one private function. Keep the remaining workflow together in the caller. Give each call a specific verb and object so the reader knows its result, rule or side effect without opening it. Choose descriptive names for intermediate results. Keep the order of arguments consistent with the caller. Avoid further splitting and preserve useful explanations. Leave a range inline if extraction obscures the decision.\n");
+        guidance("Try outlining each range below as one private function. Keep the remaining workflow together in the caller. Give each call a specific verb and object so the reader knows its result, rule or side effect without opening it. Choose descriptive names for intermediate results. Keep the order of arguments consistent with the caller. Avoid further splitting and preserve useful explanations. Leave a range inline if extraction obscures the decision.\n");
     } else if style == Style::Review {
-        text.push_str("These ranges are evidence of related work, not required edits. Read the result from the entry point: keep policies, units, defaults and the order of effects easy to find. Give each substantial step a precise name. Simplify the implementation inside each step too. Prefer a short linear sequence over tiny helpers. Choose natural argument order and names rather than copying the interface list literally.\n");
+        guidance("These ranges are evidence of related work, not required edits. Read the result from the entry point: keep policies, units, defaults and the order of effects easy to find. Give each substantial step a precise name. Simplify the implementation inside each step too. Prefer a short linear sequence over tiny helpers. Choose natural argument order and names rather than copying the interface list literally.\n");
     } else if style != Style::Ranges {
-        text.push_str("Let the caller describe the steps and final decision. Name each helper for the result or rule it owns. Skip any split that adds indirection without clarifying the caller.\n");
+        guidance("Let the caller describe the steps and final decision. Name each helper for the result or rule it owns. Skip any split that adds indirection without clarifying the caller.\n");
     }
     if style == Style::Deep
         && findings
@@ -1828,18 +1861,36 @@ pub fn render(findings: &[Finding], style: Style) -> String {
             .flatten()
             .any(|op| !op.children.is_empty())
     {
-        text.push_str(
+        guidance(
             "Consider the outer operation first. Its caller sees one call for the entire range. \
              Further splits are optional and belong inside that operation. If you skip a parent, skip its children.\n",
         );
     }
     for finding in findings {
-        writeln!(text, "{}", finding.function).unwrap();
+        if source.is_none() {
+            writeln!(text, "{}", finding.function).unwrap();
+        } else if !text.is_empty() {
+            text.push('\n');
+        }
         if finding.plans.len() > 1 {
             text.push_str("Choose at most one plan. Never combine alternatives.\n");
         }
         for (i, plan) in finding.plans.iter().enumerate() {
-            writeln!(text, "Plan {}", i + 1).unwrap();
+            if source.is_some() {
+                if i > 0 {
+                    text.push('\n');
+                }
+                writeln!(
+                    text,
+                    "{} · Plan {} of {}",
+                    finding.function,
+                    i + 1,
+                    finding.plans.len()
+                )
+                .unwrap();
+            } else {
+                writeln!(text, "Plan {}", i + 1).unwrap();
+            }
             if plan
                 .iter()
                 .any(|op| op.reuse.is_some() && !op.outputs.is_empty())
@@ -1871,15 +1922,15 @@ pub fn render(findings: &[Finding], style: Style) -> String {
                 text.push_str("Keep the if and else in the caller. Return the first helper's result directly. After the updates, keep the final return None in the caller.\n");
             }
             let nested = style == Style::Deep && plan.iter().any(|op| !op.children.is_empty());
-            if nested {
+            if nested && source.is_none() {
                 writeln!(text, "Calls in {}", finding.function).unwrap();
             }
             for op in plan {
-                describe(&mut text, op, style, 0);
+                describe(&mut text, op, style, 0, source);
             }
             if nested {
                 for op in plan {
-                    describe_children(&mut text, op, 0);
+                    describe_children(&mut text, op, 0, source);
                 }
             }
         }

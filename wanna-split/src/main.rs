@@ -4,11 +4,11 @@ mod discovery;
 
 use clap::{Parser, ValueEnum};
 use config::{Loader, Settings};
-use std::io::{self, Write};
+use std::io::{self, IsTerminal, Write};
 use std::path::{Path, PathBuf};
 use std::{fs, num::NonZeroUsize, process::ExitCode};
 use wanna_split::codes::Code;
-use wanna_split::splits::planner::{analyze_with_rules, render, Style};
+use wanna_split::splits::planner::{analyze_with_rules, render, SourcePreview, Style};
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 
@@ -45,6 +45,9 @@ struct Args {
     /// Choose the level of detail in text reports [default: review].
     #[arg(long, value_enum)]
     style: Option<Style>,
+    /// Show the original Python, including comments and literals, beside each text finding.
+    #[arg(long)]
+    show_source: bool,
     /// Choose the report format [default: text].
     #[arg(long, value_enum)]
     output_format: Option<Format>,
@@ -167,6 +170,17 @@ fn json_output(args: &Args, files: &[PathBuf], loader: &mut Loader) -> Result<bo
     Ok(json)
 }
 
+fn report_width() -> usize {
+    let stdout = io::stdout();
+    if stdout.is_terminal() {
+        if let Some((width, _)) = terminal_size::terminal_size_of(stdout) {
+            return usize::from(width.0);
+        }
+    }
+    // Files and pipes must not depend on the caller's terminal or environment.
+    120
+}
+
 fn run(mut args: Args, mut out: impl Write) -> Result<()> {
     if args.rules {
         for code in Code::split_rules() {
@@ -194,6 +208,12 @@ fn run(mut args: Args, mut out: impl Write) -> Result<()> {
         return Ok(());
     }
     let json = json_output(&args, &files, &mut loader)?;
+    if json && args.show_source {
+        return Err(
+            "--show-source requires text output. Use --output-format text and omit --json.".into(),
+        );
+    }
+    let mut preview = args.show_source.then(|| SourcePreview::new(report_width()));
     let mut reports = vec![];
     for file in files {
         let project = loader.for_path(&file)?;
@@ -209,12 +229,12 @@ fn run(mut args: Args, mut out: impl Write) -> Result<()> {
         if json {
             reports.push(serde_json::json!({"file":file,"findings":findings}));
         } else if !findings.is_empty() {
-            writeln!(
-                out,
-                "{}\n{}",
-                file.display(),
-                render(&findings, args.style.unwrap_or(project.style))
-            )?;
+            let style = args.style.unwrap_or(project.style);
+            if let Some(preview) = &mut preview {
+                writeln!(out, "{}", preview.render(&file, &source, &findings, style))?;
+            } else {
+                writeln!(out, "{}\n{}", file.display(), render(&findings, style))?;
+            }
         }
     }
     if json {

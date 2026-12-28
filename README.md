@@ -47,18 +47,37 @@ def send_alerts(batch, config, send):               def send_alerts(batch, confi
 | **[9–19](experiments/cases/alerts/source.py#L9-L19)** | Filter and deduplicate events, then format them | `lines` | `seen`, `event`, `key`, `title` |
 | **[23–26](experiments/cases/alerts/source.py#L23-L26)** | Send the lines in chunks | A call with side effects | `limit`, `start`, `chunk` |
 
+## Where should I split the function?
+
+[Pylint `R0914`](https://pylint.readthedocs.io/en/latest/user_guide/messages/refactor/too-many-locals.html) reports 17 locals in `send_alerts` against a limit of 15.
+Inlining `raw` and `aliases` clears the warning. So does the rewrite above.
+Only the rewrite lets you follow the delivery steps without learning how to resolve a destination.
+
+Complexity checks help you decide **what to review**. [Ruff `C901`](https://docs.astral.sh/ruff/rules/complex-structure/)
+counts decision paths, and [Radon `cc -s`](https://radon.readthedocs.io/en/latest/commandline.html#the-cc-command)
+ranks functions by complexity. [wemake-python-styleguide `WPS210`](https://wemake-python-styleguide.readthedocs.io/en/latest/pages/usage/violations/complexity.html#wemake_python_styleguide.violations.complexity.TooManyLocalsViolation)
+flags too many local names. [Ruff’s preview `PLR0914`](https://docs.astral.sh/ruff/rules/too-many-locals/)
+suggests smaller functions, and Pylint illustrates grouping related values in a `NamedTuple`.
+
+Those checks leave **where to split** up to each reviewer. Run `wanna-split --style caller`
+on the same file for a concrete starting point. Lines 2–7 take `batch` and
+`config`, return `endpoint` and hide five names. Keep the splits that clarify the
+caller, then rerun your linters and tests.
+
 ## Install and run
 
-After the first [release](https://github.com/ColinKennedy/wanna-split/releases), install with `python -m pip install wanna-split`. With Rust installed, you can build directly from a checkout today with `cargo install --locked --path wanna-split`.
+Install from [PyPI](https://pypi.org/project/wanna-split/) with `python -m pip install wanna-split`
+or build from a checkout with `cargo install --locked --path wanna-split`.
 
 ```sh
-wanna-split experiments/cases/alerts/source.py
+wanna-split --show-source --style caller experiments/cases/alerts/source.py
 wanna-split --style caller src/
 wanna-split --maximum-plans 3 --json "src/**/*.py"
 wanna-split --rules
 ```
 
-One plan can contain several helpers. `--maximum-plans 3` asks for up to three alternative plans. Text output stays silent when there is no suggestion. The linter never edits your files.
+One plan can contain several helpers. `--maximum-plans 3` asks for up to three alternatives per function.
+[`--show-source`](documentation/designs/cli.md#preview-the-source) includes the full proposed blocks, including comments and literals. The linter never edits your files.
 
 ## Configuration
 
@@ -78,17 +97,3 @@ Put `# wanna-split: ignore[WS201, WS208]` on a `def` line to silence
 those rules for the function. Put it directly above a block to silence
 just that block. See the [CLI guide](documentation/designs/cli.md) for
 per-file ignores, rule selection and overrides.
-
-## How it fits with other tools
-
-These are results for the **before** example with the listed checks and their default limits.
-
-| Tool | What it tells you about `send_alerts` |
-| --- | --- |
-| [Ruff](https://docs.astral.sh/ruff/rules/complex-structure/) | Passes McCabe complexity (`C901`), [branch count](https://docs.astral.sh/ruff/rules/too-many-branches/) (`PLR0912`) and [statement count](https://docs.astral.sh/ruff/rules/too-many-statements/) (`PLR0915`). |
-| [wemake-python-styleguide](https://wemake-python-styleguide.readthedocs.io/en/latest/pages/usage/violations/complexity.html) | Reports 14 local variables against a limit of 5 (`WPS210`). |
-| [Pylint](https://pylint.readthedocs.io/en/latest/user_guide/messages/refactor/too-many-locals.html) | Reports 17 locals including the three parameters, against a limit of 15 (`R0914`). |
-| [Radon](https://radon.readthedocs.io/en/latest/commandline.html) | Rates the function B with a cyclomatic complexity of 6 (`radon cc -s`). |
-| **wanna-split** | Shows three candidate ranges, what crosses each boundary and the 12 names those helpers can hide. |
-
-Run Ruff for routine checks. Use wemake or Pylint to enforce your team's limits, or Radon to prioritize complex functions. Run `wanna-split` on the files you're reviewing, even when they pass those limits. Keep a split if the caller reads more clearly, then rerun your linters and tests.
