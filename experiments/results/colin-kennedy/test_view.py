@@ -140,15 +140,18 @@ class ViewerTests(unittest.TestCase):
 
     def test_third_batch_lists_misses_and_false_alarms_in_the_sample(self) -> None:
         for size in _SIZES:
-            page = self.open_case("0c616c", size, query="?set=third&review=missed")
+            page = self.open_case("004bde", size, query="?set=third&review=missed")
             self.assertEqual(page.input_value("#subset"), "missed")
             self.assertEqual(page.inner_text("#nHas"), "0")
+            self.assertNotIn("0c616c", _menu_ids(page))
             page.click('.lead [data-layer="reader0"]')
             self.assertEqual(page.input_value("#layer"), "reader0")
-            self.assertIn("173–186", page.inner_text(".legend"))
+            self.assertIn("361–373", page.inner_text(".legend"))
             page.reload()
             self.assertEqual(page.input_value("#subset"), "missed")
             self.assertEqual(page.input_value("#layer"), "reader0")
+            page.select_option("#subset", "hits")
+            self.assertIn("0c616c", _menu_ids(page))
             page.select_option("#subset", "excess")
             self.assertIn("00b863", _menu_ids(page))
             self.assertEqual(page.inner_text("#nNone"), "0")
@@ -316,9 +319,10 @@ class ViewerTests(unittest.TestCase):
         quiet = _menu_ids(page)
         page.check('[name="recommendations"][value="has"]')
         now_flagged = _menu_ids(page)
-        self.assertEqual(len(now_flagged), 22)
+        self.assertEqual(len(now_flagged), 23)
+        self.assertIn("2744b0", now_flagged)
         page.check('[name="recommendations"][value="none"]')
-        self.assertEqual(len(_menu_ids(page)), 23)
+        self.assertEqual(len(_menu_ids(page)), 22)
         self.assertCountEqual(now_flagged + _menu_ids(page), quiet)
         page.fill("#query", "VECTOR.__init__")
         self.assertEqual(_menu_ids(page), ("3a9e53",))
@@ -339,7 +343,7 @@ class ViewerTests(unittest.TestCase):
             with self.subTest(size=size):
                 page = self.open_case("0074cd/caller", size, query=query)
                 self.assertEqual(page.input_value("#subset"), "updated")
-                self.assertEqual(len(_menu_ids(page)), 25)
+                self.assertEqual(len(_menu_ids(page)), 29)
                 self.assertEqual(page.input_value("#layer"), "rtb")
                 self.assertEqual(
                     _preview_calls(page),
@@ -371,7 +375,7 @@ class ViewerTests(unittest.TestCase):
                 page.check('[name="recommendations"][value="none"]')
                 self.assertEqual(_menu_ids(page), ("11f63b",))
                 page.check('[name="recommendations"][value="has"]')
-                self.assertEqual(len(_menu_ids(page)), 24)
+                self.assertEqual(len(_menu_ids(page)), 28)
 
     def test_batch_two_manual_caller_and_blind_review_hide_each_others_labels(
         self,
