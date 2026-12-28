@@ -1,0 +1,122 @@
+# wanna-split
+
+wanna-split finds groups of Python statements you can move into private
+helpers so the caller reads as a sequence of steps. It reads source files
+without importing or editing them.
+
+```sh
+python -m pip install wanna-split
+wanna-split example.py
+wanna-split src tests
+wanna-split "src/*.py" "tests/**/*.py"
+wanna-split --show-files
+```
+
+With no paths, wanna-split scans the current directory. Quote globs so the
+CLI expands them. `*` stays within one directory and `**` spans zero or more
+directories. Overlapping paths are checked once. Use `--show-files` to
+preview the file list without running the analysis.
+
+## Read a plan
+
+The default report shows one plan per function with a recommendation.
+One plan can suggest several helpers. Check the original line ranges,
+inputs and outputs, and preserve the order of calls and side effects.
+Use `--maximum-plans 3` to compare alternatives. Choose at most one plan
+per function.
+
+```sh
+wanna-split --style caller --maximum-plans 3 example.py
+wanna-split --json src
+```
+
+`--style` accepts `review` (default), `ranges`, `caller`, `deep` and `outline`.
+Use `caller` to see which names disappear and `deep` to see optional splits
+inside a proposed helper.
+
+Text output stays silent when there are no findings. `--json` is shorthand
+for `--output-format json`. It prints an array with one object per checked
+file, including entries such as `{"file":"example.py","findings":[]}`.
+If projects use different formats, choose `--output-format text` or
+`--output-format json` for the run. The command exits with **0** on success,
+including when it finds splits, and **2** on errors.
+
+## Configure a project
+
+For each file, wanna-split uses the nearest ancestor `pyproject.toml`
+containing `[tool.wanna-split]`. Use `--config PATH` to apply one configuration
+to every input or `--isolated` to skip project settings.
+
+```toml
+[tool.wanna-split]
+maximum-plans = 2
+style = "caller"
+output-format = "text"
+extend-include = ["scripts/*.wsgi"]
+extend-exclude = ["generated", "src/vendor"]
+respect-gitignore = true
+force-exclude = false
+
+[tool.wanna-split.lint]
+select = ["ALL"]
+ignore = ["WS203"]
+
+[tool.wanna-split.lint.per-file-ignores]
+"tests/**/*.py" = ["WS208", "WS209"]
+```
+
+To inherit settings, add `extend = "../pyproject.toml"` under
+`[tool.wanna-split]`. Each pattern stays relative to the file that defines
+it. Command-line patterns use the working directory. A name like
+`generated` matches at any depth. Excluding a directory skips its descendants.
+
+Child settings override inherited values, then command-line options take
+precedence. `include`, `exclude`, `select` and `ignore` replace the corresponding
+base lists. Their `extend-*` counterparts add entries across all levels.
+For example, `--extend-exclude "archive"` keeps existing exclusions.
+
+### Choose files
+
+Directory and glob searches include `*.py`, `*.pyi` and `*.pyw` by default.
+They skip common cache, virtual environment and build directories.
+Use `exclude = []` to clear the default exclusions. Repeat `--include`,
+`--exclude`, `--extend-include` or `--extend-exclude` for multiple patterns.
+Searches respect `.gitignore` by default. Use `--no-respect-gitignore`
+(`--no-gitignore`) to disable that filter.
+
+An explicitly named file bypasses include patterns, exclusions and
+`.gitignore`, so you can check a script with no extension. `--force-exclude`
+or `force-exclude = true` applies the configured exclusions to explicit files
+too. It leaves the other two filters off for these files.
+
+### Choose rules
+
+```sh
+wanna-split --rules
+wanna-split --select WS201,WS208 src
+wanna-split --extend-ignore WS203,WS213 tests
+```
+
+All rules are enabled by default. `--select`, `--ignore`, `--extend-select`
+and `--extend-ignore` accept comma-separated codes, prefixes such as `WS20`,
+or `ALL`. The most specific match wins. An ignore wins a tie. For example,
+`--select WS201 --ignore WS20` still selects `WS201`. All matching
+`per-file-ignores` entries apply even to explicitly selected rules.
+
+### Keep a function or block together
+
+```python
+def send_alerts(batch, send):  # wanna-split: ignore[WS201, WS204]
+    # wanna-split: ignore[WS208]
+    for alert in batch:
+        send(alert)
+```
+
+The comment on `def` suppresses the listed rules throughout that function.
+Nested functions have their own scope. A comment on a statement or directly
+above it at the same indentation suppresses matching suggestions that overlap
+that statement. On a block header, the scope includes its body and stops
+before sibling branches such as `else`.
+
+Use `# wanna-split: ignore` to suppress every rule in that scope.
+Run with `--no-inline-ignores` to see what the comments hide.

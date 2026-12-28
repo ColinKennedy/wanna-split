@@ -1,0 +1,6 @@
+{
+  "source": {
+    "found": [],
+    "reason": "The helper hides no name, because its only local is its result."
+  }
+}

@@ -1,0 +1,302 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:">
+<title>wanna-split · Held-out comparisons</title>
+<style>
+:root{--ink:#182a36;--dim:#506371;--line:#d4dede;--green:#08665d;--blue:#324f9d;--warm:#925118;--soft:#f7f9fa;--mono:Consolas,"Liberation Mono",monospace;font:15px/1.5 "Segoe UI",system-ui,sans-serif;color:var(--ink);background:#f3f6f5}
+*{box-sizing:border-box}
+body{margin:0 auto;max-width:1840px;padding:0 clamp(16px,2.5vw,48px) 38px}
+h1,h2,h3,p,pre{margin:0}
+button,select,summary{cursor:pointer}
+button,select{padding:7px 12px;border:1px solid #c6d1d4;border-radius:7px;background:white;font-family:inherit;font-size:14px;font-weight:600;line-height:1.45;color:inherit}
+button:hover,select:hover,summary:hover{background:#eef4f4}
+button:disabled{opacity:.4;cursor:default}
+:focus-visible{outline:3px solid #348aca;outline-offset:2px}
+[hidden]{display:none!important}
+.wrap,header,nav,.switch,.panelhead,.tagline,.tools,.column,.pairhead,.verdict,.counts{display:flex;align-items:center;flex-wrap:wrap;gap:12px}
+.wrap,header,.tools,.panelhead,.verdict{justify-content:space-between}
+header{padding:18px 0;border-bottom:1px solid var(--line)}
+.logo{width:36px;height:36px;border-radius:9px;background:var(--green);color:white;padding:6px}
+.brand{font-weight:700;letter-spacing:-.035em;font-size:20px}
+.divider{width:1px;height:20px;background:#b5c4c5}
+.tagline{font-size:14px;font-weight:500}
+nav{gap:6px}
+nav button{display:grid;place-items:center;padding:8px 9px}
+select{max-width:min(36vw,440px);font-family:var(--mono);min-width:235px}
+.filters{padding:17px 0 20px}
+.switch{gap:4px;max-width:100%}
+.switch button{padding:6px 11px;color:var(--dim);background:transparent;border:1px solid transparent}
+.switch button:hover{background:#e6eeed;color:var(--ink)}
+.switch button[aria-pressed=true]{background:white;color:var(--ink);border-color:#cbd6d7;box-shadow:0 1px 2px #29424b10}
+#filters button span{font-size:12px;border-radius:5px;background:#e4ebec;padding:1px 5px;margin-left:6px}
+#filters button[aria-pressed=true] span{background:#d9efea;color:var(--green)}
+.muted,footer,.position,.counts{color:var(--dim);font-size:13px;overflow-wrap:anywhere}
+.position{font-variant-numeric:tabular-nums}
+#position{margin-right:7px}
+h1{font:600 clamp(20px,1.75vw,31px)/1.3 var(--mono);letter-spacing:-.035em;overflow-wrap:anywhere}
+#origin{margin-top:4px}
+.tools{margin-bottom:17px}
+.tools>div{min-width:0}
+#reveal{background:var(--green);color:white;border-color:var(--green);padding:8px 16px;display:flex;align-items:center;gap:9px}
+#reveal:hover{background:#084f49}
+#reveal[aria-pressed=true]{color:var(--green);background:#fff;border-color:#9dbeaF}
+.flow{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;align-items:start}
+article,details,.verdict,#empty{border-radius:10px;border:1px solid var(--line);background:#fff;min-width:0}
+article{overflow:hidden;box-shadow:0 2px 3px #142f3406}
+.panelhead{border-bottom:1px solid #dbe4e6;background:#f9fbfb;padding:10px 15px;gap:6px;min-height:51px}
+.pairhead{font-size:15px;font-weight:650;gap:9px}
+.letter{display:grid;place-items:center;border-radius:6px;width:27px;height:27px;color:#38505f;background:#e2e9ed;font:700 15px var(--mono)}
+.guided{color:var(--green)}.unaided{color:var(--blue)}.disagreement,.tie{color:var(--warm)}
+.guided .letter{color:var(--green);background:#dcf2ec}.unaided .letter{color:var(--blue);background:#e5ecff}
+.counts{gap:6px}
+.code,.prose{overflow:auto;scrollbar-color:#bdcbce transparent}
+.code{font:clamp(12px,.94vw,15px)/1.6 var(--mono);padding:13px 0;tab-size:4;max-height:max(330px,64vh)}
+.code:focus-visible{outline-offset:-3px}
+.line{position:relative;display:block;padding:0 16px 0 48px;white-space:pre-wrap;overflow-wrap:anywhere;min-height:1.6em}
+.line::before{content:attr(data-n);position:absolute;left:4px;width:28px;text-align:right;user-select:none;color:#768993;font-size:.9em}
+.line:hover,.line.focus{background:#edf5f4}
+.fold{display:block;margin:2px 12px 4px 48px;padding:1px 8px;font:12px/1.6 var(--mono);color:var(--dim);background:var(--soft);border-style:dashed}
+.keyword{color:#802f88;font-weight:600}
+.string{color:#176346}.definition{color:#1e55aa;font-weight:650}.number{color:#a14c23}
+.comment{font-style:italic;color:#677b85}
+.jumps{border-top:1px solid #e4eaec;padding:8px 12px;display:flex;align-items:center;gap:5px;flex-wrap:wrap}
+.jumps:empty{display:none}
+.jumps button{font:13px/1.5 var(--mono);color:var(--blue);padding:3px 7px;border-color:transparent;overflow-wrap:anywhere;text-align:left}
+.jumps button:hover{background:#edf3fe}
+.jumps span{font-size:12px;color:var(--dim)}
+.hint{margin:10px 0 14px}
+.verdict{padding:12px 16px;margin-bottom:14px;gap:8px 25px}
+.verdict button{padding:5px 10px;font-size:13px}
+#outcomes{gap:10px 25px;font-size:14px}
+#outcomes span{color:var(--dim);margin-right:7px}
+details{margin-top:11px;overflow:hidden}
+summary{padding:13px 16px;font-weight:600;font-size:15px}
+summary::marker{color:var(--dim)}
+details[open] summary{border-bottom:1px solid var(--line);background:var(--soft)}
+#comments{gap:22px;padding:17px}
+#comments section{overflow-wrap:anywhere}
+#comments h2{font-size:14px;border-bottom:1px solid var(--line);padding-bottom:9px}
+#comments h3{margin:14px 0 4px;font-size:14px}
+#comments p{line-height:1.55;font-size:14px}
+#comments small{display:block;margin-top:12px;color:var(--dim);font-size:13px}
+#comments code{font-family:var(--mono);background:var(--soft);border-radius:3px;padding:1px 3px}
+#guide,#license{padding:15px 18px;white-space:pre-wrap;font:14px/1.65 var(--mono);overflow-wrap:anywhere;max-height:60vh}
+#license{font-size:12px}
+#credit{padding:12px 17px 0}
+#credit a{color:var(--blue)}
+#notes{display:block;padding:0 16px 15px}
+#empty{padding:14px 17px;margin-bottom:14px;overflow-wrap:anywhere}
+footer{border-top:1px solid var(--line);padding-top:13px;margin-top:20px}
+@media(max-width:900px){
+  header{gap:15px}.tagline{gap:8px}
+  nav{width:100%}select{min-width:0;flex:1;max-width:none}#position{margin-right:0}
+  .flow{grid-template-columns:minmax(0,1fr)}.tools{gap:13px}
+  .code{font-size:13px;max-height:58vh}.line{padding-left:38px;padding-right:8px}.line::before{left:0}
+  .filters{padding:12px 0 15px}.switch button{font-size:13px;padding:5px 8px}
+  #filters button span{margin-left:4px}.verdict{padding:11px 13px}
+}
+@media(max-width:520px){
+  body{padding:0 11px 22px}header{padding:13px 2px}.logo{width:30px;height:30px}
+  .brand{font-size:17px}.tagline{font-size:12px}
+  #filters{display:grid;grid-template-columns:1fr 1fr;width:100%;gap:4px}
+  #filters button:last-child{grid-column:span 2}
+  #filters button{text-align:left}#filters button span{float:right}
+  #views{gap:2px}.filters{gap:7px}.panelhead{padding:8px 11px}
+  #comments{padding:13px}
+}
+@media print{body{background:white;padding:0}.code,#guide{max-height:none;overflow:visible}button,nav,.filters,.jumps{display:none!important}.flow{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.code{font-size:9px}}
+</style>
+</head>
+<body>
+<header>
+<div class="tagline">
+<svg class="logo" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M2 4q5-2 10 1v16q-5-3-10-1zM22 4q-5-2-10 1v16q5-3 10-1z"/><path d="M5 9h4M5 13h4M15 9h4M15 13h4"/></svg>
+<span class="brand">wanna-split</span><span class="divider"></span><span>Held-out comparisons</span>
+</div>
+<nav aria-label="Browse cases">
+<span id="position" class="position"></span>
+<button id="prev" aria-label="Previous case"><svg width="18" height="18" viewBox="0 0 20 20" aria-hidden="true"><path d="m12 4-6 6 6 6" fill="none" stroke="currentColor" stroke-width="2"/></svg></button>
+<select id="pick" aria-label="Select a function"></select>
+<button id="next" aria-label="Next case"><svg width="18" height="18" viewBox="0 0 20 20" aria-hidden="true"><path d="m8 4 6 6-6 6" fill="none" stroke="currentColor" stroke-width="2"/></svg></button>
+</nav>
+</header>
+<main>
+<div class="wrap filters">
+<div class="switch" role="group" id="filters" aria-label="Filter by overall verdict"></div>
+<div class="switch" role="group" id="views" aria-label="Code view">
+<button id="caller" aria-pressed="true">Caller only</button><button id="full" aria-pressed="false">Full modules</button>
+</div>
+</div>
+<div class="tools">
+<div><h1 id="name"></h1><p class="muted" id="origin"></p></div>
+<button id="reveal" aria-pressed="false"><svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M2 12Q12-4 22 12Q12 28 2 12Z"/><circle cx="12" cy="12" r="3.3"/></svg><span></span></button>
+</div>
+<div class="verdict" id="verdict" hidden><div class="wrap" id="outcomes" aria-live="polite"></div><button id="read">Read both judgments ↓</button></div>
+<section id="empty" hidden></section>
+<div class="flow" id="pair"></div>
+<p class="muted hint" id="hint"></p>
+<details id="review" hidden><summary>Judge’s explanations in both orders</summary><div class="flow" id="comments"></div><p class="muted" id="notes"></p></details>
+<details id="source"><summary>Starting code</summary><pre class="code" tabindex="0" aria-label="Starting Python source"></pre></details>
+<details id="guidance" hidden><summary>wanna-split output sent to the editor</summary><pre class="prose" id="guide"></pre></details>
+</main>
+<footer><p id="meta"></p>
+<details><summary>CPython 3.13.17 copyright and license</summary>
+<p id="credit">Standard library excerpts from CPython 3.13.17. Copyright (c) 2001–2024 Python Software Foundation. All Rights Reserved. Claude’s rewrites modify the organization and wording of the original excerpts. The original <a href="../holdout/stdlib/LICENSE.txt">license and notices</a> are included below for offline use.</p>
+<pre id="license" class="prose"></pre></details></footer>
+<script type="application/json" id="data">__DATA__</script>
+<script>
+"use strict";
+const data=JSON.parse(document.querySelector("#data").textContent);
+const cases=data.cases;
+const get=id=>document.getElementById(id);
+get("license").textContent=data.license;
+function node(tag,text,cls=""){const item=document.createElement(tag);item.className=cls;item.textContent=text;return item}
+function control(text,click){const button=node("button",text);button.onclick=click;return button}
+const kinds={all:"All cases",scored:"Compared",guided:"wanna-split wins",unaided:"wanna-split losses",other:"Remaining"};
+const labels={guided:"With wanna-split",unaided:"Unaided",tie:"Tie",disagreement:"Split decision"};
+const axes=[["Overall","outcome","winner","reason"],["Caller","caller_outcome","caller","caller_reason"],["Changing a rule","implementation_outcome","implementation","implementation_reason"]];
+const group=r=>r.status==="scored"&&["guided","unaided"].includes(r.outcome)?r.outcome:"other";
+let filter="all",visible=cases.slice(),current,full=false,shown=false;
+const start=cases.find(r=>group(r)==="guided")||cases.find(r=>r.status==="scored")||cases[0];
+for(const [key,label] of Object.entries(kinds)){
+  const matches=key==="all"?cases:cases.filter(row=>key==="scored"?row.status==="scored":group(row)===key);
+  const button=control(label,()=>{
+    filter=key;
+    visible=matches;
+    const first=matches.find(item=>item.status==="scored")||matches[0];
+    move(first,["guided","unaided","other"].includes(key));
+  });
+  button.dataset.filter=key;button.disabled=!matches.length;
+  button.append(node("span",matches.length));get("filters").append(button);
+}
+function code(target,record,whole,expanded=false){
+  const lines=document.createDocumentFragment();
+  for(let n=whole?1:record.start;n<=(whole?record.lines.length:record.end);n++){
+    if(!whole && record.doc && n===record.doc[0]){
+      const count=record.doc[1]-n+1;
+      const button=control((expanded?"− Hide":"+ Show")+" docstring · "+count+(count===1?" line":" lines"),()=>{
+        code(target,record,false,!expanded);
+        target.querySelector(".fold").focus({preventScroll:true});
+      });
+      button.className="fold";button.setAttribute("aria-expanded",String(expanded));lines.append(button);
+      if(!expanded){n=record.doc[1];continue}
+    }
+    const line=record.lines[n-1],row=node("span","","line");row.dataset.n=n;
+    let offset=0;
+    for(const [left,right,kind] of record.spans[n-1]){
+      row.append(line.slice(offset,left),node("span",line.slice(left,right),kind));offset=right;
+    }
+    row.append(line.slice(offset));lines.append(row);
+  }
+  target.replaceChildren(lines);target.scrollTop=0;
+}
+function panel(record,letter,label,cls){
+  const box=node("article",""),head=node("div","","panelhead"),title=node("h2","","pairhead "+cls);
+  title.append(node("span",letter,"letter"),node("span",label));
+  head.append(title,node("span","Lines "+record.start+"–"+record.end+" · "+record.helpers.length+" helper"+(record.helpers.length===1?"":"s"),"counts"));
+  const body=node("pre","","code");body.tabIndex=0;body.setAttribute("aria-label","Version "+letter+" Python");
+  const jumps=node("div","","jumps");
+  box.append(head,body,jumps);
+  code(body,record,full);
+  function jump(n){
+    if(!full)setView(true);
+    const target=get("pair").children[letter==="A"?0:1].querySelector("pre");
+    const line=target.querySelector('[data-n="'+n+'"]');
+    for(const old of target.querySelectorAll(".focus"))old.classList.remove("focus");
+    line.classList.add("focus");
+    target.scrollTop+=line.getBoundingClientRect().top-target.getBoundingClientRect().top-13;
+    target.focus({preventScroll:true});
+  }
+  if(record.helpers.length){
+    jumps.append(node("span",full?"Jump to":"Open helper"));
+    if(full)jumps.append(control(current.function,()=>jump(record.start)));
+    for(const [name,n] of record.helpers)jumps.append(control(name,()=>jump(n)));
+  }
+  return box;
+}
+function panels(){
+  const second=current.first==="guided"?"unaided":"guided";
+  get("pair").replaceChildren(...[current.first,second].map((arm,i)=>
+    panel(current[arm],i?"B":"A",shown?labels[arm]:"Version "+(i?"B":"A"),shown?arm:"")));
+}
+function setView(value){
+  full=value;
+  get("full").setAttribute("aria-pressed",String(full));
+  get("caller").setAttribute("aria-pressed",String(!full));
+  panels();
+}
+function judge(){
+  const summary=get("outcomes");summary.replaceChildren();
+  for(const [title,key] of axes){
+    const item=node("div","");item.append(node("span",title),node("b",labels[current[key]],current[key]));summary.append(item);
+  }
+  get("comments").replaceChildren();
+  for(const vote of current.votes){
+    const part=node("section","");
+    part.append(node("h2",vote.guided_first?"Judge A = With wanna-split  ·  B = Unaided":"Judge A = Unaided  ·  B = With wanna-split"));
+    for(const [title,,axis,reason] of axes){
+      part.append(node("h3",title+" · "+labels[vote[axis]],vote[axis]));
+      const text=node("p","");
+      for(const [i,chunk] of vote[reason].split(String.fromCharCode(96)).entries())text.append(i%2?node("code",chunk):chunk);
+      part.append(text);
+    }
+    part.append(node("small","Behavior risk reported by the judge — "+vote.risk));
+    get("comments").append(part);
+  }
+  get("notes").textContent="A and B follow the judge’s order for each reading. A tie requires two tie votes. Different votes, including a preference and a tie, give a split decision.";
+}
+function render(){
+  const [slug,mode]=location.hash.slice(1).split("/");
+  current=cases.find(record=>record.slug===slug)||start;
+  const scored=current.status==="scored";
+  shown=mode==="revealed"&&scored;
+  if(!visible.includes(current)||(!shown&&scored&&!["all","scored"].includes(filter))){filter="all";visible=cases}
+  const index=visible.indexOf(current);
+  for(const tab of get("filters").children)tab.setAttribute("aria-pressed",String(tab.dataset.filter===filter));
+  get("pick").replaceChildren(...visible.map(r=>new Option(r.function,r.slug)));get("pick").value=current.slug;
+  get("position").textContent=(index+1)+" of "+visible.length;
+  get("prev").disabled=index===0;get("next").disabled=index===visible.length-1;
+  get("name").textContent=current.function+"()";
+  get("origin").textContent=current.origin;
+  document.title=current.function+" · wanna-split";
+  get("reveal").hidden=get("views").hidden=!scored;
+  get("reveal").setAttribute("aria-pressed",String(shown));
+  get("reveal").querySelector("span").textContent=shown?"Hide results":"Reveal results";
+  get("empty").hidden=scored;
+  get("verdict").hidden=get("review").hidden=!shown;
+  get("guidance").hidden=(!shown&&scored)||!current.guidance;
+  get("guide").textContent=get("guidance").hidden?"":current.guidance;
+  for(const detail of document.querySelectorAll("details"))detail.open=false;
+  get("pair").hidden=get("hint").hidden=!scored;
+  if(scored){
+    panels();
+    if(shown)judge();
+    get("hint").textContent=shown?
+      current.checks+" behavior checks per version. "+current.note:
+      "Read both versions before revealing which one received wanna-split guidance. Line numbers refer to each rewrite.";
+  }else{
+    get("empty").textContent=(current.status==="abstained"?"":"This comparison could not be scored. ")+current.note;
+    get("source").open=true;
+  }
+  code(get("source").querySelector("pre"),current.source,true);
+  get("meta").textContent="Editor "+data.editor+"  ·  Judge "+data.judge+"  ·  "+data.style+" guidance. The judge reads both orders. Remaining cases include ties, split decisions and unscored inputs.";
+}
+function move(record,show){
+  const hash="#"+record.slug+(show?"/revealed":"");
+  if(hash===location.hash)render();else location.hash=hash;
+}
+function navigate(row){move(row,shown||!["all","scored"].includes(filter))}
+get("pick").onchange=e=>navigate(visible.find(r=>r.slug===e.target.value));
+get("prev").onclick=()=>navigate(visible[visible.indexOf(current)-1]);
+get("next").onclick=()=>navigate(visible[visible.indexOf(current)+1]);
+get("reveal").onclick=()=>move(current,!shown);
+get("caller").onclick=()=>setView(false);
+get("full").onclick=()=>setView(true);
+get("read").onclick=()=>{get("review").open=true;get("review").scrollIntoView({block:"start"});get("review").querySelector("summary").focus({preventScroll:true})};
+window.addEventListener("hashchange",render);render();
+</script>
+</body>
+</html>

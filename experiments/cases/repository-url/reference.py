@@ -1,0 +1,113 @@
+# rez_developer_packages 33d13d42 rez_batch_process/python/rez_batch_process/core/rez_git.py
+def get_repository_url(package):
+    """Get the git repository location (url or file path) of a Rez package.
+
+    Args:
+        package (:class:`rez.packages_.Package`):
+            The object that should either have a git repository defined
+            or is itself inside of a git repository.
+
+    Raises:
+        :class:`.exceptions.NoRepositoryRemote`:
+            If `package` is a valid Rez package but doesn't point to a
+            remote repository.
+
+    Returns:
+        str:
+            The git repository url, if found. Usually, this function
+            will either always return or error out.
+
+    """
+    try:
+        url = package.revision["push_url"]
+
+        # If the package was released, it should have a URL
+        if url:
+            return url
+    except KeyError:
+        # Very old Rez packages don't have push information
+        raise exceptions.InvalidPackage(
+            package,
+            finder.get_package_root(package),
+            'Package "{package}" has no repository URL.'.format(package=package),
+        )
+    except (
+        # Happens when `package` is not the expected type
+        AttributeError,
+        TypeError,
+    ):
+        pass
+
+    repository = get_repository(package)
+
+    return get_repository_url_from_repository(repository)
+
+
+def get_repository(package):
+    """Get the git repository of a Rez package.
+
+    Args:
+        package (:class:`rez.packages_.Package`):
+            The object that should either have a git repository defined
+            or is itself inside of a git repository.
+
+    Raises:
+        :class:`.InvalidPackage`:
+            If the given `package` is somehow broken.
+        :class:`.exceptions.NoGitRepository:
+            If `package` is not from a git repository. This usually
+            happens when you install a Rez package using ``rez-pip`` or
+            another automated process.
+
+    Returns:
+        :class:`git.Repo`:
+            The git repository, if found. This function will either
+            always return something or error out.
+
+    """
+    path = finder.get_package_root(package)
+
+    if not path:
+        raise exceptions.InvalidPackage(package, path, "no path on-disk.")
+
+    try:
+        return git.Repo(path, search_parent_directories=True)
+    except exc.InvalidGitRepositoryError:  # pylint: disable=no-member
+        try:
+            return _guess_repository_from_symlinks(path)
+        except (
+            RuntimeError,
+            exc.InvalidGitRepositoryError,  # pylint: disable=no-member
+        ):
+            raise exceptions.NoGitRepository(
+                package, path, "is not in a Git repository."
+            )
+
+
+def get_repository_url_from_repository(repository):
+    """Get the website URL or file path from a clone git repository.
+
+    Args:
+        repository (:class:`git.Repo`):
+            The repository that, presumably, has a remote URL / file path.
+
+    Raises:
+        :class:`exceptions.NoRepositoryRemote:
+            The given repository has no remote URL.
+
+    Returns:
+        str: The found URL.
+
+    """
+    remotes = repository.remotes
+
+    try:
+        origin = remotes.origin
+    except AttributeError:
+        raise exceptions.NoRepositoryRemote(
+            'No remote origin could be found for "{repository}".'.format(
+                repository=repository
+            )
+        )
+
+    return list(origin.urls)[0]

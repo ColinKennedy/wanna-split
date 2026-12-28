@@ -1,0 +1,197 @@
+"""Compare VersionCommand.handle traces on the inspected source and four edits."""
+
+from dataclasses import dataclass
+from itertools import product
+from types import CodeType, MappingProxyType, SimpleNamespace
+
+_BUILTINS = MappingProxyType(
+    {
+        "__build_class__": __build_class__,
+        "int": int,
+        "str": str,
+        "dict": dict,
+        "staticmethod": staticmethod,
+    }
+)
+
+
+@dataclass(frozen=True)
+class Case:
+    """Select command flags, document layout and optional observable fields."""
+
+    request: str | None
+    short: bool
+    dry_run: bool = False
+    next_phase: bool = False
+    layout: str = "both"
+    trace_text: bool = False
+    trace_package: bool = False
+
+
+_FLAGS = (False, True)
+_LAYOUTS = (
+    "both",
+    "project-only",
+    "poetry-only",
+    "neither",
+    "no-project",
+    "no-tool",
+    "no-poetry",
+    "empty",
+    "shared",
+)
+CASES = (
+    *(Case(request, short) for request, short in product((None, ""), _FLAGS)),
+    *(Case("minor", short, True, phase) for short, phase in product(_FLAGS, repeat=2)),
+    *(
+        Case("patch", short, False, phase, layout)
+        for short, phase, layout in product(_FLAGS, _FLAGS, _LAYOUTS)
+    ),
+)
+
+
+@dataclass(frozen=True)
+class Observation:
+    """Save ordered calls and state even on a partial failure."""
+
+    outcome: tuple
+    events: tuple
+    messages: tuple[str, ...]
+    document: tuple
+    writes: tuple
+
+
+class Injected(Exception):
+    """Fail just before the selected callback takes effect."""
+
+
+def _snapshot(table: dict) -> tuple:
+    """Keep table identities and field values at this point in the trace."""
+    fields = tuple(
+        (key, _snapshot(value) if isinstance(value, dict) else value)
+        for key, value in table.items()
+    )
+    return getattr(table, "label", "copy"), fields
+
+
+def _document(layout: str, record) -> dict:
+    """Make fresh metadata with optional fields and a shared-table case."""
+
+    class Table(dict):
+        def __init__(self, label, **fields):
+            super().__init__(fields)
+            self.label = label
+
+        def get(self, key, default=None):
+            record("get", self.label, key)
+            return super().get(key, default)
+
+        def __contains__(self, key):
+            record("contains", self.label, key)
+            return super().__contains__(key)
+
+        def __setitem__(self, key, value):
+            record("set", self.label, key, value)
+            super().__setitem__(key, value)
+
+    if layout == "empty":
+        return Table("root")
+    project = Table("project", name="demo", version="1.2.3")
+    poetry = (
+        project
+        if layout == "shared"
+        else Table("poetry", version="", description="keep")
+    )
+    tool = Table("tool", poetry=poetry)
+    root = Table("root", project=project, tool=tool, untouched=True)
+    if layout in ("poetry-only", "neither"):
+        del project["version"]
+    if layout in ("project-only", "neither"):
+        del poetry["version"]
+    if layout == "no-project":
+        del root["project"]
+    if layout == "no-tool":
+        del root["tool"]
+    if layout == "no-poetry":
+        del tool["poetry"]
+    return root
+
+
+def observe(program: CodeType, case: Case, fail_at: int = 0) -> Observation:
+    """Run one verified command with fresh inputs, retaining partial state on failure."""
+    events, messages, writes = [], [], []
+
+    def record(*event):
+        events.append(event)
+        if len(events) == fail_at:
+            raise Injected(event[0])
+
+    document = _document(case.layout, record)
+    options = {
+        "short": case.short,
+        "dry-run": case.dry_run,
+        "next-phase": case.next_phase,
+    }
+
+    def write(content):
+        state = _snapshot(content)
+        record("write", content is document, state)
+        writes.append(state)
+
+    def respond(result, *event):
+        record(*event)
+        return result
+
+    def line(message):
+        record("line", message)
+        messages.append(message)
+
+    class Version:
+        def __init__(self, text):
+            self.value = text
+            if not case.trace_text:
+                self.text = text
+
+        def __getattr__(self, name):
+            if name == "text":
+                return respond(self.value, "version.text")
+            raise AttributeError(name)
+
+        def to_string(self):
+            return respond(self.value, "version.to_string")
+
+        def __str__(self):
+            return respond(self.value, "version.__str__")
+
+    def increment(current, requested, phase):
+        record("increment", current, requested, phase)
+        return Version("1.2.4rc1" if phase else "1.2.4")
+
+    package = SimpleNamespace(pretty_name="demo", pretty_version="1.2.3")
+
+    class Poetry(SimpleNamespace):
+        def __getattr__(self, name):
+            if name == "package":
+                return respond(package, "poetry.package")
+            raise AttributeError(name)
+
+    namespace = {"__builtins__": _BUILTINS, "__name__": "reviewed"}
+    exec(program, namespace)  # noqa: S102
+    command = namespace["VersionCommand"]()
+    command.argument = lambda key: respond(case.request, "argument", key)
+    command.option = lambda key: respond(options[key], "option", key)
+    command.increment_version = increment
+    command.line = line
+    command.poetry = Poetry(
+        file=SimpleNamespace(read=lambda: respond(document, "read"), write=write)
+    )
+    if not case.trace_package:
+        command.poetry.package = package
+    try:
+        result = command.handle()
+        outcome = ("return", type(result).__name__, result)
+    except Injected as error:
+        outcome = ("raise", type(error).__name__, str(error))
+    return Observation(
+        outcome, tuple(events), tuple(messages), _snapshot(document), tuple(writes)
+    )

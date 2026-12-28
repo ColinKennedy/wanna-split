@@ -1,0 +1,6 @@
+{
+  "source": {
+    "found": [[7, 21], [33, 37]],
+    "reason": "Finds the first helper. The second needs two inputs and has no result, so only its last branch is suggested."
+  }
+}

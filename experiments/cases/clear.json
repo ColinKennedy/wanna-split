@@ -1,0 +1,155 @@
+{
+  "clear": {
+    "absolute-imports": [
+      "_make_absolute"
+    ],
+    "archive": [
+      "_get_tar_path",
+      "_copy"
+    ],
+    "cache-daemon": [
+      "_init_logging",
+      "_run_caching_step"
+    ],
+    "cached-root": [
+      "_get_cached_root"
+    ],
+    "command-branch": [
+      "_get_unique_branch"
+    ],
+    "comments": [
+      "_get_inline_comment"
+    ],
+    "cycles": [
+      "_cycled_detail_from_graph",
+      "_conflicted_detail_from_graph"
+    ],
+    "dependencies": [
+      "get_imported_namespaces",
+      "_get_source_paths"
+    ],
+    "dist-dependencies": [
+      "convert_requirement"
+    ],
+    "domain-states": [
+      "_get_first_layer",
+      "_make_states"
+    ],
+    "duplicate-requires": [
+      "_get_duplicates",
+      "_get_duplicates_message"
+    ],
+    "eggs": [
+      "_resolve_rez_path"
+    ],
+    "github-pull-request": [
+      "_get_github_url_data",
+      "_convert_to_github_user_names",
+      "_get_reviewers"
+    ],
+    "help": [
+      "_get_inner_list_entries"
+    ],
+    "ignored-packages": [
+      "_split_the_ignored_packages"
+    ],
+    "import-mover": [
+      "_parse_arguments",
+      "_expand",
+      "_expand 2",
+      "_make_absolute",
+      "_check_namespaces"
+    ],
+    "insert-attribute": [
+      "_find_nearest_node_index",
+      "_adjust_prefix"
+    ],
+    "intersphinx-mapping": [
+      "_replace_inline",
+      "_append_to_end"
+    ],
+    "levels": [
+      "_get_query_type"
+    ],
+    "links": [
+      "find_intersphinx_links"
+    ],
+    "package-help": [
+      "_resolve_matches"
+    ],
+    "phase-finalise": [
+      "_get_minimal_graph",
+      "_get_dependency_order"
+    ],
+    "plugins": [
+      "_has_checker_interface",
+      "_has_context_interface"
+    ],
+    "publish-message": [
+      "parse_host_and_port"
+    ],
+    "remove-comma": [
+      "_get_parents_up_to_import_from"
+    ],
+    "repository-url": [
+      "get_repository",
+      "get_repository_url_from_repository"
+    ],
+    "swap-packages": [
+      "_remove_deprecated_packages"
+    ],
+    "symlinks": [
+      "make_symlinks"
+    ],
+    "timestamps": [
+      "_calc_first_after"
+    ],
+    "version-bump": [
+      "_bump_version",
+      "_write_package_to_disk"
+    ]
+  },
+  "missed": {
+    "duplicate-requires": [
+      "_get_duplicates_message"
+    ],
+    "import-mover": [
+      "_check_namespaces"
+    ],
+    "insert-attribute": [
+      "_adjust_prefix"
+    ],
+    "phase-finalise": [
+      "_get_dependency_order"
+    ],
+    "publish-message": [
+      "parse_host_and_port"
+    ],
+    "swap-packages": [
+      "_remove_deprecated_packages"
+    ],
+    "version-bump": [
+      "_bump_version"
+    ]
+  },
+  "either_edge": {
+    "batch-report": {
+      "_print_ignored": "The caller prints a blank line after each section. It could move along.",
+      "_print_skips": "The caller prints a blank line after each section. It could move along.",
+      "_print_invalids": "The caller prints a blank line after each section. It could move along.",
+      "_print_missing": "The caller prints a blank line after each section. It could move along."
+    },
+    "command-branch": {
+      "_get_pull_request_body": "Its first line only exists because the helper ignores an argument."
+    },
+    "pip-install": {
+      "_validate_tar_location": "Its last line stores the result on an argument, which the caller could do."
+    },
+    "shared-namespaces": {
+      "_make_shared_namespace": "It fills the body of an if. The condition could move along."
+    },
+    "test-request": {
+      "_expand_requirements": "It ends in a log line, which the caller could write."
+    }
+  }
+}

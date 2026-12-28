@@ -1,0 +1,10 @@
+{
+  "source": {
+    "found": [[12, 18], [23, 29]],
+    "reason": "Finds two of the three helpers. The first hides no name of its own and scores just below the bar."
+  },
+  "reference": {
+    "found": [[17, 32]],
+    "reason": "The range is the whole loop and one of the two lookups before it."
+  }
+}

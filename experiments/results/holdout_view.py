@@ -1,0 +1,159 @@
+"""Build an offline holdout comparison from reviewed JSON. Never run the snippets."""
+
+import argparse
+import ast
+import hashlib
+import io
+import json
+import keyword
+import re
+import tokenize
+from pathlib import Path
+
+_HERE = Path(__file__).parent
+_ARMS = ("guided", "unaided")
+_CHOICE = (*_ARMS, "tie")
+_FUNCTIONS = (ast.FunctionDef, ast.AsyncFunctionDef)
+
+
+def _highlight(lines: list[str], source: str) -> list[list]:
+    """Map Python tokens to UTF-16 offsets so JS can slice the unmodified lines."""
+    spans: list[list] = [[] for line in lines]
+    previous = ""
+    for token in tokenize.generate_tokens(io.StringIO(source).readline):
+        kind = {
+            tokenize.NUMBER: "number",
+            tokenize.STRING: "string",
+            tokenize.COMMENT: "comment",
+        }.get(token.type)
+        if token.type == tokenize.NAME:
+            if keyword.iskeyword(token.string):
+                kind = "keyword"
+            elif previous in ("def", "class"):
+                kind = "definition"
+        previous = token.string
+        if kind:
+            start, left = token.start
+            end, right = token.end
+            for number in range(start, end + 1):
+                line = lines[number - 1]
+                a = left if number == start else 0
+                b = right if number == end else len(line)
+                if b > a:
+                    spans[number - 1].append(
+                        (
+                            len(line[:a].encode("utf-16-le")) // 2,
+                            len(line[:b].encode("utf-16-le")) // 2,
+                            kind,
+                        )
+                    )
+    return spans
+
+
+def _module(source: str, function: str) -> dict:
+    """Find the entry point and preserve full file coordinates, including decorators."""
+    lines = source.replace("\r\n", "\n").rstrip("\n").split("\n")
+    tree = ast.parse(source)
+    functions = tuple(node for node in ast.walk(tree) if isinstance(node, _FUNCTIONS))
+    caller = next(
+        (node for node in functions if node.name == function.rsplit(".", 1)[-1]), None
+    )
+    if caller is None:
+        raise ValueError(f"Could not find {function}")
+    doc = caller.body[0]
+    # Keep the signature and any statement sharing the final line visible.
+    fold = (
+        ast.get_docstring(caller) is not None
+        and doc.lineno > caller.lineno
+        and not lines[doc.lineno - 1][: doc.col_offset].strip()
+        and not lines[doc.end_lineno - 1].encode()[doc.end_col_offset :].strip()
+    )
+    return {
+        "doc": (doc.lineno, doc.end_lineno) if fold else None,
+        "lines": lines,
+        "spans": _highlight(lines, source),
+        "start": min(node.lineno for node in (caller, *caller.decorator_list)),
+        "end": caller.end_lineno,
+        "helpers": [
+            (node.name, node.lineno) for node in functions if node is not caller
+        ],
+    }
+
+
+def _case(record: dict) -> dict:
+    """Keep the source and findings visible even when no valid pair exists."""
+    slug = record["slug"]
+    if not re.fullmatch(r"[a-zA-Z0-9_.-]+", slug):
+        raise ValueError(f"Invalid case slug {slug!r}")
+    case = {
+        key: record[key] for key in ("slug", "origin", "function", "status", "note")
+    }
+    case["source"] = _module(record["source"], record["function"])
+    case["guidance"] = record.get("guidance", "")
+    if record["status"] != "scored":
+        return case
+    for arm in _ARMS:
+        case[arm] = _module(record[arm], record["function"])
+    # Stable ordering independent of the grade, including across shared links.
+    case["first"] = _ARMS[hashlib.sha256(slug.encode()).digest()[0] % 2]
+    case["checks"] = record["checks"]
+    first, second = record["votes"]
+    if {first["guided_first"], second["guided_first"]} != {True, False}:
+        raise ValueError(f"Missing reversed order in {slug}")
+    for axis, key in (
+        ("winner", "outcome"),
+        ("caller", "caller_outcome"),
+        ("implementation", "implementation_outcome"),
+    ):
+        a, b = first[axis], second[axis]
+        outcome = a if a == b else "disagreement"
+        if a not in _CHOICE or b not in _CHOICE or record[key] != outcome:
+            raise ValueError(f"Invalid {axis} verdict in {slug}")
+        case[key] = outcome
+    fields = (
+        "guided_first",
+        "winner",
+        "caller",
+        "implementation",
+        "reason",
+        "risk",
+        "caller_reason",
+        "implementation_reason",
+    )
+    case["votes"] = [{key: vote[key] for key in fields} for vote in (first, second)]
+    return case
+
+
+def build(data: dict) -> str:
+    """Embed only display data, escaping every less-than sign in the JSON payload."""
+    cases = [_case(item) for item in data["cases"]]
+    if not cases or len({item["slug"] for item in cases}) != len(cases):
+        raise ValueError("Expected one or more unique cases")
+    report = {key: data[key] for key in ("editor", "judge", "style")}
+    report["cases"] = cases
+    report["license"] = (_HERE.parent / "holdout" / "stdlib" / "LICENSE.txt").read_text(
+        encoding="utf8"
+    )
+    payload = json.dumps(report, ensure_ascii=False, separators=(",", ":")).replace(
+        "<", "\\u003c"
+    )
+    template = (_HERE / "holdout_view.html.template").read_text(encoding="utf8")
+    return template.replace("__DATA__", payload)
+
+
+def main() -> None:
+    """Publish the report next to the input, or at a supplied output path."""
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--input", type=Path, default=_HERE / "holdout.json")
+    parser.add_argument("--output", type=Path)
+    args = parser.parse_args()
+    output = args.output or args.input.with_suffix(".html")
+    if output.resolve() == args.input.resolve():
+        parser.error("Output must be different from input")
+    report = build(json.loads(args.input.read_text(encoding="utf-8-sig")))
+    output.write_text(report, encoding="utf8", newline="\n")
+    print(f"Wrote {output}")
+
+
+if __name__ == "__main__":
+    main()

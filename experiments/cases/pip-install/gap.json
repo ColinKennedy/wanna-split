@@ -1,0 +1,10 @@
+{
+  "source": {
+    "found": [[15, 33]],
+    "reason": "Joins three small helpers into one range. The first stores its result on an argument, and the last sets its result inside a `with` that could hide an error."
+  },
+  "reference": {
+    "found": [[25, 46]],
+    "reason": "The range prepares and runs the installation."
+  }
+}

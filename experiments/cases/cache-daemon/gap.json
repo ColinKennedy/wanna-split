@@ -1,0 +1,6 @@
+{
+  "reference": {
+    "found": [[11, 26]],
+    "reason": "The range joins the logger, the state and the endless loop, which is everything but the cleanup at the end."
+  }
+}

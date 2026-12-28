@@ -1,0 +1,6 @@
+{
+  "source": {
+    "found": [[25, 37]],
+    "reason": "Finds the second helper. The first hides little, and nothing connects its first line to the rest."
+  }
+}

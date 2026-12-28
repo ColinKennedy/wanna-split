@@ -1,0 +1,102 @@
+[
+  {
+    "slug": "move-options",
+    "function": "parse_arguments",
+    "origin": "rez_developer_packages 33d13d42 move_break/python/move_break/cli.py:109-156"
+  },
+  {
+    "slug": "replacement-span",
+    "function": "get_replacement_indices",
+    "origin": "rez_developer_packages 33d13d42 move_break/python/move_break/core/import_helper.py:9-42"
+  },
+  {
+    "slug": "expand-paths",
+    "function": "expand_paths",
+    "origin": "rez_developer_packages 33d13d42 move_break/python/move_break/finder.py:24-71"
+  },
+  {
+    "slug": "changed-packages",
+    "function": "_get_packages_which_must_be_changed",
+    "origin": "rez_developer_packages 33d13d42 rez_batch_plugins/python/rez_batch_plugins/plugins/move_imports.py:233-278"
+  },
+  {
+    "slug": "has-documentation",
+    "function": "has_documentation",
+    "origin": "rez_developer_packages 33d13d42 rez_batch_process/python/rez_batch_process/core/plugins/conditional.py:49-110"
+  },
+  {
+    "slug": "definition-search",
+    "function": "_find_package_definitions",
+    "origin": "rez_developer_packages 33d13d42 rez_batch_process/python/rez_batch_process/core/worker.py:70-145"
+  },
+  {
+    "slug": "namespace-argument",
+    "function": "_validate_text",
+    "origin": "rez_developer_packages 33d13d42 rez_build_helper/python/rez_build_helper/argparse_action.py:114-151"
+  },
+  {
+    "slug": "build-entry",
+    "function": "main",
+    "origin": "rez_developer_packages 33d13d42 rez_build_helper/python/rez_build_helper/cli.py:100-135"
+  },
+  {
+    "slug": "test-dictionary",
+    "function": "_get_tests_data",
+    "origin": "rez_developer_packages 33d13d42 rez_industry/python/rez_industry/core/adapters/tests_adapter.py:257-309"
+  },
+  {
+    "slug": "nearest-node",
+    "function": "_find_nearest_node_index",
+    "origin": "rez_developer_packages 33d13d42 rez_industry/python/rez_industry/core/convention.py:68-108"
+  },
+  {
+    "slug": "adapter-validation",
+    "function": "_validate",
+    "origin": "rez_developer_packages 33d13d42 rez_industry/python/rez_industry/core/parser.py:18-61"
+  },
+  {
+    "slug": "lint-run",
+    "function": "lint",
+    "origin": "rez_developer_packages 33d13d42 rez_lint/python/rez_lint/cli.py:188-275"
+  },
+  {
+    "slug": "module-attribute",
+    "function": "_module_has_attribute",
+    "origin": "rez_developer_packages 33d13d42 rez_python_compatibility/python/python_compatibility/dependency_analyzer.py:64-111"
+  },
+  {
+    "slug": "object-namespace",
+    "function": "get_namespace",
+    "origin": "rez_developer_packages 33d13d42 rez_python_compatibility/python/python_compatibility/imports.py:141-201"
+  },
+  {
+    "slug": "path-parts",
+    "function": "split_path_asunder",
+    "origin": "rez_developer_packages 33d13d42 rez_python_compatibility/python/python_compatibility/pathrip.py:40-93"
+  },
+  {
+    "slug": "configuration-file",
+    "function": "get_conf_file",
+    "origin": "rez_developer_packages 33d13d42 rez_python_compatibility/python/python_compatibility/sphinx/conf_manager.py:94-131"
+  },
+  {
+    "slug": "build-package",
+    "function": "_build",
+    "origin": "rez_developer_packages 33d13d42 rez_utilities/python/rez_utilities/creator.py:20-85"
+  },
+  {
+    "slug": "nearest-package",
+    "function": "get_nearest_rez_package",
+    "origin": "rez_developer_packages 33d13d42 rez_utilities/python/rez_utilities/finder.py:52-90"
+  },
+  {
+    "slug": "repository-guess",
+    "function": "_guess_repository_from_symlinks",
+    "origin": "rez_developer_packages 33d13d42 rez_utilities_git/python/rez_utilities_git/gitter.py:16-63"
+  },
+  {
+    "slug": "apidoc-check",
+    "function": "check",
+    "origin": "rez_developer_packages 33d13d42 sphinx_apidoc_check/python/sphinx_apidoc_check/cli.py:70-139"
+  }
+]

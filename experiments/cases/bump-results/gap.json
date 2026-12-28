@@ -1,0 +1,10 @@
+{
+  "source": {
+    "found": [[5, 10], [23, 28]],
+    "reason": "Suggests the two builds instead, which are written the same way twice. Both copies of the helper use `paths`, so neither hides a name of its own. The second also changes a result inside a `with` that could hide an error."
+  },
+  "reference": {
+    "found": [[28, 34], [48, 56]],
+    "reason": "This caller still writes out the build step twice. Each range is one of them."
+  }
+}

@@ -1,0 +1,658 @@
+{
+  "editor": "claude-haiku-5-5",
+  "judge": "claude-sonnet-5-6",
+  "rubric": "../judge-v2.md",
+  "source": "def send_alerts(batch, config, send):\n    raw = batch[\"target\"]\n    cleaned = raw.strip().lower()\n    aliases = config[\"aliases\"]\n    channel = aliases.get(cleaned, cleaned)\n    destinations = config[\"destinations\"]\n    endpoint = destinations[channel]\n\n    seen = set()\n    lines = []\n    for event in batch[\"events\"]:\n        if event[\"level\"] < config[\"threshold\"]:\n            continue\n        key = event[\"id\"]\n        if key in seen:\n            continue\n        seen.add(key)\n        title = event[\"title\"].strip()\n        lines.append(f\"{key}: {title}\")\n\n    if not lines:\n        return 0\n    limit = config[\"limit\"]\n    for start in range(0, len(lines), limit):\n        chunk = lines[start : start + limit]\n        send(endpoint, \"\\n\".join(chunk))\n    return len(lines)\r\n",
+  "checks_per_candidate": 101,
+  "shared_request": "revise this function for readability\n\nReturn only the complete Python module without Markdown. Preserve behavior, evaluation order and public API. Assume existing globals are provided. Do not add imports.\n\n",
+  "deep": {
+    "appended_text": {
+      "previous": "\nRTB: Consider these private helpers (original line numbers). Preserve behavior and evaluation order.\nLet the caller describe the steps and final decision. Name each helper for the result or rule it owns. Skip any split that adds indirection without clarifying the caller.\nConsider the outer operation first. Its caller sees one call for the entire range. Further splits are optional and belong inside that operation. If you skip a parent, skip its children.\nsend_alerts\nPlan 1\nCalls in send_alerts\nLines 2-7: (batch, config) -> endpoint\n  Keep internal: aliases, channel, cleaned, destinations, raw\nLines 9-19: (batch, config) -> lines\n  Keep internal: event, key, seen, title\nInside the private helper for lines 2-7 only\n  Lines 2-5: (batch, config) -> channel\n    Keep internal: aliases, cleaned, raw\n",
+      "fixed": "\nRTB: Consider these private helpers (original line numbers). Preserve behavior and evaluation order.\nLet the caller describe the steps and final decision. Name each helper for the result or rule it owns. Skip any split that adds indirection without clarifying the caller.\nConsider the outer operation first. Its caller sees one call for the entire range. Further splits are optional and belong inside that operation. If you skip a parent, skip its children.\nsend_alerts\nPlan 1\nCalls in send_alerts\nLines 2-7: (batch, config) -> endpoint\n  Keep internal: aliases, channel, cleaned, destinations, raw\nLines 9-19: (batch, config) -> lines\n  Keep internal: event, key, seen, title\nLines 23-26: (config, endpoint, lines, send) -> call for side effects in place\n  Keep internal: chunk, limit, start\nInside the private helper for lines 2-7 only\n  Lines 2-5: (batch, config) -> channel\n    Keep internal: aliases, cleaned, raw\n",
+      "unaided": ""
+    },
+    "trials": [
+      {
+        "trial": 1,
+        "edits": {
+          "previous": {
+            "module": "def _resolve_channel(batch, config):\n    target = batch[\"target\"]\n    normalized = target.strip().lower()\n    aliases = config[\"aliases\"]\n    return aliases.get(normalized, normalized)\n\n\ndef _resolve_endpoint(batch, config):\n    channel = _resolve_channel(batch, config)\n    destinations = config[\"destinations\"]\n    return destinations[channel]\n\n\ndef _collect_alert_lines(batch, config):\n    seen_ids = set()\n    lines = []\n    for event in batch[\"events\"]:\n        if event[\"level\"] < config[\"threshold\"]:\n            continue\n        event_id = event[\"id\"]\n        if event_id in seen_ids:\n            continue\n        seen_ids.add(event_id)\n        title = event[\"title\"].strip()\n        lines.append(f\"{event_id}: {title}\")\n    return lines\n\n\ndef send_alerts(batch, config, send):\n    endpoint = _resolve_endpoint(batch, config)\n    lines = _collect_alert_lines(batch, config)\n\n    if not lines:\n        return 0\n\n    limit = config[\"limit\"]\n    for start in range(0, len(lines), limit):\n        chunk = lines[start : start + limit]\n        send(endpoint, \"\\n\".join(chunk))\n    return len(lines)\n",
+            "batching_helper": null
+          },
+          "fixed": {
+            "module": "def _resolve_channel(batch, config):\n    raw = batch[\"target\"]\n    cleaned = raw.strip().lower()\n    aliases = config[\"aliases\"]\n    return aliases.get(cleaned, cleaned)\n\n\ndef _resolve_endpoint(batch, config):\n    channel = _resolve_channel(batch, config)\n    destinations = config[\"destinations\"]\n    return destinations[channel]\n\n\ndef _collect_lines(batch, config):\n    seen = set()\n    lines = []\n    for event in batch[\"events\"]:\n        if event[\"level\"] < config[\"threshold\"]:\n            continue\n        key = event[\"id\"]\n        if key in seen:\n            continue\n        seen.add(key)\n        title = event[\"title\"].strip()\n        lines.append(f\"{key}: {title}\")\n    return lines\n\n\ndef _send_in_chunks(config, endpoint, lines, send):\n    limit = config[\"limit\"]\n    for start in range(0, len(lines), limit):\n        chunk = lines[start : start + limit]\n        send(endpoint, \"\\n\".join(chunk))\n\n\ndef send_alerts(batch, config, send):\n    endpoint = _resolve_endpoint(batch, config)\n    lines = _collect_lines(batch, config)\n    if not lines:\n        return 0\n    _send_in_chunks(config, endpoint, lines, send)\n    return len(lines)\n",
+            "batching_helper": "_send_in_chunks"
+          },
+          "unaided": {
+            "module": "def send_alerts(batch, config, send):\n    raw_target = batch[\"target\"]\n    normalized_target = raw_target.strip().lower()\n    aliases = config[\"aliases\"]\n    channel = aliases.get(normalized_target, normalized_target)\n    destinations = config[\"destinations\"]\n    endpoint = destinations[channel]\n\n    seen_ids = set()\n    message_lines = []\n    for event in batch[\"events\"]:\n        if event[\"level\"] < config[\"threshold\"]:\n            continue\n        event_id = event[\"id\"]\n        if event_id in seen_ids:\n            continue\n        seen_ids.add(event_id)\n        title = event[\"title\"].strip()\n        message_lines.append(f\"{event_id}: {title}\")\n\n    if not message_lines:\n        return 0\n\n    chunk_size = config[\"limit\"]\n    for start in range(0, len(message_lines), chunk_size):\n        chunk = message_lines[start : start + chunk_size]\n        send(endpoint, \"\\n\".join(chunk))\n    return len(message_lines)\n",
+            "batching_helper": null
+          }
+        },
+        "judgments": {
+          "previous_vs_unaided": {
+            "overall": "previous",
+            "votes": [
+              {
+                "A": "previous",
+                "B": "unaided",
+                "caller": "previous",
+                "implementation": "unaided",
+                "winner": "previous",
+                "caller_reason": "A's `send_alerts` reads as resolve the endpoint, collect the lines, return 0 if there are none, then send in chunks and return the count, so alias and lookup mechanics can be skipped, while B makes the reader work through them and the filtering loop first. A's drawback is that `_collect_alert_lines` does not reveal the threshold filter or ID deduplication, so a reader must open it to know exactly what the returned count means.",
+                "implementation_reason": "To change target normalization (for example, `lower` to `casefold`), B edits the opening lines of `send_alerts`, where the input and its use in the lookup are visible together. A requires going through `_resolve_endpoint` to `_resolve_channel`, a two-level chain that forwards `batch` and `config` for a few lines of lookup.",
+                "reason": "A's clearer entry point outweighs its modest extra navigation for routing changes. B is direct to edit, but its caller mixes routing, selection and delivery mechanics in one body.",
+                "risk": "Neither rewrite appears to change behavior. Both keep the original's handling of a bad `limit`: zero raises `ValueError`, and a negative value sends nothing but still returns the line count."
+              },
+              {
+                "A": "unaided",
+                "B": "previous",
+                "caller": "previous",
+                "implementation": "tie",
+                "winner": "previous",
+                "caller_reason": "B's `send_alerts` shows resolving the endpoint, collecting lines, returning early if there are none, then sending in chunks and returning the line count, while A makes the reader work through normalization, alias lookup and the filtering loop first. B's `_collect_alert_lines` name does not reveal the threshold filter or first-ID-wins deduplication, so a reader must open it to know exactly what the returned count means.",
+                "implementation_reason": "Changing deduplication to key on ID plus title means editing the `seen_ids` logic inline in A's `send_alerts` or in B's `_collect_alert_lines`, with the same understanding of stripping and line formatting needed in both. B gives a tighter scope at the cost of one navigation step, which is no meaningful difference; its `_resolve_endpoint` to `_resolve_channel` layering would add hops for an alias-rule change but is not on this path.",
+                "reason": "B wins on following the caller because target resolution and line building can mostly be understood from their names and inputs without coordinating their internals. That outweighs the hidden filtering detail and the somewhat unnecessary two-level endpoint resolution.",
+                "risk": "Neither rewrite appears to change behavior, including resolving the endpoint before reading events. Both inherit the original's limit handling: zero raises an error when there are lines, and a negative limit sends nothing but still returns the line count."
+              }
+            ]
+          },
+          "fixed_vs_unaided": {
+            "overall": "fixed",
+            "votes": [
+              {
+                "A": "fixed",
+                "B": "unaided",
+                "caller": "fixed",
+                "implementation": "fixed",
+                "winner": "fixed",
+                "caller_reason": "A's `send_alerts` shows the sequence at a glance (resolve the endpoint, collect lines, return 0 if there are none, send in chunks, return the line count), while B makes the reader work through normalization, deduplication and slicing to see it. A's weakness is that `_collect_lines` hides threshold filtering and ID deduplication, so a reader must open it to know what the returned count means.",
+                "implementation_reason": "To change the duplicate-event rule, A leads to `_collect_lines`, a self-contained operation from batch and config to lines, while B requires editing the same clear loop inside `send_alerts`, between endpoint lookup and delivery. A's advantage is modest, and its `_resolve_endpoint` to `_resolve_channel` hop would add needless navigation for a target-resolution change.",
+                "reason": "A gives a clearer entry point and a well-bounded place to change event selection. This outweighs its vague `_collect_lines` name and extra channel-resolution layer, whereas B's advantage is that every rule is visible in one place.",
+                "risk": "none"
+              },
+              {
+                "A": "unaided",
+                "B": "fixed",
+                "caller": "fixed",
+                "implementation": "fixed",
+                "winner": "fixed",
+                "caller_reason": "B's `send_alerts` shows the job directly (resolve the endpoint, collect lines, return 0 if there are none, otherwise send in chunks and return the line count), while A makes the reader work through target normalization, filtering, deduplication and slicing. B's one gap is that `_collect_lines` does not reveal level filtering or ID deduplication, so a reader must open it to know exactly what the returned count means.",
+                "implementation_reason": "To change deduplication, for example from event ID to ID plus title, you edit `_collect_lines` in B, where the inputs and returned list bound the change, or the same loop in the middle of `send_alerts` in A. B's boundary is a modest advantage, and its extra `_resolve_endpoint` to `_resolve_channel` hop does not affect this rule.",
+                "reason": "B gives a clearer account of the operation and isolates the event-selection rules. This outweighs the hidden filtering and deduplication behind a generic helper name and the somewhat unnecessary two-level endpoint lookup.",
+                "risk": "none"
+              }
+            ]
+          },
+          "fixed_vs_previous": {
+            "overall": "fixed",
+            "votes": [
+              {
+                "A": "fixed",
+                "B": "previous",
+                "caller": "fixed",
+                "implementation": "tie",
+                "winner": "fixed",
+                "caller_reason": "A's `send_alerts` reads as resolve endpoint, collect lines, return 0 if empty, send in chunks, return the line count. B is equally clear up to delivery, then makes the reader work through the limit lookup, range stepping, slicing and newline joining, which need no caller coordination beyond what `_send_in_chunks` conveys.",
+                "implementation_reason": "Changing the batching rule, for example to cap message length in characters instead of line count, means editing `_send_in_chunks` in A or the final loop in `send_alerts` in B. Both keep the rule in one place with the same inputs (`config`, `endpoint`, `lines`, `send`), and the returned event count is unaffected.",
+                "reason": "A has a modest but real advantage at the entry point because delivery mechanics sit behind an accurately named operation, at little navigation cost. The two are otherwise essentially the same, including the two-level endpoint resolution and the line collection.",
+                "risk": "none"
+              },
+              {
+                "A": "previous",
+                "B": "fixed",
+                "caller": "fixed",
+                "implementation": "tie",
+                "winner": "fixed",
+                "caller_reason": "Both reduce endpoint resolution and line collection to clear calls, but B also states delivery as `_send_in_chunks(config, endpoint, lines, send)`, keeping the empty-result decision and returned line count easy to see. A makes the reader work through the limit lookup, range stepping, slicing and newline joining, although the caller only needs to know that the lines are sent in chunks.",
+                "implementation_reason": "Changing the batching rule from a line count to a maximum message length means editing the loop in A's `send_alerts` or in B's `_send_in_chunks`, which already receives `config`, `lines` and `send`. The work and failure behavior are essentially the same, and in both the returned line count stays separate from the loop.",
+                "reason": "B has a modest but real advantage at the entry point because its send helper owns one cohesive operation behind a clear name. The cost is one extra jump to see how `limit` and newline joining work, which does not make changing the rule materially harder.",
+                "risk": "None introduced by either rewrite. Both keep the original's lookup order, empty-result return and send behavior, including possible partial delivery if a later `send` call raises."
+              }
+            ]
+          }
+        }
+      },
+      {
+        "trial": 2,
+        "edits": {
+          "previous": {
+            "module": "def _resolve_channel(batch, config):\n    raw = batch[\"target\"]\n    cleaned = raw.strip().lower()\n    aliases = config[\"aliases\"]\n    return aliases.get(cleaned, cleaned)\n\n\ndef _resolve_endpoint(batch, config):\n    channel = _resolve_channel(batch, config)\n    destinations = config[\"destinations\"]\n    return destinations[channel]\n\n\ndef _collect_alert_lines(batch, config):\n    seen = set()\n    lines = []\n    for event in batch[\"events\"]:\n        if event[\"level\"] < config[\"threshold\"]:\n            continue\n        key = event[\"id\"]\n        if key in seen:\n            continue\n        seen.add(key)\n        title = event[\"title\"].strip()\n        lines.append(f\"{key}: {title}\")\n    return lines\n\n\ndef send_alerts(batch, config, send):\n    endpoint = _resolve_endpoint(batch, config)\n    lines = _collect_alert_lines(batch, config)\n\n    if not lines:\n        return 0\n\n    limit = config[\"limit\"]\n    for start in range(0, len(lines), limit):\n        chunk = lines[start : start + limit]\n        send(endpoint, \"\\n\".join(chunk))\n    return len(lines)\n",
+            "batching_helper": null
+          },
+          "unaided": {
+            "module": "def send_alerts(batch, config, send):\n    target = batch[\"target\"].strip().lower()\n    aliases = config[\"aliases\"]\n    channel = aliases.get(target, target)\n    destinations = config[\"destinations\"]\n    endpoint = destinations[channel]\n\n    lines = []\n    seen = set()\n    for event in batch[\"events\"]:\n        if event[\"level\"] < config[\"threshold\"]:\n            continue\n\n        event_id = event[\"id\"]\n        if event_id in seen:\n            continue\n        seen.add(event_id)\n\n        title = event[\"title\"].strip()\n        lines.append(f\"{event_id}: {title}\")\n\n    if not lines:\n        return 0\n\n    limit = config[\"limit\"]\n    for start in range(0, len(lines), limit):\n        chunk = lines[start:start + limit]\n        send(endpoint, \"\\n\".join(chunk))\n\n    return len(lines)\n",
+            "batching_helper": null
+          },
+          "fixed": {
+            "module": "def _resolve_channel(batch, config):\n    raw = batch[\"target\"]\n    cleaned = raw.strip().lower()\n    aliases = config[\"aliases\"]\n    return aliases.get(cleaned, cleaned)\n\n\ndef _resolve_endpoint(batch, config):\n    channel = _resolve_channel(batch, config)\n    destinations = config[\"destinations\"]\n    return destinations[channel]\n\n\ndef _collect_alert_lines(batch, config):\n    seen = set()\n    lines = []\n    for event in batch[\"events\"]:\n        if event[\"level\"] < config[\"threshold\"]:\n            continue\n        key = event[\"id\"]\n        if key in seen:\n            continue\n        seen.add(key)\n        title = event[\"title\"].strip()\n        lines.append(f\"{key}: {title}\")\n    return lines\n\n\ndef _send_in_chunks(endpoint, lines, config, send):\n    limit = config[\"limit\"]\n    for start in range(0, len(lines), limit):\n        chunk = lines[start : start + limit]\n        send(endpoint, \"\\n\".join(chunk))\n\n\ndef send_alerts(batch, config, send):\n    endpoint = _resolve_endpoint(batch, config)\n    lines = _collect_alert_lines(batch, config)\n    if not lines:\n        return 0\n    _send_in_chunks(endpoint, lines, config, send)\n    return len(lines)\n",
+            "batching_helper": "_send_in_chunks"
+          }
+        },
+        "judgments": {
+          "previous_vs_unaided": {
+            "overall": "previous",
+            "votes": [
+              {
+                "A": "previous",
+                "B": "unaided",
+                "caller": "previous",
+                "implementation": "previous",
+                "winner": "previous",
+                "caller_reason": "A's `send_alerts` reads as resolve endpoint, collect lines, stop if empty, send in chunks and return the line count, while B makes the reader pass through normalization, alias lookup and loop bookkeeping first. A's `_collect_alert_lines` name does hide the threshold filter and ID deduplication, so a reader who needs to know what counts toward the result must open it.",
+                "implementation_reason": "To change deduplication from event ID to ID plus level, A's edit stays in `_collect_alert_lines`, whose inputs and returned list make its boundary clear. B makes the same edit in the loop inside `send_alerts`, which is also easy to find but shares scope with endpoint resolution and delivery.",
+                "reason": "A gives a clearer view of the whole operation and keeps the filtering rules in one cohesive helper. Its extra hop from `_resolve_endpoint` to `_resolve_channel` adds some navigation for target-resolution changes, but that does not outweigh the simpler entry point.",
+                "risk": "none"
+              },
+              {
+                "A": "unaided",
+                "B": "previous",
+                "caller": "previous",
+                "implementation": "unaided",
+                "winner": "previous",
+                "caller_reason": "B's `send_alerts` reads as resolve the endpoint, collect the lines, return early if there are none, then send in chunks, so the reader can safely skip alias lookup that A spells out inline. The cost is that `_collect_alert_lines` does not reveal threshold filtering or ID deduplication, which A shows and which a reader must open the helper to learn in order to understand the returned count.",
+                "implementation_reason": "To change channel normalization (for example, to strip a leading `#`), A needs an edit to the first line of `send_alerts`, where its use in alias and destination lookup is visible. B requires going through `_resolve_endpoint` to `_resolve_channel`, a two-level path with forwarded `batch` and `config` for a very short lookup.",
+                "reason": "B's clearer separation of destination, content and delivery at the entry point outweighs the extra hop when changing channel rules. This is a modest advantage, since B hides the selection rules and its separate channel helper adds little.",
+                "risk": "none"
+              }
+            ]
+          },
+          "fixed_vs_unaided": {
+            "overall": "fixed",
+            "votes": [
+              {
+                "A": "fixed",
+                "B": "unaided",
+                "caller": "fixed",
+                "implementation": "tie",
+                "winner": "fixed",
+                "caller_reason": "A's `send_alerts` reads as resolve endpoint, collect lines, return 0 if there are none, send in chunks and return the line count, so alias mapping and deduplication can be skipped, although filtering and dedup are only implied by `_collect_alert_lines`. B makes the reader work through normalization, lookup, the filtering loop and chunking inline to recover the same sequence, with blank lines as the main help.",
+                "implementation_reason": "Changing deduplication (for example, keying on id plus title) means editing the loop in A's `_collect_alert_lines` or the same loop inside B's `send_alerts`; A needs one hop but isolates `seen` and `lines`, while B is direct but surrounded by routing and sending code, so the costs are about equal.",
+                "reason": "A gives a meaningfully clearer entry point, and its collection and chunking helpers have understandable inputs and outputs. The cost is a thin `_resolve_endpoint` to `_resolve_channel` chain that forwards the whole `batch` and `config`, which is minor compared with the gain for the caller.",
+                "risk": "None introduced by either rewrite: both preserve the original order, including endpoint lookup (and its possible KeyError) before events are processed, and `limit` being read only when there are lines to send."
+              },
+              {
+                "A": "unaided",
+                "B": "fixed",
+                "caller": "fixed",
+                "implementation": "tie",
+                "winner": "fixed",
+                "caller_reason": "B's `send_alerts` shows the job directly (resolve endpoint, collect lines, return 0 if none, send in chunks, return the line count), while A makes the reader work through alias lookup, filtering, deduplication and slicing. B's weakness is that `_collect_alert_lines` does not reveal threshold filtering or ID deduplication, so a reader must open it to know exactly what the returned count means.",
+                "implementation_reason": "Changing deduplication to use both ID and title means editing the same loop in A's `send_alerts` or B's `_collect_alert_lines`, including moving title stripping before the duplicate check. B isolates the rule behind clear inputs and a list result, but A's loop is also easy to find and self-contained, so the difference is negligible.",
+                "reason": "B wins on a clearer entry point, with sending and line preparation that the caller need not coordinate internally. This outweighs the hidden filtering rules and the small extra hop from `_resolve_endpoint` to `_resolve_channel`.",
+                "risk": "none"
+              }
+            ]
+          },
+          "fixed_vs_previous": {
+            "overall": "fixed",
+            "votes": [
+              {
+                "A": "fixed",
+                "B": "previous",
+                "caller": "fixed",
+                "implementation": "tie",
+                "winner": "fixed",
+                "caller_reason": "A's `send_alerts` reads as resolve endpoint, collect lines, return 0 if there are none, send in chunks and return the line count, and `_send_in_chunks` can safely be taken at its name. B is equally clear up to the empty check but then makes the reader work through limit lookup, slicing and newline joining, a modest extra load.",
+                "implementation_reason": "Changing chunking from a line-count limit to a character-length limit means editing `_send_in_chunks` in A or the loop at the end of `send_alerts` in B. A isolates the rule with explicit inputs while B needs no jump, and both leave the `len(lines)` result independent of how messages are split.",
+                "reason": "A has a small but real advantage at the entry point because delivery mechanics form one cohesive, accurately named step that the caller need not coordinate. Changing that rule costs about the same in both.",
+                "risk": "No behavioral difference from the original is apparent in either rewrite. All three inherit that a negative `limit` sends nothing yet returns a positive count, and that a `send` failure partway through leaves earlier chunks already sent."
+              },
+              {
+                "A": "previous",
+                "B": "fixed",
+                "caller": "fixed",
+                "implementation": "tie",
+                "winner": "fixed",
+                "caller_reason": "Both callers show endpoint resolution, line collection, the empty-result return of 0 and the returned line count, but B's `_send_in_chunks(endpoint, lines, config, send)` states delivery as a single step, while A makes the reader work through limit lookup, range stepping and slicing that need no caller coordination. The cost in B is that chunking by `config[\"limit\"]` is conveyed only by the helper's name and its `config` argument, and the newline joining requires opening it, though neither makes the call misleading.",
+                "implementation_reason": "For a change such as limiting each message by character length instead of line count, A edits the loop in `send_alerts` and B edits `_send_in_chunks`, whose inputs already include `config` and `send`. The returned count stays `len(lines)` in the caller in both, so the edit is essentially the same size and difficulty.",
+                "reason": "B gives a cleaner entry point by separating delivery mechanics from the job, sequence and result, and changing the chunking rule costs about the same in either version. The extra navigation in B is small and contained in one short helper.",
+                "risk": "none"
+              }
+            ]
+          }
+        }
+      },
+      {
+        "trial": 3,
+        "edits": {
+          "unaided": {
+            "module": "def send_alerts(batch, config, send):\n    target = batch[\"target\"].strip().lower()\n    channel = config[\"aliases\"].get(target, target)\n    endpoint = config[\"destinations\"][channel]\n\n    seen = set()\n    lines = []\n    for event in batch[\"events\"]:\n        if event[\"level\"] < config[\"threshold\"]:\n            continue\n        event_id = event[\"id\"]\n        if event_id in seen:\n            continue\n        seen.add(event_id)\n        title = event[\"title\"].strip()\n        lines.append(f\"{event_id}: {title}\")\n\n    if not lines:\n        return 0\n\n    limit = config[\"limit\"]\n    for start in range(0, len(lines), limit):\n        chunk = lines[start:start + limit]\n        send(endpoint, \"\\n\".join(chunk))\n    return len(lines)\n",
+            "batching_helper": null
+          },
+          "fixed": {
+            "module": "def _resolve_channel(batch, config):\n    raw = batch[\"target\"]\n    cleaned = raw.strip().lower()\n    aliases = config[\"aliases\"]\n    return aliases.get(cleaned, cleaned)\n\n\ndef _resolve_endpoint(batch, config):\n    channel = _resolve_channel(batch, config)\n    destinations = config[\"destinations\"]\n    return destinations[channel]\n\n\ndef _collect_alert_lines(batch, config):\n    seen = set()\n    lines = []\n    for event in batch[\"events\"]:\n        if event[\"level\"] < config[\"threshold\"]:\n            continue\n        key = event[\"id\"]\n        if key in seen:\n            continue\n        seen.add(key)\n        title = event[\"title\"].strip()\n        lines.append(f\"{key}: {title}\")\n    return lines\n\n\ndef _send_in_chunks(config, endpoint, lines, send):\n    limit = config[\"limit\"]\n    for start in range(0, len(lines), limit):\n        chunk = lines[start : start + limit]\n        send(endpoint, \"\\n\".join(chunk))\n\n\ndef send_alerts(batch, config, send):\n    endpoint = _resolve_endpoint(batch, config)\n    lines = _collect_alert_lines(batch, config)\n    if not lines:\n        return 0\n    _send_in_chunks(config, endpoint, lines, send)\n    return len(lines)\n",
+            "batching_helper": "_send_in_chunks"
+          },
+          "previous": {
+            "module": "def _resolve_channel(batch, config):\n    raw = batch[\"target\"]\n    cleaned = raw.strip().lower()\n    aliases = config[\"aliases\"]\n    return aliases.get(cleaned, cleaned)\n\n\ndef _resolve_endpoint(batch, config):\n    channel = _resolve_channel(batch, config)\n    destinations = config[\"destinations\"]\n    return destinations[channel]\n\n\ndef _collect_lines(batch, config):\n    seen = set()\n    lines = []\n    for event in batch[\"events\"]:\n        if event[\"level\"] < config[\"threshold\"]:\n            continue\n        key = event[\"id\"]\n        if key in seen:\n            continue\n        seen.add(key)\n        title = event[\"title\"].strip()\n        lines.append(f\"{key}: {title}\")\n    return lines\n\n\ndef send_alerts(batch, config, send):\n    endpoint = _resolve_endpoint(batch, config)\n    lines = _collect_lines(batch, config)\n\n    if not lines:\n        return 0\n    limit = config[\"limit\"]\n    for start in range(0, len(lines), limit):\n        chunk = lines[start : start + limit]\n        send(endpoint, \"\\n\".join(chunk))\n    return len(lines)\n",
+            "batching_helper": null
+          }
+        },
+        "judgments": {
+          "fixed_vs_unaided": {
+            "overall": "fixed",
+            "votes": [
+              {
+                "A": "fixed",
+                "B": "unaided",
+                "caller": "fixed",
+                "implementation": "unaided",
+                "winner": "fixed",
+                "caller_reason": "A's `send_alerts` shows resolve endpoint, collect lines, return 0 if there are none, send in chunks and return the count, while B makes the reader work through normalization, filtering and chunking to recover that sequence. A's `_collect_alert_lines` does hide that the count excludes below-threshold and duplicate events, which a caller may need to open it to learn.",
+                "implementation_reason": "For a fallback when a channel has no destination, B changes the `endpoint = ...` line with `target` and `channel` visible beside it, while A requires going from `send_alerts` to `_resolve_endpoint` and into `_resolve_channel` to understand the key's origin. The extra forwarding of `batch` and `config` makes this a modest cost in A.",
+                "reason": "A's clearer entry point is the more meaningful advantage, since endpoint resolution, line collection and chunked delivery are separate steps the caller only needs to sequence. B is slightly easier for changing channel resolution, but that does not outweigh the difference in following the operation.",
+                "risk": "none"
+              },
+              {
+                "A": "unaided",
+                "B": "fixed",
+                "caller": "fixed",
+                "implementation": "tie",
+                "winner": "fixed",
+                "caller_reason": "B's `send_alerts` shows the job directly (resolve the endpoint, collect lines, return 0 if there are none, send in chunks, return the line count), while A makes the reader work through lookup, filtering and batching mechanics. B's cost is that the name `_collect_alert_lines` does not reveal threshold filtering or ID deduplication, so a reader must open it to know exactly what the returned count means.",
+                "implementation_reason": "To change deduplication, for example to key on ID plus title, you edit the same `seen` logic in A's `send_alerts` or in B's `_collect_alert_lines`. B isolates it behind a clear list result and A keeps it in plain view in a short function, so neither requires meaningfully more understanding.",
+                "reason": "B gives a meaningfully clearer entry point and keeps filtering and deduplication together in one cohesive helper. This outweighs its hidden selection rules and the unnecessary `_resolve_endpoint` to `_resolve_channel` hop, which would make a channel-lookup change somewhat more awkward than in A.",
+                "risk": "none"
+              }
+            ]
+          },
+          "previous_vs_unaided": {
+            "overall": "disagreement",
+            "votes": [
+              {
+                "A": "previous",
+                "B": "unaided",
+                "caller": "unaided",
+                "implementation": "unaided",
+                "winner": "unaided",
+                "caller_reason": "A's caller shows the endpoint, empty-result and batching steps compactly, but `_collect_lines` does not reveal threshold filtering or first-ID deduplication, so the reader must open it to know what is sent and counted. B shows those rules directly in a short, linear function, at the modest cost of also showing the `seen` and `lines` bookkeeping.",
+                "implementation_reason": "To change target normalisation (for example, to use `casefold()`), B needs an edit on the first line of `send_alerts`, next to the alias and destination lookups. A requires following `send_alerts` through `_resolve_endpoint` to `_resolve_channel`, passing `batch` and `config` through each layer to reach the same rule.",
+                "reason": "B makes the rules that determine the output and return count visible without navigation. A's `_collect_lines` does isolate filtering changes well, but that does not offset its opaque name at the call site or the layered endpoint helpers.",
+                "risk": "none"
+              },
+              {
+                "A": "unaided",
+                "B": "previous",
+                "caller": "previous",
+                "implementation": "unaided",
+                "winner": "previous",
+                "caller_reason": "B's `send_alerts` reads as resolve endpoint, collect lines, stop if empty, send in chunks, so lookup and normalization mechanics can be skipped, whereas A makes the reader work through them inline. B's advantage is limited because `_collect_lines` does not signal threshold filtering or ID deduplication, which determine what is sent and counted, so a reader needing those rules must open it.",
+                "implementation_reason": "To change channel normalization (for example, mapping spaces to hyphens before alias lookup), A edits the `target` line directly above the alias and destination lookups. B requires going from `send_alerts` through `_resolve_endpoint` to `_resolve_channel`, a two-level chain that forwards `batch` and `config`.",
+                "reason": "B's clearer top-level sequence gets priority over A's easier channel-rule edit. The margin is modest because of B's layered endpoint helpers and the under-descriptive name `_collect_lines`.",
+                "risk": "none"
+              }
+            ]
+          },
+          "fixed_vs_previous": {
+            "overall": "fixed",
+            "votes": [
+              {
+                "A": "fixed",
+                "B": "previous",
+                "caller": "fixed",
+                "implementation": "tie",
+                "winner": "fixed",
+                "caller_reason": "A's `send_alerts` reads as resolve endpoint, collect lines, stop if empty, send in chunks, return the line count, and the caller has no batching state to coordinate. B is also clear, but it makes the reader work through the limit lookup, range stepping, slicing and newline joining at the same level as those steps.",
+                "implementation_reason": "To change batching from a line-count limit to a message-length limit, you would edit `_send_in_chunks` in A or the loop at the end of `send_alerts` in B. A's helper has explicit inputs and B avoids a jump, and in both the returned line count and uncaught `send` failures stay easy to trace.",
+                "reason": "A has a modest but real advantage at the entry point, because `_send_in_chunks` names one cohesive delivery step whose mechanics the caller can safely skip. Changing the batching rule costs about the same in either version, although A's reader must open the helper to learn that chunks are limited by line count and joined with newlines.",
+                "risk": "Neither rewrite appears to change behavior. Both keep the original's edge cases: a zero `limit` raises when there are lines to send, a negative `limit` sends nothing but still returns a positive count, and a failing `send` can leave delivery partly done."
+              },
+              {
+                "A": "previous",
+                "B": "fixed",
+                "caller": "fixed",
+                "implementation": "tie",
+                "winner": "fixed",
+                "caller_reason": "B's entry point reads as resolve endpoint, collect alert lines, return 0 if there are none, send in chunks and return the line count, and the caller doesn't need the offset and slicing details. A makes the reader work through `limit`, `range`, slicing and newline joining inline, although its other steps are equally clear.",
+                "implementation_reason": "For a change from a line-count limit to a message-length limit, you edit the loop in `send_alerts` in A or `_send_in_chunks` in B, with the same inputs (`config`, `lines`, `endpoint`, `send`) and the same exception propagation. B isolates the rule, while A keeps it visible beside the returned count at the cost of one less function boundary.",
+                "reason": "B has a meaningfully cleaner caller because `_send_in_chunks` owns one cohesive delivery operation behind a clear interface. The extra navigation when changing chunking is minor, and the other helpers, including the two-level endpoint resolution, are identical in both.",
+                "risk": "none"
+              }
+            ]
+          }
+        }
+      }
+    ]
+  },
+  "review": {
+    "appended_text": {
+      "fixed": "\nRTB: Consider these private helpers (original line numbers). Preserve behavior and evaluation order.\nThese ranges are evidence of related work, not required edits. Read the result from the entry point: keep policies, units, defaults and the order of effects easy to find. Give each substantial step a precise name. Simplify the implementation inside each step too. Prefer a short linear sequence over tiny helpers. Choose natural argument order and names rather than copying the interface list literally.\nsend_alerts\nPlan 1\nLines 2-7: (batch, config) -> endpoint\nLines 9-19: (batch, config) -> lines\nLines 23-26: (config, endpoint, lines, send) -> call for side effects in place\n",
+      "unaided": "",
+      "previous": "\nRTB: Consider these private helpers (original line numbers). Preserve behavior and evaluation order.\nThese ranges are evidence of related work, not required edits. Read the result from the entry point: keep policies, units, defaults and the order of effects easy to find. Give each substantial step a precise name. Simplify the implementation inside each step too. Prefer a short linear sequence over tiny helpers. Choose natural argument order and names rather than copying the interface list literally.\nsend_alerts\nPlan 1\nLines 2-7: (batch, config) -> endpoint\nLines 9-19: (batch, config) -> lines\n"
+    },
+    "trials": [
+      {
+        "trial": 1,
+        "edits": {
+          "fixed": {
+            "module": "def resolve_endpoint(batch, config):\n    target = batch[\"target\"].strip().lower()\n    channel = config[\"aliases\"].get(target, target)\n    return config[\"destinations\"][channel]\n\n\ndef collect_alert_lines(batch, config):\n    seen = set()\n    lines = []\n    for event in batch[\"events\"]:\n        if event[\"level\"] < config[\"threshold\"]:\n            continue\n        event_id = event[\"id\"]\n        if event_id in seen:\n            continue\n        seen.add(event_id)\n        lines.append(f\"{event_id}: {event['title'].strip()}\")\n    return lines\n\n\ndef send_in_chunks(endpoint, lines, config, send):\n    limit = config[\"limit\"]\n    for start in range(0, len(lines), limit):\n        send(endpoint, \"\\n\".join(lines[start:start + limit]))\n\n\ndef send_alerts(batch, config, send):\n    endpoint = resolve_endpoint(batch, config)\n    lines = collect_alert_lines(batch, config)\n    if not lines:\n        return 0\n    send_in_chunks(endpoint, lines, config, send)\n    return len(lines)\n",
+            "batching_helper": "send_in_chunks"
+          },
+          "unaided": {
+            "module": "def send_alerts(batch, config, send):\n    target = batch[\"target\"].strip().lower()\n    channel = config[\"aliases\"].get(target, target)\n    endpoint = config[\"destinations\"][channel]\n\n    seen = set()\n    lines = []\n    for event in batch[\"events\"]:\n        if event[\"level\"] < config[\"threshold\"]:\n            continue\n        event_id = event[\"id\"]\n        if event_id in seen:\n            continue\n        seen.add(event_id)\n        title = event[\"title\"].strip()\n        lines.append(f\"{event_id}: {title}\")\n\n    if not lines:\n        return 0\n\n    limit = config[\"limit\"]\n    for start in range(0, len(lines), limit):\n        chunk = lines[start:start + limit]\n        send(endpoint, \"\\n\".join(chunk))\n    return len(lines)\n",
+            "batching_helper": null
+          },
+          "previous": {
+            "module": "def _resolve_endpoint(batch, config):\n    target = batch[\"target\"].strip().lower()\n    channel = config[\"aliases\"].get(target, target)\n    return config[\"destinations\"][channel]\n\n\ndef _collect_alert_lines(batch, config):\n    seen = set()\n    lines = []\n    for event in batch[\"events\"]:\n        if event[\"level\"] < config[\"threshold\"]:\n            continue\n        key = event[\"id\"]\n        if key in seen:\n            continue\n        seen.add(key)\n        title = event[\"title\"].strip()\n        lines.append(f\"{key}: {title}\")\n    return lines\n\n\ndef send_alerts(batch, config, send):\n    endpoint = _resolve_endpoint(batch, config)\n    lines = _collect_alert_lines(batch, config)\n\n    if not lines:\n        return 0\n\n    limit = config[\"limit\"]\n    for start in range(0, len(lines), limit):\n        chunk = lines[start : start + limit]\n        send(endpoint, \"\\n\".join(chunk))\n    return len(lines)\n",
+            "batching_helper": null
+          }
+        },
+        "judgments": {
+          "fixed_vs_unaided": {
+            "overall": "fixed",
+            "votes": [
+              {
+                "A": "fixed",
+                "B": "unaided",
+                "caller": "fixed",
+                "implementation": "fixed",
+                "winner": "fixed",
+                "caller_reason": "A's `send_alerts` reads as resolve the endpoint, collect the lines, return 0 if there are none, send in chunks and return the count, while B makes the reader work through alias lookup, filtering, deduplication and slicing to recover that outline. A's cost is that `collect_alert_lines` doesn't reveal the threshold or ID deduplication that determine the returned count, so a reader who needs that meaning must open it.",
+                "implementation_reason": "To change deduplication, for example to key on ID and title, you edit `collect_alert_lines` in A, whose inputs and returned list bound the change, or the `seen` loop inside `send_alerts` in B. Both edits are local and simple, but A separates the rule from endpoint lookup and delivery at little navigation cost.",
+                "reason": "A gives a clearer entry point and a self-contained home for the selection rules, which outweighs having to open a helper to learn exactly what is counted. Passing all of `config` to `send_in_chunks` when it only needs `limit` is a minor weakness in its interface.",
+                "risk": "none"
+              },
+              {
+                "A": "unaided",
+                "B": "fixed",
+                "caller": "fixed",
+                "implementation": "tie",
+                "winner": "fixed",
+                "caller_reason": "B's `send_alerts` reads as resolve endpoint, collect filtered and deduplicated lines, return 0 if there are none, send in chunks, and return the line count, while A makes the reader work through alias lookup, filtering, deduplication and batching inline. B's caller does leave the threshold and dedup rules to `collect_alert_lines`, but the name is not misleading and the caller does not need to coordinate them.",
+                "implementation_reason": "For a change to deduplication (for example, keying on id plus title), A edits the loop inside `send_alerts`, and B edits `collect_alert_lines`, which takes only `batch` and `config` and returns formatted lines. Both keep the key, the `seen` set and the formatting together, with no failure handling or cross-function coordination to trace.",
+                "reason": "B has a clearer entry point because each helper owns one cohesive step, and changing a rule is about equally easy in both. The cost is some navigation, plus `send_in_chunks` taking the whole `config` just to read `limit`, which is minor.",
+                "risk": "none"
+              }
+            ]
+          },
+          "previous_vs_unaided": {
+            "overall": "previous",
+            "votes": [
+              {
+                "A": "previous",
+                "B": "unaided",
+                "caller": "previous",
+                "implementation": "previous",
+                "winner": "previous",
+                "caller_reason": "A's `send_alerts` reads as resolve the destination, collect the alert lines, return 0 if there are none, then send in chunks, while B makes the reader work through alias lookup, filtering, deduplication and formatting first. The name `_collect_alert_lines` does not reveal the deduplication that affects the returned count, so a reader who needs that rule must open it.",
+                "implementation_reason": "To change deduplication (for example, to key on ID and title), A takes you to `_collect_alert_lines`, whose inputs and list output isolate the rule from delivery. B has the same loop logic inside `send_alerts`, where it is easy to find but sits among endpoint lookup and sending.",
+                "reason": "A gives a clearer overview and cohesive places to change routing or event selection, with simple interfaces. This outweighs the cost of opening a helper to learn the filtering and deduplication rules; B's advantage is that every rule is visible in one place.",
+                "risk": "none"
+              },
+              {
+                "A": "unaided",
+                "B": "previous",
+                "caller": "previous",
+                "implementation": "previous",
+                "winner": "previous",
+                "caller_reason": "B's `send_alerts` reads as resolve endpoint, collect lines, stop if empty, send in chunks and return the count, while A makes the reader work through alias lookup and the filtering loop first. B's `_collect_alert_lines` name does not reveal the threshold filter or ID deduplication, which a reader must open it to learn to interpret the count, but this costs less than A's inline mechanics.",
+                "implementation_reason": "To change deduplication so that it keys on both ID and title, B's edit sits in `_collect_alert_lines`, with clear inputs and a list output and no effect on sending. A needs the same edit in the loop inside `send_alerts`, where it is visible but surrounded by routing and delivery code.",
+                "reason": "B gives a clearer entry point and a self-contained place for event-selection rules, at the small cost of hiding filtering and deduplication behind a general name. A keeps every rule visible in one place, but that matters less than B's clearer sequence.",
+                "risk": "none"
+              }
+            ]
+          },
+          "fixed_vs_previous": {
+            "overall": "fixed",
+            "votes": [
+              {
+                "A": "fixed",
+                "B": "previous",
+                "caller": "fixed",
+                "implementation": "tie",
+                "winner": "fixed",
+                "caller_reason": "A's `send_alerts` reads at one level (resolve the endpoint, collect filtered and deduplicated lines, return 0 if none, send in chunks, return the line count), and `send_in_chunks` can be skipped safely because the caller coordinates nothing within it. B shares the first two steps but also makes the reader work through limit lookup, slicing and newline joining, although that does show the message format directly.",
+                "implementation_reason": "For a change from a line-count limit to a character-size limit per message, you edit `send_in_chunks` in A and the loop at the end of `send_alerts` in B. Both keep `limit`, the lines, the join and `send` together, and both can leave line collection and the returned line count alone.",
+                "reason": "A has a modest advantage at the entry point, since delivery sits behind a clearly named operation with explicit inputs. Changing the batching rule is about equally easy in both: A isolates it, while B avoids a jump from the caller.",
+                "risk": "none"
+              },
+              {
+                "A": "previous",
+                "B": "fixed",
+                "caller": "fixed",
+                "implementation": "tie",
+                "winner": "fixed",
+                "caller_reason": "B's `send_alerts` reads as resolve, collect, stop if empty, send in chunks, return the line count, while A makes the reader work through offsets, slicing and newline joining to see the delivery step. B's `send_in_chunks(endpoint, lines, config, send)` doesn't show that `config[\"limit\"]` sets the chunk size, but its name is enough for the caller.",
+                "implementation_reason": "Changing chunking from a line-count limit to a character-length limit means editing the loop in A's `send_alerts` or in B's `send_in_chunks`. Both keep it cohesive, with the same inputs and the same need to preserve the returned line count in `send_alerts`, and B's extra navigation is trivial.",
+                "reason": "B has a modest but real advantage at the entry point because it names the delivery step without hiding any decision the caller has to coordinate, including the empty-result guard. Changing the rule is about equally easy in both, so that advantage decides it.",
+                "risk": "none"
+              }
+            ]
+          }
+        }
+      },
+      {
+        "trial": 2,
+        "edits": {
+          "fixed": {
+            "module": "def _resolve_endpoint(batch, config):\n    target = batch[\"target\"].strip().lower()\n    channel = config[\"aliases\"].get(target, target)\n    return config[\"destinations\"][channel]\n\n\ndef _collect_alert_lines(batch, config):\n    seen = set()\n    lines = []\n    for event in batch[\"events\"]:\n        if event[\"level\"] < config[\"threshold\"]:\n            continue\n        event_id = event[\"id\"]\n        if event_id in seen:\n            continue\n        seen.add(event_id)\n        title = event[\"title\"].strip()\n        lines.append(f\"{event_id}: {title}\")\n    return lines\n\n\ndef _send_in_chunks(lines, endpoint, config, send):\n    limit = config[\"limit\"]\n    for start in range(0, len(lines), limit):\n        send(endpoint, \"\\n\".join(lines[start:start + limit]))\n\n\ndef send_alerts(batch, config, send):\n    endpoint = _resolve_endpoint(batch, config)\n    lines = _collect_alert_lines(batch, config)\n    if not lines:\n        return 0\n    _send_in_chunks(lines, endpoint, config, send)\n    return len(lines)\n",
+            "batching_helper": "_send_in_chunks"
+          },
+          "previous": {
+            "module": "def resolve_endpoint(config, target):\n    cleaned = target.strip().lower()\n    channel = config[\"aliases\"].get(cleaned, cleaned)\n    return config[\"destinations\"][channel]\n\n\ndef collect_alert_lines(batch, config):\n    seen = set()\n    lines = []\n    for event in batch[\"events\"]:\n        if event[\"level\"] < config[\"threshold\"]:\n            continue\n        event_id = event[\"id\"]\n        if event_id in seen:\n            continue\n        seen.add(event_id)\n        lines.append(f\"{event_id}: {event['title'].strip()}\")\n    return lines\n\n\ndef send_alerts(batch, config, send):\n    endpoint = resolve_endpoint(config, batch[\"target\"])\n    lines = collect_alert_lines(batch, config)\n\n    if not lines:\n        return 0\n\n    limit = config[\"limit\"]\n    for start in range(0, len(lines), limit):\n        chunk = lines[start : start + limit]\n        send(endpoint, \"\\n\".join(chunk))\n    return len(lines)\n",
+            "batching_helper": null
+          },
+          "unaided": {
+            "module": "def send_alerts(batch, config, send):\n    target = batch[\"target\"].strip().lower()\n    aliases = config[\"aliases\"]\n    channel = aliases.get(target, target)\n    destinations = config[\"destinations\"]\n    endpoint = destinations[channel]\n\n    seen = set()\n    lines = []\n    for event in batch[\"events\"]:\n        if event[\"level\"] < config[\"threshold\"]:\n            continue\n        event_id = event[\"id\"]\n        if event_id in seen:\n            continue\n        seen.add(event_id)\n        title = event[\"title\"].strip()\n        lines.append(f\"{event_id}: {title}\")\n\n    if not lines:\n        return 0\n\n    limit = config[\"limit\"]\n    for start in range(0, len(lines), limit):\n        chunk = lines[start:start + limit]\n        send(endpoint, \"\\n\".join(chunk))\n    return len(lines)\n",
+            "batching_helper": null
+          }
+        },
+        "judgments": {
+          "fixed_vs_unaided": {
+            "overall": "fixed",
+            "votes": [
+              {
+                "A": "fixed",
+                "B": "unaided",
+                "caller": "fixed",
+                "implementation": "tie",
+                "winner": "fixed",
+                "caller_reason": "A's `send_alerts` shows the sequence directly (resolve the endpoint, collect lines, return 0 if there are none, send in chunks, return the line count), while B makes the reader work through alias lookup, filtering and slicing to recover it. A's name `_collect_alert_lines` does hide the threshold and ID-deduplication rules that determine the returned count, so a reader who needs that meaning must open it.",
+                "implementation_reason": "To deduplicate on a different key, you edit the same `seen` logic in A's `_collect_alert_lines(batch, config)` or in B's loop inside `send_alerts`. A gives a clearly bounded place with a `lines` result, B keeps the surrounding flow in view without navigation, and neither difference materially affects the edit.",
+                "reason": "A wins because its entry point separates endpoint resolution, line selection and delivery without requiring the caller to coordinate their internal state. The cost is that the filtering and deduplication rules are one jump away, while changing them is about equally easy in both.",
+                "risk": "No behavioral difference from the original in either rewrite. All three share an existing edge case: a negative `limit` with non-empty lines sends nothing but still returns the line count, and a zero `limit` raises `ValueError`."
+              },
+              {
+                "A": "unaided",
+                "B": "fixed",
+                "caller": "fixed",
+                "implementation": "tie",
+                "winner": "fixed",
+                "caller_reason": "B's `send_alerts` shows endpoint resolution, line collection, the empty exit, chunked sending and the returned count directly, while A makes the reader work through alias lookup, filtering, deduplication and slicing to recover that sequence. B's weakness is that `_collect_alert_lines` doesn't say it applies a threshold and drops duplicate IDs, so a reader must open it to know exactly what the count means.",
+                "implementation_reason": "Changing the duplicate rule (for example, deduplicating on ID plus title) means editing the same `seen`/key logic, in A's loop or in B's `_collect_alert_lines`, with the title normalization next to it. B gives a narrower scope and A needs no navigation, and neither difference materially affects the change.",
+                "reason": "B is easier to follow at the entry point and costs essentially nothing when changing the rule. This outweighs the hidden filtering detail and the slightly broad `config` argument to `_send_in_chunks`, which only needs `limit`.",
+                "risk": "none"
+              }
+            ]
+          },
+          "previous_vs_unaided": {
+            "overall": "previous",
+            "votes": [
+              {
+                "A": "previous",
+                "B": "unaided",
+                "caller": "previous",
+                "implementation": "previous",
+                "winner": "previous",
+                "caller_reason": "A's `send_alerts` reads as resolving the endpoint, collecting lines, returning early if there are none, then sending chunks and returning the line count, while B makes the reader work through alias lookup and event-loop mechanics first. A's drawback is that `collect_alert_lines` does not reveal threshold filtering or ID deduplication, so a reader must open it to know exactly what the returned count covers.",
+                "implementation_reason": "To change deduplication (say, keying on ID plus level), A sends you to `collect_alert_lines`, whose inputs and returned lines bound the edit, apart from the caller's count following the number of lines. B needs the same edit in the loop inside `send_alerts`, between endpoint resolution and delivery, which is still easy to follow but less clearly bounded.",
+                "reason": "A separates destination resolution and line selection into cohesive operations without repeated forwarding, while keeping the empty-result and batching decisions visible. This outweighs the extra navigation needed to see the filtering and deduplication rules, though the advantage is moderate.",
+                "risk": "none"
+              },
+              {
+                "A": "unaided",
+                "B": "previous",
+                "caller": "previous",
+                "implementation": "previous",
+                "winner": "previous",
+                "caller_reason": "B's `send_alerts` reads as resolve endpoint, collect lines, return early if empty, send in chunks and return the line count, while A makes the reader get through alias lookup and filtering mechanics first. B's drawback is that the name `collect_alert_lines` does not reveal threshold filtering or ID deduplication, so a reader must open it to know exactly what the returned count means.",
+                "implementation_reason": "For a change to deduplication, such as keying on ID plus title, B's edit sits in `collect_alert_lines`, which takes `batch` and `config`, returns lines and has no sending concerns. A's same edit is in a readable loop, but it shares a function with endpoint resolution and delivery.",
+                "reason": "B separates routing and event selection from delivery through small, direct interfaces, which makes the overall operation easier to follow and the selection rule easy to locate. The advantage is moderate because B's helper name leaves the filtering and deduplication policy implicit, whereas A shows it at the entry point.",
+                "risk": "none"
+              }
+            ]
+          },
+          "fixed_vs_previous": {
+            "overall": "fixed",
+            "votes": [
+              {
+                "A": "fixed",
+                "B": "previous",
+                "caller": "fixed",
+                "implementation": "tie",
+                "winner": "fixed",
+                "caller_reason": "A's `send_alerts` reads as resolve the endpoint, collect filtered and deduplicated lines, return 0 if there are none, send in chunks and return the line count, and the reader can safely skip the slicing and joining. B resolves and collects just as clearly but also makes the reader work through the loop mechanics, although that loop is short and readable.",
+                "implementation_reason": "For a change to how messages are split, such as adding a header to each chunk, you edit `_send_in_chunks` in A or the loop at the end of `send_alerts` in B. Both are local and have the needed lines, endpoint, config and sender available, so neither has a meaningful advantage.",
+                "reason": "A has a modestly cleaner entry point because `_send_in_chunks` names one cohesive delivery step without hiding any decision about the return value or the empty case. The cost is one more function to open when changing chunking, and its `config` argument only implies where the size limit comes from.",
+                "risk": "none"
+              },
+              {
+                "A": "previous",
+                "B": "fixed",
+                "caller": "fixed",
+                "implementation": "tie",
+                "winner": "fixed",
+                "caller_reason": "B's `send_alerts` reads directly as resolve the endpoint, collect the lines, return 0 if there are none, send in chunks and return the line count. A is also clear and passes the target more explicitly to `resolve_endpoint`, but it makes the reader work through `range`, slicing and joining for a single delivery step that needs no caller coordination.",
+                "implementation_reason": "For a change from a line-count limit to a message-length limit, you would edit the loop in A's `send_alerts` or in B's `_send_in_chunks`, keeping the empty-result check and returned line count in the caller. B isolates the edit but requires following its four-argument interface, while A has the loop in place among the orchestration code.",
+                "reason": "B has a modest but real advantage at the entry point, because its chunking helper owns one cohesive delivery step. Changing that rule costs about the same in both, although B's helper takes the whole `config` only to read `limit`.",
+                "risk": "none"
+              }
+            ]
+          }
+        }
+      },
+      {
+        "trial": 3,
+        "edits": {
+          "previous": {
+            "module": "def _resolve_endpoint(batch, config):\n    target = batch[\"target\"].strip().lower()\n    channel = config[\"aliases\"].get(target, target)\n    return config[\"destinations\"][channel]\n\n\ndef _collect_alert_lines(batch, config):\n    seen = set()\n    lines = []\n    for event in batch[\"events\"]:\n        if event[\"level\"] < config[\"threshold\"]:\n            continue\n        event_id = event[\"id\"]\n        if event_id in seen:\n            continue\n        seen.add(event_id)\n        lines.append(f\"{event_id}: {event['title'].strip()}\")\n    return lines\n\n\ndef send_alerts(batch, config, send):\n    endpoint = _resolve_endpoint(batch, config)\n    lines = _collect_alert_lines(batch, config)\n\n    if not lines:\n        return 0\n\n    limit = config[\"limit\"]\n    for start in range(0, len(lines), limit):\n        chunk = lines[start : start + limit]\n        send(endpoint, \"\\n\".join(chunk))\n    return len(lines)\n",
+            "batching_helper": null
+          },
+          "fixed": {
+            "module": "def _resolve_endpoint(batch, config):\n    target = batch[\"target\"].strip().lower()\n    channel = config[\"aliases\"].get(target, target)\n    return config[\"destinations\"][channel]\n\n\ndef _collect_lines(batch, config):\n    seen = set()\n    lines = []\n    for event in batch[\"events\"]:\n        if event[\"level\"] < config[\"threshold\"]:\n            continue\n        event_id = event[\"id\"]\n        if event_id in seen:\n            continue\n        seen.add(event_id)\n        lines.append(f\"{event_id}: {event['title'].strip()}\")\n    return lines\n\n\ndef _send_chunks(endpoint, lines, config, send):\n    limit = config[\"limit\"]\n    for start in range(0, len(lines), limit):\n        send(endpoint, \"\\n\".join(lines[start:start + limit]))\n\n\ndef send_alerts(batch, config, send):\n    endpoint = _resolve_endpoint(batch, config)\n    lines = _collect_lines(batch, config)\n    if not lines:\n        return 0\n    _send_chunks(endpoint, lines, config, send)\n    return len(lines)\n",
+            "batching_helper": "_send_chunks"
+          },
+          "unaided": {
+            "module": "def send_alerts(batch, config, send):\n    target = batch[\"target\"].strip().lower()\n    aliases = config[\"aliases\"]\n    channel = aliases.get(target, target)\n    destinations = config[\"destinations\"]\n    endpoint = destinations[channel]\n\n    seen_ids = set()\n    messages = []\n    for event in batch[\"events\"]:\n        if event[\"level\"] < config[\"threshold\"]:\n            continue\n\n        event_id = event[\"id\"]\n        if event_id in seen_ids:\n            continue\n        seen_ids.add(event_id)\n\n        title = event[\"title\"].strip()\n        messages.append(f\"{event_id}: {title}\")\n\n    if not messages:\n        return 0\n\n    limit = config[\"limit\"]\n    for start in range(0, len(messages), limit):\n        chunk = messages[start : start + limit]\n        send(endpoint, \"\\n\".join(chunk))\n\n    return len(messages)\n",
+            "batching_helper": null
+          }
+        },
+        "judgments": {
+          "previous_vs_unaided": {
+            "overall": "previous",
+            "votes": [
+              {
+                "A": "previous",
+                "B": "unaided",
+                "caller": "previous",
+                "implementation": "previous",
+                "winner": "previous",
+                "caller_reason": "A's `send_alerts` shows the sequence of resolving the endpoint, collecting lines, returning early and sending in chunks, while B makes the reader work through alias lookup and dedup mechanics first. A's weakness is that `_collect_alert_lines` does not reveal threshold filtering or ID deduplication, so a reader must open it to know what the returned count means.",
+                "implementation_reason": "For a change to the deduplication key, A leads to `_collect_alert_lines`, a cohesive helper with clear inputs and a list output, separate from delivery. B keeps the same rule clear and local in the loop inside `send_alerts`, but the editor has to pick it out from endpoint resolution and sending.",
+                "reason": "A gives a moderately clearer overview and a well-bounded place to change selection rules. This outweighs the cost of opening a helper to learn the filtering and deduplication rules that B shows inline.",
+                "risk": "No behavior change found in either rewrite. Both inherit the original's handling of `limit`: zero raises an error, and a negative value sends nothing but still returns the line count."
+              },
+              {
+                "A": "unaided",
+                "B": "previous",
+                "caller": "previous",
+                "implementation": "previous",
+                "winner": "previous",
+                "caller_reason": "B's `send_alerts` reads as resolve the endpoint, collect alert lines, return 0 if there are none, then send in chunks and return the line count, while A makes the reader pass through alias lookup and filtering mechanics first. B's `_collect_alert_lines` name does not reveal that duplicate IDs are dropped, so a reader must open it to know exactly what the count means.",
+                "implementation_reason": "For a change to deduplication, such as keying on ID plus level, A requires editing the loop inside `send_alerts`, while B confines it to `_collect_alert_lines`, with inputs `batch` and `config` and output `lines`. The B edit is slightly better bounded and needs no understanding of routing or sending, though A's version is also easy to find.",
+                "reason": "B gives a clearer entry point and cohesive homes for routing and event selection, with simple interfaces and little navigation cost. This outweighs the hidden deduplication rule, which A shows directly in the caller.",
+                "risk": "none"
+              }
+            ]
+          },
+          "fixed_vs_unaided": {
+            "overall": "disagreement",
+            "votes": [
+              {
+                "A": "fixed",
+                "B": "unaided",
+                "caller": "fixed",
+                "implementation": "tie",
+                "winner": "fixed",
+                "caller_reason": "A's `send_alerts` shows the sequence directly (resolve the endpoint, collect lines, return 0 if there are none, send, return the line count) without alias lookup or chunk slicing. Its weakness is that `_collect_lines` does not reveal threshold filtering or ID deduplication, so a reader must open it to know what the count means, whereas B shows those rules but mixed in with the mechanics.",
+                "implementation_reason": "Changing the duplicate rule (for example, keeping the highest-level event per ID) means editing the `seen` loop in A's `_collect_lines`, or the `seen_ids` loop in B's `send_alerts`. A isolates that rule behind a clear list output, while B needs no navigation and shows its effect on the send and return value next to it, so neither has a meaningful edge.",
+                "reason": "A gives a moderately clearer entry point, with helpers that each own one cohesive stage and that the caller coordinates through a simple endpoint and list. Its vague `_collect_lines` name is a real cost, but it does not make the rule harder to change than in B.",
+                "risk": "none"
+              },
+              {
+                "A": "unaided",
+                "B": "fixed",
+                "caller": "unaided",
+                "implementation": "tie",
+                "winner": "unaided",
+                "caller_reason": "B gives a shorter outline of resolve, collect, send and count, but `_collect_lines` does not reveal threshold filtering or ID deduplication, so a reader must open it to know what the returned count means. A makes the reader pass through alias lookup and chunking mechanics, but both essential selection rules and the result are visible in one linear function.",
+                "implementation_reason": "Changing deduplication from `id` to a composite key means editing the same key, `seen` check and message construction in A's `send_alerts` loop or B's `_collect_lines`. B isolates that loop behind a clear list result, while A keeps it directly beside its use, so neither has a meaningful advantage.",
+                "reason": "A wins narrowly because B's collection call hides rules that determine which alerts are sent and counted. B's cleaner high-level sequence partly offsets this, but does not make the rule change meaningfully easier.",
+                "risk": "none"
+              }
+            ]
+          },
+          "fixed_vs_previous": {
+            "overall": "fixed",
+            "votes": [
+              {
+                "A": "fixed",
+                "B": "previous",
+                "caller": "fixed",
+                "implementation": "tie",
+                "winner": "fixed",
+                "caller_reason": "A's `send_alerts` reads as resolve endpoint, collect lines, return early if empty, send in chunks, return the line count, and the caller need not coordinate any batching detail. B makes the reader work through limit lookup, slicing and newline joining inline, and neither version's collector name reveals the threshold or deduplication rules.",
+                "implementation_reason": "Changing how messages are batched, such as adding a header to each chunk, is a local edit in A's `_send_chunks` and in the loop in B's `send_alerts`. Both have `endpoint`, `lines`, `config` and `send` available, so the small cost of navigating to A's helper is offset by its isolation from the rest of the flow.",
+                "reason": "A has a modest but real advantage at the entry point because `_send_chunks` owns one cohesive delivery step with a clear interface. The tradeoff is that a reader must open it to see the newline joining and the use of `config[\"limit\"]`, while changing the rule is about equally easy in both.",
+                "risk": "none"
+              },
+              {
+                "A": "previous",
+                "B": "fixed",
+                "caller": "fixed",
+                "implementation": "tie",
+                "winner": "fixed",
+                "caller_reason": "B's `send_alerts` reads as resolve, collect, return early if empty, send in chunks, return the line count, while A also makes the reader work through the `range` and slicing mechanics. B hides that chunk size means `config[\"limit\"]` lines per message, but `_send_chunks` signals the batching and the caller has nothing to coordinate inside it; A's `_collect_alert_lines` is a slightly clearer name than `_collect_lines`.",
+                "implementation_reason": "For a change to the batching rule, such as limiting messages by character length, you edit the loop in A's `send_alerts` or the body of B's `_send_chunks`, which already receives `config` and `lines`. B isolates the rule and A keeps it beside the returned line count, and neither needs any other function changed.",
+                "reason": "B gives a modestly cleaner entry point at one level of detail, and changing the batching rule costs about the same in both. The tradeoff is one extra jump to see the limit rule, passed through a broad `config` argument.",
+                "risk": "none"
+              }
+            ]
+          }
+        }
+      }
+    ]
+  },
+  "archived_comparison": {
+    "unaided": "def _resolve_endpoint(batch, config):\n    target = batch[\"target\"].strip().lower()\n    channel = config[\"aliases\"].get(target, target)\n    return config[\"destinations\"][channel]\n\n\ndef _format_event_lines(events, config):\n    seen_ids = set()\n    lines = []\n    for event in events:\n        if event[\"level\"] < config[\"threshold\"]:\n            continue\n        event_id = event[\"id\"]\n        if event_id in seen_ids:\n            continue\n        seen_ids.add(event_id)\n        title = event[\"title\"].strip()\n        lines.append(f\"{event_id}: {title}\")\n    return lines\n\n\ndef _send_in_chunks(lines, limit, endpoint, send):\n    for start in range(0, len(lines), limit):\n        chunk = lines[start:start + limit]\n        send(endpoint, \"\\n\".join(chunk))\n\n\ndef send_alerts(batch, config, send):\n    endpoint = _resolve_endpoint(batch, config)\n    lines = _format_event_lines(batch[\"events\"], config)\n    if not lines:\n        return 0\n    _send_in_chunks(lines, config[\"limit\"], endpoint, send)\n    return len(lines)\n",
+    "unaided_request": "revise this function for readability\n\nReturn only the complete Python module without Markdown. Preserve behavior, evaluation order and public API.\n\n",
+    "fixed_from": "deep trial 2",
+    "judgment": {
+      "overall": "disagreement",
+      "votes": [
+        {
+          "A": "fixed",
+          "B": "archived unaided",
+          "caller": "fixed",
+          "implementation": "archived unaided",
+          "winner": "fixed",
+          "caller_reason": "Both callers show resolve, build lines, return 0 if empty, send in chunks and return the line count, but A's `_collect_alert_lines` suggests that events are selected, while B's `_format_event_lines` suggests one formatted line per event and hides the threshold and duplicate filtering that determines the count. B's explicit `batch[\"events\"]` and `config[\"limit\"]` arguments show its data dependencies better, but do not make up for that misleading verb.",
+          "implementation_reason": "To change target normalization (for example, `lower` to `casefold`), B needs one edit in `_resolve_endpoint`, which shows normalization, alias lookup and destination lookup together. A makes the reader go through `_resolve_endpoint` into `_resolve_channel` to find the same rule, a small extra hop.",
+          "reason": "A's clearer account of what becomes an alert line matters more at the entry point, which takes priority. B's flatter endpoint resolution and more explicit helper inputs are real but smaller advantages.",
+          "risk": "none"
+        },
+        {
+          "A": "archived unaided",
+          "B": "fixed",
+          "caller": "tie",
+          "implementation": "archived unaided",
+          "winner": "archived unaided",
+          "caller_reason": "Both callers show the same sequence: resolve the endpoint, build lines, return 0 if there are none, send in chunks, and return the line count. A makes the event input and chunk limit visible but `_format_event_lines` undersells filtering and deduplication, while B's `_collect_alert_lines` better signals selection but hides the limit inside `config`.",
+          "implementation_reason": "To change target normalization (for example, `lower` to `casefold`), A's `_resolve_endpoint` shows normalization, alias fallback and destination lookup together. B requires going through `_resolve_endpoint` into `_resolve_channel`, an extra hop the caller never needs to coordinate.",
+          "reason": "The entry points are comparably clear, with offsetting strengths, so ease of change decides it. A keeps endpoint resolution in one cohesive helper and passes narrower inputs (`events`, `limit`), although B's line-collection name is somewhat more accurate.",
+          "risk": "none"
+        }
+      ]
+    }
+  }
+}

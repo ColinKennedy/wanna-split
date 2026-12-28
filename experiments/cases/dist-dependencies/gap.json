@@ -1,0 +1,6 @@
+{
+  "reference": {
+    "found": [[13, 32]],
+    "reason": "The range is everything except the lookup before it and the `return`."
+  }
+}
