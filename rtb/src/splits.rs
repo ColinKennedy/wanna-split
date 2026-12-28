@@ -275,9 +275,11 @@ impl Uses {
                 }
                 Event::Return(_) => uses.returns = true,
                 Event::Raise => uses.raises = true,
-                Event::Delete(name) => uses.deleted.insert(name),
+                // Leaving an exception handler clears its target, even if
+                // that name previously held a value the caller still reads.
+                Event::Delete(name) | Event::Expire(name) => uses.deleted.insert(name),
                 Event::Await => uses.awaits = true,
-                Event::Nothing | Event::NotNone(_) | Event::Expire(_) | Event::Capture(_) => {}
+                Event::Nothing | Event::NotNone(_) | Event::Capture(_) => {}
             }
         }
 

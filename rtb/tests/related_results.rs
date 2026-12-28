@@ -61,6 +61,19 @@ fn successful_retry_keeps_local_imports_and_completes_the_winning_attempt() {
 }
 
 #[test]
+fn clearing_an_exception_target_must_not_restore_a_live_argument() {
+    let source = RESERVE
+        .replace("team, strict, tags", "team, strict, tags, original")
+        .replace("except Missing:", "except Missing as original:")
+        .replace("booking, key, team", "booking, key, team, original");
+    reject(&source, |op| op.start <= 8 && op.end >= 9);
+    // An exception confined to its handler should still move with the retry.
+    let private = RESERVE.replace("except Missing:", "except Missing as failure:");
+    let op = first(&private);
+    assert_eq!((op.start, op.end), (4, 23));
+}
+
+#[test]
 fn a_guarded_action_must_finish_the_same_attempt_using_its_private_option() {
     for source in [
         RESERVE.replace("claim(key", "claim(team"),
