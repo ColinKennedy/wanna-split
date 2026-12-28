@@ -1458,7 +1458,7 @@ impl Recognized<'_> {
         node: &StmtFunctionDef,
         flow: &Dataflow,
         source: &str,
-        weighed: Vec<Choice>,
+        weighed: impl FnOnce() -> Vec<Choice>,
     ) -> Self {
         let is_known = self.group.is_some()
             || self.updates.is_some()
@@ -1468,7 +1468,7 @@ impl Recognized<'_> {
             return self;
         }
         let largest = LARGEST_SHARE * evidence::count_lines(source, flow) as f64;
-        let mut pool: Vec<_> = weighed
+        let mut pool: Vec<_> = weighed()
             .into_iter()
             .filter(|c| {
                 let lines = c.op.end - c.op.start + 1;
@@ -1538,8 +1538,9 @@ pub fn analyze_with_rules(
         let cautious = dataflow::trace_for_planning(node);
         let enclosing = around.enter(node, &flow);
         let recognized = recognize(node, &cautious, &scopes, source, &newlines).unwrap_or_default();
+        // Short or already recognized functions never consult the evidence pass.
         let weighed =
-            evidence::choices(source, parsed.tokens(), &newlines, node, &flow, &enclosing);
+            || evidence::choices(source, parsed.tokens(), &newlines, node, &flow, &enclosing);
         let Recognized {
             group,
             updates,
