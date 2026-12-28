@@ -15,6 +15,12 @@ pub(super) struct Lists<'a> {
 }
 
 impl<'a> Lists<'a> {
+    pub(super) fn initialized_once(&self, name: &str) -> bool {
+        self.literals
+            .get(name)
+            .is_some_and(|writes| writes.len() == 1)
+    }
+
     pub(super) fn record(&mut self, stmt: &'a Stmt) {
         let (target, value) = match stmt {
             Stmt::Assign(a) => {

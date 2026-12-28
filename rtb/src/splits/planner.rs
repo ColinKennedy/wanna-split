@@ -10,6 +10,7 @@ mod emission;
 mod fields;
 mod mapping_sections;
 mod mutation;
+mod passes;
 mod payload;
 mod projection;
 mod related;
@@ -1153,7 +1154,8 @@ pub fn analyze(
                     &barriers,
                     &newlines,
                 )
-            });
+            })
+            .or_else(|| passes::plan(&function.node.body, &syntax, &subject, &barriers, &newlines));
         let plans = group
             .into_iter()
             .chain(ranked)
