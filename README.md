@@ -84,7 +84,7 @@ those rules for the function. Put it directly above a block to silence
 just that block. See the [CLI guide](https://github.com/ColinKennedy/wanna-split/blob/master/documentation/designs/cli.md) for
 per-file ignores, rule selection and overrides.
 
-## Where should I split the function?
+## Existing tools
 
 Other tools can flag a function for review. wanna-split complements them by
 suggesting specific blocks, their inputs and outputs, and the names a caller
