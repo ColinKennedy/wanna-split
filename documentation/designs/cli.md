@@ -17,6 +17,12 @@ CLI expands them. `*` stays within one directory and `**` spans zero or more
 directories. Overlapping paths are checked once. Use `--show-files` to
 preview the file list without running the analysis.
 
+The CLI analyzes independent files on up to eight workers. It uses the
+current thread for one file. Findings and errors follow discovery order,
+including across projects with different settings. See the
+[runtime comparison](../../experiments/results/cli_performance.md) for the
+workload and measurements.
+
 ## Read a plan
 
 The default report shows one plan per function with a recommendation.
@@ -38,8 +44,69 @@ Text output stays silent when there are no findings. `--json` is shorthand
 for `--output-format json`. It prints an array with one object per checked
 file, including entries such as `{"file":"example.py","findings":[]}`.
 If projects use different formats, choose `--output-format text` or
-`--output-format json` for the run. The command exits with **0** on success,
-including when it finds splits, and **2** on errors.
+`--output-format json` for the run.
+
+## Exit codes
+
+Run `wanna-split .` directly in CI. The status applies to the whole run,
+including JSON and source previews.
+
+| Code | Meaning |
+| --- | --- |
+| `0` | No findings after filters and ignores, or a successful informational command such as `--show-files`. |
+| `1` | At least one recommendation. The report is complete and available on stdout. |
+| `2` | The command could not finish. Check stderr for argument, configuration, file or Python errors. Discard any partial text output. |
+
+When collecting JSON from a subprocess, read stdout for both `0` and `1`.
+Even a clean JSON report contains output. A later error takes precedence
+over earlier findings.
+
+## Preview the source
+
+Add `--show-source` to any text style to see the full block for each
+recommendation. For example, run `wanna-split --show-source --style caller
+source.py` from [the alerts folder](../../experiments/cases/alerts/).
+The first helper takes two inputs, returns one value and hides five names.
+
+```text
+source.py:2: WS201 Lines 2-7: (batch, config) -> endpoint    raw = batch["target"]
+                                                             cleaned = raw.strip().lower()
+                                                             aliases = config["aliases"]
+                                                             channel = aliases.get(cleaned, cleaned)
+                                                             destinations = config["destinations"]
+                                                             endpoint = destinations[channel]
+  Keep internal: aliases, channel, cleaned, destinations, raw
+```
+
+The location uses the first line. The message includes both endpoints,
+counting from 1. Inside [Vim or Neovim](https://vimhelp.org/quickfix.txt.html),
+use this quickfix format to skip headings and indented source, including
+comments that look like diagnostics.
+
+```vim
+let &grepformat = '%-G %.%#,%f:%l: %m,%-G%.%#'
+let &grepprg = 'wanna-split --show-source --style caller'
+:grep %
+:copen
+```
+
+Each function starts at plan 1. With `--maximum-plans 3`, a shared range can
+appear in more than one alternative. `--style deep` groups optional inner
+splits under their enclosing helper. Rule filters and ignores apply before
+rendering. Suppressing a nested split removes its recommendation, while
+the outer preview still includes those lines of Python.
+
+The preview preserves comments, blank lines and relative indentation.
+It expands tabs at eight-column stops and escapes control characters.
+If the longest line and the message won't fit side by side, the complete
+block appears below the message. Files and pipes use a fixed width of 120
+columns. Long lines stay intact.
+
+Use this flag only where it is safe to print literals and comments.
+It is available only on the command line. If a project selects JSON, add
+`--output-format text`. Omit `--show-source` for machine-readable reports.
+The [four-case review](../../experiments/results/source_preview.md) compares
+the extra information with the increase in output size.
 
 ## Configure a project
 

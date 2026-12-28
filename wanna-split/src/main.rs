@@ -4,13 +4,15 @@ mod discovery;
 
 use clap::{Parser, ValueEnum};
 use config::{Loader, Settings};
-use std::io::{self, Write};
+use std::io::{self, IsTerminal, Write};
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
+use std::thread;
 use std::{fs, num::NonZeroUsize, process::ExitCode};
 use wanna_split::codes::Code;
-use wanna_split::splits::planner::{analyze_with_rules, render, Style};
+use wanna_split::splits::planner::{analyze_with_rules, render, Finding, SourcePreview, Style};
 
-type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
+type Result<T> = std::result::Result<T, Box<dyn std::error::Error + Send + Sync>>;
 
 #[derive(Clone, Copy, ValueEnum, PartialEq, Eq)]
 enum Format {
@@ -21,7 +23,8 @@ enum Format {
 #[derive(Parser)]
 #[command(
     version,
-    about = "Find groups of Python statements that could become private helpers"
+    about = "Find groups of Python statements that could become private helpers",
+    after_help = "Exit codes: 0 for no findings, 1 for findings, 2 for errors."
 )]
 struct Args {
     /// Python files, directories or quoted glob patterns (e.g. "src/**/*.py").
@@ -45,6 +48,9 @@ struct Args {
     /// Choose the level of detail in text reports [default: review].
     #[arg(long, value_enum)]
     style: Option<Style>,
+    /// Show the original Python, including comments and literals, beside each text finding.
+    #[arg(long)]
+    show_source: bool,
     /// Choose the report format [default: text].
     #[arg(long, value_enum)]
     output_format: Option<Format>,
@@ -149,30 +155,100 @@ impl Selection {
     }
 }
 
-fn json_output(args: &Args, files: &[PathBuf], loader: &mut Loader) -> Result<bool> {
+struct Input {
+    path: PathBuf,
+    project: Arc<Settings>,
+}
+
+fn json_output(args: &Args, files: &[Input], loader: &mut Loader) -> Result<bool> {
     if args.json || args.output_format.is_some() {
         return Ok(args.json || args.output_format == Some(Format::Json));
     }
     let Some(first) = files.first() else {
         return Ok(loader.for_path(discovery::root(&args.paths[0]))?.json);
     };
-    let json = loader.for_path(first)?.json;
+    let json = first.project.json;
     for file in &files[1..] {
-        let settings = loader.for_path(file)?;
-        if settings.json != json {
-            let source = settings.path.as_deref().unwrap_or(file);
-            return Err(format!("{} and {} use different output formats. Choose --output-format text or --output-format json", first.display(), source.display()).into());
+        if file.project.json != json {
+            let source = file.project.path.as_deref().unwrap_or(&file.path);
+            return Err(format!("{} and {} use different output formats. Choose --output-format text or --output-format json", first.path.display(), source.display()).into());
         }
     }
     Ok(json)
 }
 
-fn run(mut args: Args, mut out: impl Write) -> Result<()> {
+fn report_width() -> usize {
+    let stdout = io::stdout();
+    if stdout.is_terminal() {
+        if let Some((width, _)) = terminal_size::terminal_size_of(stdout) {
+            return usize::from(width.0);
+        }
+    }
+    // Files and pipes must not depend on the caller's terminal or environment.
+    120
+}
+
+struct Analysis {
+    findings: Vec<Finding>,
+    preview: Option<String>,
+}
+
+fn analyze_file(args: &Args, input: &Input) -> Result<Analysis> {
+    let Input {
+        path: file,
+        project,
+    } = input;
+    let source = fs::read_to_string(file).map_err(|err| format!("{}: {err}", file.display()))?;
+    let findings = analyze_with_rules(
+        &source,
+        args.maximum_plans.unwrap_or(project.maximum_plans).get(),
+        args.selection.for_file(project, file),
+        !args.selection.no_inline_ignores,
+    )
+    .map_err(|err| format!("{}: {err}", file.display()))?;
+    Ok(Analysis {
+        preview: (args.show_source && !findings.is_empty()).then_some(source),
+        findings,
+    })
+}
+
+/// Workers claim files one at a time. Each result has a fixed slot so
+/// diagnostics and errors follow discovery order even for slow files.
+fn analyze_batch(args: &Args, files: &[Input], workers: usize) -> Vec<Result<Analysis>> {
+    if workers == 1 || files.len() == 1 {
+        return files.iter().map(|file| analyze_file(args, file)).collect();
+    }
+    let mut results: Vec<_> = files.iter().map(|_| None).collect();
+    let queue = Mutex::new(files.iter().zip(&mut results));
+    let work = || loop {
+        // Release the queue before opening a file or entering the planner.
+        let Some((file, slot)) = queue.lock().unwrap().next() else {
+            return;
+        };
+        *slot = Some(analyze_file(args, file));
+    };
+    thread::scope(|scope| {
+        for _ in 1..workers.min(files.len()) {
+            // The caller drains the queue even if the OS refuses more workers.
+            if thread::Builder::new().spawn_scoped(scope, work).is_err() {
+                break;
+            }
+        }
+        work();
+    });
+    // The scope joins every worker and propagates panics before we read the slots.
+    results
+        .into_iter()
+        .map(|slot| slot.expect("every file was processed"))
+        .collect()
+}
+
+fn run(mut args: Args, mut out: impl Write) -> Result<ExitCode> {
     if args.rules {
         for code in Code::split_rules() {
             writeln!(out, "{}  {}", code.name(), code.title())?;
         }
-        return Ok(());
+        return Ok(ExitCode::SUCCESS);
     }
     let mut loader =
         Loader::new(args.config.as_deref(), args.isolated)?.with_overrides(config::Overrides {
@@ -191,42 +267,77 @@ fn run(mut args: Args, mut out: impl Write) -> Result<()> {
         for file in files {
             writeln!(out, "{}", file.display())?;
         }
-        return Ok(());
+        return Ok(ExitCode::SUCCESS);
     }
+    let files = files
+        .into_iter()
+        .map(|path| {
+            let project = loader.for_path(&path)?;
+            Ok(Input { path, project })
+        })
+        .collect::<io::Result<Vec<_>>>()?;
     let json = json_output(&args, &files, &mut loader)?;
+    if json && args.show_source {
+        return Err(
+            "--show-source requires text output. Use --output-format text and omit --json.".into(),
+        );
+    }
+    lint(&args, &files, json, out)
+}
+
+fn worker_count(files: usize) -> usize {
+    const MAX_WORKERS: usize = 8;
+    if files < 2 {
+        return 1;
+    }
+    thread::available_parallelism()
+        .map_or(1, usize::from)
+        .min(MAX_WORKERS)
+        .min(files)
+}
+
+fn lint(args: &Args, files: &[Input], json: bool, mut out: impl Write) -> Result<ExitCode> {
+    let mut preview = args.show_source.then(|| SourcePreview::new(report_width()));
     let mut reports = vec![];
-    for file in files {
-        let project = loader.for_path(&file)?;
-        let source =
-            fs::read_to_string(&file).map_err(|err| format!("{}: {err}", file.display()))?;
-        let findings = analyze_with_rules(
-            &source,
-            args.maximum_plans.unwrap_or(project.maximum_plans).get(),
-            args.selection.for_file(project, &file),
-            !args.selection.no_inline_ignores,
-        )
-        .map_err(|err| format!("{}: {err}", file.display()))?;
-        if json {
-            reports.push(serde_json::json!({"file":file,"findings":findings}));
-        } else if !findings.is_empty() {
-            writeln!(
-                out,
-                "{}\n{}",
-                file.display(),
-                render(&findings, args.style.unwrap_or(project.style))
-            )?;
+    let mut status = ExitCode::SUCCESS;
+    let workers = worker_count(files.len());
+    // Only source previews need to keep a file's text after analysis.
+    let batch_size = match (workers, args.show_source) {
+        (1, _) => 1,
+        (_, true) => workers * 2,
+        (_, false) => workers * 32,
+    };
+    for batch in files.chunks(batch_size) {
+        let results = analyze_batch(args, batch, workers);
+        for (input, result) in batch.iter().zip(results) {
+            let file = &input.path;
+            let style = args.style.unwrap_or(input.project.style);
+            let Analysis {
+                findings,
+                preview: source,
+            } = result?;
+            if !findings.is_empty() {
+                status = ExitCode::FAILURE;
+            }
+            if json {
+                reports.push(serde_json::json!({"file":file,"findings":findings}));
+            } else if let (Some(preview), Some(source)) = (&mut preview, source) {
+                writeln!(out, "{}", preview.render(file, &source, &findings, style))?;
+            } else if !findings.is_empty() {
+                writeln!(out, "{}\n{}", file.display(), render(&findings, style))?;
+            }
         }
     }
     if json {
         serde_json::to_writer_pretty(&mut out, &reports)?;
         writeln!(out)?;
     }
-    Ok(())
+    Ok(status)
 }
 
 fn main() -> ExitCode {
     match run(Args::parse(), io::stdout().lock()) {
-        Ok(()) => ExitCode::SUCCESS,
+        Ok(status) => status,
         Err(error) => {
             eprintln!("wanna-split: {error}");
             ExitCode::from(2)

@@ -6,44 +6,59 @@
 use std::ops::Range;
 use std::rc::Rc;
 
-/// Variables, by their number.
+/// Variables by number. Most functions fit in a single word, so the
+/// common case avoids allocating storage when combining sets along a path.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct NameSet(Vec<u64>);
+pub struct NameSet {
+    first: u64,
+    rest: Vec<u64>,
+}
 
 const BITS: usize = u64::BITS as usize;
 
 impl NameSet {
     /// Add one variable.
     pub fn insert(&mut self, name: usize) {
-        if self.0.len() <= name / BITS {
-            self.0.resize(name / BITS + 1, 0);
+        let mask = 1 << (name % BITS);
+        if name < BITS {
+            self.first |= mask;
+        } else {
+            let index = name / BITS - 1;
+            if self.rest.len() <= index {
+                self.rest.resize(index + 1, 0);
+            }
+            self.rest[index] |= mask;
         }
-
-        self.0[name / BITS] |= 1 << (name % BITS);
     }
 
     /// Take away one variable.
     pub fn remove(&mut self, name: usize) {
-        if let Some(bits) = self.0.get_mut(name / BITS) {
-            *bits &= !(1 << (name % BITS));
+        let mask = !(1u64 << (name % BITS));
+        if name < BITS {
+            self.first &= mask;
+        } else if let Some(bits) = self.rest.get_mut(name / BITS - 1) {
+            *bits &= mask;
         }
     }
 
     /// Check for one variable.
     #[must_use]
     pub fn contains(&self, name: usize) -> bool {
-        self.0
-            .get(name / BITS)
-            .is_some_and(|bits| bits & (1 << (name % BITS)) != 0)
+        let bits = if name < BITS {
+            self.first
+        } else {
+            self.rest.get(name / BITS - 1).copied().unwrap_or(0)
+        };
+        bits & (1 << (name % BITS)) != 0
     }
 
     /// Add everything in `other`.
     pub fn extend(&mut self, other: &Self) {
-        if self.0.len() < other.0.len() {
-            self.0.resize(other.0.len(), 0);
+        self.first |= other.first;
+        if self.rest.len() < other.rest.len() {
+            self.rest.resize(other.rest.len(), 0);
         }
-
-        for (bits, more) in self.0.iter_mut().zip(&other.0) {
+        for (bits, more) in self.rest.iter_mut().zip(&other.rest) {
             *bits |= more;
         }
     }
@@ -51,26 +66,48 @@ impl NameSet {
     /// Get what is in both.
     #[must_use]
     pub fn and(&self, other: &Self) -> Self {
-        Self(self.0.iter().zip(&other.0).map(|(a, b)| a & b).collect())
+        Self {
+            first: self.first & other.first,
+            rest: self
+                .rest
+                .iter()
+                .zip(&other.rest)
+                .map(|(a, b)| a & b)
+                .collect(),
+        }
     }
 
     /// Get what is only in this one.
     #[must_use]
     pub fn without(&self, other: &Self) -> Self {
-        let others = other.0.iter().chain(std::iter::repeat(&0));
-
-        Self(self.0.iter().zip(others).map(|(a, b)| a & !b).collect())
+        let others = other.rest.iter().chain(std::iter::repeat(&0));
+        Self {
+            first: self.first & !other.first,
+            rest: self.rest.iter().zip(others).map(|(a, b)| a & !b).collect(),
+        }
     }
 
     /// Check if there are no variables.
     #[must_use]
     pub fn is_empty(&self) -> bool {
-        self.0.iter().all(|bits| *bits == 0)
+        self.first == 0 && self.rest.iter().all(|bits| *bits == 0)
     }
 
-    /// Get every variable in order.
+    /// Get every variable in order, skipping gaps between set bits.
     pub fn iter(&self) -> impl Iterator<Item = usize> + '_ {
-        (0..self.0.len() * BITS).filter(|name| self.contains(*name))
+        std::iter::once(self.first)
+            .chain(self.rest.iter().copied())
+            .enumerate()
+            .flat_map(|(index, mut bits)| {
+                std::iter::from_fn(move || {
+                    if bits == 0 {
+                        return None;
+                    }
+                    let bit = bits.trailing_zeros() as usize;
+                    bits &= bits - 1;
+                    Some(index * BITS + bit)
+                })
+            })
     }
 }
 
@@ -284,5 +321,35 @@ fn look_ahead(steps: &[Step], update: fn(&mut NameSet, &Event)) -> Vec<NameSet> 
         if !must_repeat {
             return found;
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::NameSet;
+
+    #[test]
+    fn names_remain_distinct_across_word_boundaries() {
+        let mut names: NameSet = [128, 63, 0, 64, 63, 255, 127].into_iter().collect();
+        assert_eq!(names.iter().collect::<Vec<_>>(), [0, 63, 64, 127, 128, 255]);
+        let other: NameSet = [0, 1, 63, 64, 65].into_iter().collect();
+        assert_eq!(names.and(&other).iter().collect::<Vec<_>>(), [0, 63, 64]);
+        assert_eq!(
+            names.without(&other).iter().collect::<Vec<_>>(),
+            [127, 128, 255]
+        );
+        assert_eq!(other.without(&names).iter().collect::<Vec<_>>(), [1, 65]);
+        let mut combined = other.clone();
+        combined.extend(&names);
+        names.extend(&other);
+        assert_eq!(names, combined);
+        names.remove(320);
+        for id in [0, 1, 63, 64, 65, 127, 128, 255] {
+            assert!(names.contains(id));
+            names.remove(id);
+            assert!(!names.contains(id));
+        }
+        assert!(names.is_empty());
+        assert_eq!(names.iter().next(), None);
     }
 }

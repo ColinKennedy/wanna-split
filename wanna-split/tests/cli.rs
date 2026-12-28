@@ -24,7 +24,7 @@ fn invoke(root: &Path, args: &[&str]) -> Output {
 fn run(root: &Path, args: &[&str]) -> String {
     let output = invoke(root, args);
     assert!(
-        output.status.success(),
+        matches!(output.status.code(), Some(0 | 1)),
         "{args:?}: {}",
         String::from_utf8_lossy(&output.stderr)
     );
@@ -32,7 +32,68 @@ fn run(root: &Path, args: &[&str]) -> String {
 }
 
 fn json(root: &Path, args: &[&str]) -> Value {
-    serde_json::from_str(&run(root, args)).unwrap()
+    let output = invoke(root, args);
+    let report: Vec<Value> = serde_json::from_slice(&output.stdout).unwrap_or_else(|err| {
+        panic!(
+            "{args:?}: {err}: {}",
+            String::from_utf8_lossy(&output.stderr)
+        )
+    });
+    let found = report
+        .iter()
+        .any(|file| !file["findings"].as_array().unwrap().is_empty());
+    assert_eq!(output.status.code(), Some(i32::from(found)), "{args:?}");
+    Value::Array(report)
+}
+
+#[test]
+fn ci_fails_only_for_visible_findings_and_errors_take_precedence() {
+    let dir = tempdir().unwrap();
+    let root = dir.path();
+    write(root, "alerts.py", ALERTS);
+    write(root, "clean.py", "def ok():\n    return True\n");
+    write(root, "broken.py", "def broken(");
+    write(
+        root,
+        "ignored.py",
+        &ALERTS.replacen("send):", "send):  # wanna-split: ignore", 1),
+    );
+    for flags in [
+        &[][..],
+        &["--json"],
+        &["--style", "deep", "--maximum-plans", "3"],
+        &["--style", "ranges", "--show-source"],
+    ] {
+        for (paths, expected) in [
+            (&["clean.py", "ignored.py"][..], 0),
+            (&["alerts.py", "--ignore", "ALL"], 0),
+            (&["ignored.py", "--no-inline-ignores"], 1),
+            (&["alerts.py", "clean.py"], 1),
+            (&["clean.py", "alerts.py"], 1),
+            (&["alerts.py", "broken.py"], 2),
+        ] {
+            let args = [flags, paths].concat();
+            let output = invoke(root, &args);
+            assert_eq!(output.status.code(), Some(expected), "{args:?}");
+            if expected == 2 {
+                assert!(String::from_utf8_lossy(&output.stderr).contains("broken.py"));
+                if flags.contains(&"--json") {
+                    assert!(output.stdout.is_empty());
+                }
+            } else {
+                assert!(output.stderr.is_empty());
+                assert_eq!(
+                    !output.stdout.is_empty(),
+                    expected == 1 || flags.contains(&"--json")
+                );
+            }
+        }
+    }
+    for flag in ["--rules", "--show-files", "--version", "--help"] {
+        let output = invoke(root, &[flag]);
+        assert!(output.status.success(), "{flag}");
+        assert!(!output.stdout.is_empty());
+    }
 }
 
 fn paths(report: &Value) -> Vec<PathBuf> {
@@ -121,6 +182,56 @@ fn globs_dirs_and_explicit_files_coexist_without_duplicates_or_reordering() {
     );
     assert_eq!(run(root, &["--show-files"]).lines().count(), 4);
     assert!(run(root, &[]).is_empty());
+}
+
+#[test]
+fn each_file_keeps_its_project_settings_and_its_argument_position() {
+    let dir = tempdir().unwrap();
+    let root = dir.path();
+    write(root, "last/alerts.py", ALERTS);
+    write(root, "first/alerts.py", ALERTS);
+    write(root, "empty.py", "pass");
+    write(
+        root,
+        "first/pyproject.toml",
+        "[tool.wanna-split]\nselect = ['WS208']",
+    );
+    write(
+        root,
+        "last/pyproject.toml",
+        "[tool.wanna-split]\nignore = ['WS208']",
+    );
+    let args = ["last/alerts.py", "empty.py", "first/alerts.py"];
+    let expected: String = args.iter().map(|name| run(root, &[name])).collect();
+    assert_eq!(run(root, &args), expected);
+    let report = json(root, &["--json", args[0], args[1], args[2]]);
+    assert_eq!(paths(&report), args.map(PathBuf::from));
+    assert_eq!(starts(&report, 0), [2, 9]);
+    assert_eq!(report[1]["findings"], serde_json::json!([]));
+    assert_eq!(starts(&report, 2), [23]);
+}
+
+#[test]
+fn an_error_keeps_earlier_text_and_reports_the_first_bad_argument() {
+    let dir = tempdir().unwrap();
+    let root = dir.path();
+    write(root, "good.py", ALERTS);
+    write(root, "z.py", "def broken(");
+    write(root, "a.py", "def oops(");
+    write(root, "after.py", ALERTS);
+    let valid = run(root, &["good.py"]);
+    for (first, second) in [("z.py", "a.py"), ("a.py", "z.py")] {
+        let args = ["good.py", first, second, "after.py"];
+        let text = invoke(root, &args);
+        assert_eq!(text.status.code(), Some(2));
+        assert_eq!(text.stdout, valid.as_bytes());
+        let error = String::from_utf8_lossy(&text.stderr);
+        assert!(error.contains(first) && !error.contains(second), "{error}");
+        let json = invoke(root, &["--json", args[0], first, second, args[3]]);
+        assert_eq!(json.status.code(), Some(2));
+        assert!(json.stdout.is_empty());
+        assert_eq!(json.stderr, text.stderr);
+    }
 }
 
 #[test]
