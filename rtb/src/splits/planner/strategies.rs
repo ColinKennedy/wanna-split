@@ -126,20 +126,9 @@ fn arm(
         start,
         end,
         inputs: split.inputs,
-        outputs: vec![],
-        returns: None,
-        converts: None,
-        owned_closure: None,
-        reuse: None,
         fills: Some(base.to_owned()),
-        resolved_from: None,
         hidden: split.moved,
-        forwarded: vec![],
-        guarded_input: None,
-        appends_to: None,
-        repeated_call: None,
-        checks: false,
-        children: vec![],
+        ..Operation::default()
     })
 }
 

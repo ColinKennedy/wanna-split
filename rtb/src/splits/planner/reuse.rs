@@ -165,20 +165,10 @@ fn site(
         start,
         end,
         inputs: split.inputs,
-        outputs: vec![],
         hidden: split.moved,
         returns: Some(result),
-        converts: None,
-        owned_closure: None,
         reuse: Some(start),
-        fills: None,
-        resolved_from: None,
-        forwarded: vec![],
-        guarded_input: None,
-        appends_to: None,
-        repeated_call: None,
-        checks: false,
-        children: vec![],
+        ..Operation::default()
     };
     Some(Site {
         normalized,

@@ -438,12 +438,15 @@ pub struct OwnedClosure {
     pub captures: Vec<String>,
 }
 
-#[derive(Clone, Debug, Serialize)]
+#[derive(Clone, Debug, Default, Serialize)]
 pub struct Operation {
     pub start: usize,
     pub end: usize,
     pub inputs: Vec<String>,
     pub outputs: Vec<String>,
+    /// Pass these objects directly. Their mutations are visible to the caller.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub mutates: Vec<String>,
     /// The helper preserves the branch's final return expression.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub returns: Option<String>,
@@ -827,8 +830,6 @@ fn candidate(
         returns,
         converts,
         owned_closure,
-        reuse: None,
-        fills: None,
         resolved_from,
         hidden,
         forwarded,
@@ -836,7 +837,7 @@ fn candidate(
         appends_to,
         repeated_call: measurement.map(|(_, name)| format!("len({name})")),
         checks,
-        children: vec![],
+        ..Operation::default()
     };
     Some(Candidate {
         range,
@@ -1043,6 +1044,14 @@ fn describe(text: &mut String, op: &Operation, style: Style, depth: usize) {
             "{indent}  Move the nested function {} and all its calls together. Keep its captures ({}) bound in the helper. Preserve the order of in-place updates.",
             closure.name, closure.captures.join(", ")
         ).unwrap();
+    }
+    if !op.mutates.is_empty() {
+        writeln!(
+            text,
+            "{indent}  Pass {} directly. Keep in-place changes on the original object in their current order.",
+            op.mutates.join(", ")
+        )
+        .unwrap();
     }
     if style != Style::Ranges {
         if let Some(input) = &op.resolved_from {
