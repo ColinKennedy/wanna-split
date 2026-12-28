@@ -1,4 +1,6 @@
 /target/
+/artifacts/
+/dist/
 /runs/
 __pycache__/
 .ruff_cache/

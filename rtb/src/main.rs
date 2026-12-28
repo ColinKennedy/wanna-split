@@ -4,6 +4,7 @@ use read_that_back::splits::planner::{analyze, render, Style};
 use std::{fs, num::NonZeroUsize, path::PathBuf};
 
 #[derive(Parser)]
+#[command(version)]
 struct Args {
     #[arg(required = true)]
     files: Vec<PathBuf>,

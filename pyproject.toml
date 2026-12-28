@@ -1,0 +1,21 @@
+[build-system]
+requires = ["maturin>=1.17.1,<2"]
+build-backend = "maturin"
+
+[project]
+name = "read-that-back"
+dynamic = ["version"]
+description = "Find groups of Python statements worth extracting into private helpers."
+readme = "documentation/designs/cli.md"
+classifiers = [
+    "Environment :: Console",
+    "Programming Language :: Rust",
+    "Topic :: Software Development :: Quality Assurance",
+]
+
+[tool.maturin]
+manifest-path = "rtb/Cargo.toml"
+bindings = "bin"
+compatibility = "pypi"
+strip = true
+locked = true

@@ -1,0 +1,66 @@
+name: CI
+
+on:
+  pull_request:
+  merge_group:
+  workflow_call:
+    inputs:
+      base:
+        description: Master before the merge, or empty for a direct push
+        type: string
+        required: true
+    outputs:
+      version:
+        description: Validated CLI version
+        value: ${{ jobs.version.outputs.version }}
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.event_name }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  version:
+    name: Version bump
+    if: github.event_name != 'push' || inputs.base != ''
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.check.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Compare the proposed CLI version with the base branch
+        id: check
+        env:
+          BASE: ${{ inputs.base || github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
+        run: |
+          version=$(python3 .github/scripts/check_version.py "$BASE")
+          if git show-ref --verify --quiet "refs/tags/v$version"; then
+            echo "::error::Tag v$version already exists. Choose a new version."
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+  quality:
+    name: Format, lint and test
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+      - name: Install Rust with rustfmt and Clippy
+        run: |
+          rustup toolchain install 1.99.0 --profile minimal --component rustfmt,clippy --no-self-update
+          rustup default 1.99.0
+      - run: cargo fmt --all -- --check
+      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - run: cargo test --workspace --locked
+      - run: python -m unittest discover -s experiments
+      - run: python -m unittest discover -s .github/scripts

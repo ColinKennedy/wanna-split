@@ -1,6 +1,6 @@
 [package]
 name = "read-that-back"
-version = "0.1.0"
+version = "0.1.1"
 edition = "2021"
 description = "Estimate how long a person takes to read each Python function, and where to split the long ones."
 publish = false

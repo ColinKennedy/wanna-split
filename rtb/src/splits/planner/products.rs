@@ -304,14 +304,15 @@ fn normalized(inside: &[Stmt], split: &Split) -> Option<Vec<String>> {
         }
         fields.push(name.to_owned());
     }
-    if validations.len() != split.moved.len() * 2 {
+    let (pairs, remainder) = validations.as_chunks::<2>();
+    if !remainder.is_empty() || pairs.len() != split.moved.len() {
         return None;
     }
-    for pair in validations.chunks_exact(2) {
-        let (local, value) = assignment(&pair[0])?;
+    for [definition, check] in pairs {
+        let (local, value) = assignment(definition)?;
         if !split.moved.iter().any(|n| n == local)
             || !fields.iter().all(|n| reads(value, n))
-            || !guard(&pair[1], local)
+            || !guard(check, local)
         {
             return None;
         }
