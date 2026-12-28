@@ -725,6 +725,70 @@ class ViewerTests(unittest.TestCase):
         self.assertIn("Unaided", page.locator(".panel .pill").first.inner_text())
         self.assertIn("rejection rules", page.inner_text(".lead"))
 
+    def test_alias_trials_keep_the_winner_and_actual_guidance_together(self) -> None:
+        for size in _SIZES:
+            with self.subTest(size=size):
+                page = self.open_case("8df51c/rewrites", size)
+                self.assertIn("79 checks each", page.inner_text(".panel"))
+                self.assertNotIn("RTB-guided", page.inner_text(".pair"))
+                page.click("#answer")
+                self.assertIn("type annotations", page.inner_text(".lead"))
+                self.assertIn("Lines 605-625", page.text_content(".under"))
+                self.assertEqual(
+                    page.locator(".panel .pill").first.inner_text(), "RTB-guided"
+                )
+                page.select_option("#round", "1")
+                self.assertTrue(page.url.endswith("#8df51c/rewrites/2"))
+                page.reload()
+                self.assertEqual(page.input_value("#round"), "1")
+                self.assertIn("12 checks each", page.inner_text(".panel"))
+                self.assertNotIn("RTB-guided", page.inner_text("#menu"))
+                page.click("#answer")
+                self.assertNotIn("Lines 605-625", page.text_content(".under"))
+                self.assertEqual(
+                    page.locator(".panel .pill").first.inner_text(), "Unaided"
+                )
+
+    def test_batch_two_rewrites_are_anonymous_until_each_reveal(self) -> None:
+        cases = (
+            ("0074cd/rewrites", 95, "RTB-guided", "Lines 381-390"),
+            ("049a09/rewrites", 382, "Unaided", "Lines 687-689"),
+            ("0beea9/rewrites", 596, "Tie", "Lines 69-77"),
+            ("0beea9/rewrites/2", 596, "Unaided", "Lines 56-77"),
+        )
+        for size in _SIZES:
+            page = self.open_case("", size, query="?set=second&review=rewrites")
+            self.assertEqual(page.input_value("#subset"), "trials")
+            self.assertCountEqual(_menu_ids(page), ("0074cd", "049a09", "0beea9"))
+            for fragment, checks, verdict, guidance in cases:
+                with self.subTest(size=size, fragment=fragment):
+                    page.goto(f"{_PAGE}?set=second#{fragment}")
+                    page.wait_for_selector("#answer")
+                    self.assertEqual(page.input_value("#subset"), "trials")
+                    self.assertIn(f"{checks} checks each", page.inner_text(".panel"))
+                    self.assertIn("Candidate A", page.inner_text(".pair"))
+                    self.assertNotIn("RTB-guided", page.inner_text("main"))
+                    self.assertNotIn("Unaided", page.inner_text("#menu"))
+                    page.click("#answer")
+                    self.assertEqual(
+                        page.locator(".panel .pill").first.inner_text(), verdict
+                    )
+                    self.assertIn(guidance, page.text_content(".under"))
+                    self.assertIn(
+                        "Behavior checks and limits", page.inner_text(".under")
+                    )
+                    hidden = page.locator('#menu [aria-current="false"]')
+                    for row in hidden.all_inner_texts():
+                        self.assertIn("Compare rewrites", row)
+                    if fragment.endswith("/2"):
+                        self.assertNotIn("Lines 69-77", page.text_content(".under"))
+                        self.assertIn("response-format", page.text_content(".under"))
+                        page.select_option("#round", "0")
+                        self.assertNotIn("Unaided", page.inner_text("#menu"))
+                        self.assertIn("Candidate A", page.inner_text(".pair"))
+                    page.click("#source")
+                    self.assertIn("Current RTB", page.inner_text("main"))
+
     def test_closure_and_captured_alias_move_after_the_validation_loop(
         self,
     ) -> None:

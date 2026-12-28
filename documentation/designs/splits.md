@@ -11,13 +11,14 @@ The five text styles are described in [self-evaluation](self_evaluation.md).
 
 The planner considers adjacent statements in each block of up to 120
 statements. This cap bounds the number of ranges per block. It uses the
-control-flow checks below without a word threshold. It rejects uncertain
-interfaces and partial returns. A helper that accounts for every exit
-from a branch or the final step can return directly. Most operations allow up to three
-inputs and two outputs. A loop that invokes a callback, a section that
-appends to a local list, a final builder and a traversal can accept a
-fourth input. Only a traversal can return three results. A tracked
-update crossing the boundary needs one of the specific interfaces below.
+control-flow checks below without a word threshold. A helper that accounts
+for every exit from a branch or the final step can return directly. An
+early exit followed by more work needs an explicit caller protocol.
+Most operations allow up to three inputs and two outputs. Some complete
+loops, branch bodies and builders accept a fourth input. Repeated updates
+and an ordered display loop can use five, counting the receiver. Returning
+more than two values requires evidence that they describe the same result.
+A tracked update crossing the boundary needs an explicit interface.
 
 An ordinary extraction needs a result and usually at least two local names
 that the caller can forget. A repeatedly updated accumulator or a parameter
@@ -27,8 +28,11 @@ distinguishes assignments to the same name. Rebuilding two unrelated
 collections with the same scratch names gives them no common producers.
 A literal default can move with its result even if the following branches
 always replace it. An independent function call gets no such exemption.
-A pair of outputs needs at least two common internal producers accounting
-for at least half the hidden names.
+An ordinary pair of outputs needs at least two common internal producers
+accounting for at least half the hidden names. One materialized sequence
+also suffices when a comprehension and a loop each iterate that same
+private sequence to produce the two results. Reusing a variable name
+after replacing its contents does not establish that connection.
 A sequence of simple named calls generally reads like a workflow already.
 One exception is an encoded record with a private aggregate and several
 fields derived from the same data.
@@ -57,7 +61,11 @@ two outputs gives the caller little work of its own. A calculation, a
 decision, another field or a meaningful record can justify the extraction.
 For a pair of results, fetching a single receiver and immediately packing
 the pair also counts as setup. The same rule applies when one result goes
-through a single direct call and both go into identically named fields.
+through a single direct call and both go into identically named fields,
+or the caller just converts each result with a unary call and returns
+the pair. A final operation that consumes two consecutive, identical
+destructive reads keeps them together. Leaving the first `pop()` alone
+would hide the order in which the stack is consumed.
 
 In [`_numbers`](../../experiments/results/colin-kennedy/index.html#110771)
 the loop stays with its entry check. In
@@ -66,6 +74,12 @@ the caller would need to finish the palette using a color supplied by the
 helper. RTB rejects that cut when only the same method updates and a
 forwarding return remain. Direct recursive calls, including calls through
 `self` or `cls`, stay visible with the traversal.
+
+A final call that only joins and sends the result can also leave a thin
+caller. Moving [the template diagnostics](../../experiments/results/colin-kennedy/index.html?set=second#11f63b/study)
+would reduce the function to collecting a message and logging it. The
+planner keeps the loop visible. A separate choice about the destination
+or an operation that uses another value can justify a split.
 
 ### Which scopes can move?
 
@@ -88,16 +102,19 @@ Reassignment, default arguments, decorators, delayed iteration, a
 callback used as a value, another local function or a further enclosing
 function rule out this pattern.
 
-The planner skips functions with classes, lambdas, yields, awaits,
-nonlocal declarations and direct references to dynamic scope operations
-such as `locals` and `super`. An explicit `global` declaration and the
+The planner skips classes inside functions, awaits, nonlocal declarations
+and direct references to dynamic scope operations such as `locals`,
+`super` and zero-argument `dir()`. Most lambdas block a suggestion.
+An unshadowed `sorted` can use a key that reads a single attribute of
+its own parameter. A separate rule handles a lambda in the caller that
+consumes one output of a partition. An explicit `global` declaration and the
 references to that binding stay in the caller. In
 [`get_environment`](../../experiments/results/colin-kennedy/index.html#ea742b/caller)
 the cache lookup and update surround one independent calculation. The
 uncorrected version string is the sole input and remains the cache key.
 
 A context manager can suppress exceptions, leaving an assignment
-incomplete. The planner keeps the entire context in place. With one
+incomplete. The planner normally keeps the context in place. With one
 top-level context it can recommend a producer with a private local and
 one output. Immediately before the context, that output must feed it.
 After the context, the helper cannot take any argument written or
@@ -110,8 +127,8 @@ the builder computes `tags` and uses it both directly and in the summary.
 The row comprehensions, encoding and escaping stay with those fields.
 The caller validates the rows and writes the template.
 
-A generator expression
-requires a single synchronous loop with a simple name or tuple target.
+A temporary generator expression requires a single synchronous loop
+with a simple name or tuple target.
 For an unshadowed `min` or `max`, or `join` on a literal string, the
 generator must be the only argument, iterate over a name and read only
 its own loop bindings in the filters and element.
@@ -129,7 +146,51 @@ described above. Its delayed expressions can only read the iteration
 bindings. Stored generators and delayed assignments remain excluded.
 Static checks cannot account for runtime replacement of builtins.
 
+The same constraint applies to arithmetic in `sum`, a comparison in
+`any` or `all`, and immediate collection by `tuple` or `sorted`.
+The planner checks known consumer names against module and local
+bindings. It keeps a paired slice and both reads in their original
+positions. The [contour calculation](../../experiments/results/colin-kennedy/index.html?set=second#0039fc/caller)
+returns `area / 2` from a method. The caller assigns `self.area`.
+Reading `self._contourStarts` once as a call argument would lose a
+second access that the original code performs.
+
+Eager nested lists finish evaluating before the
+next stage. RTB can group a list of resolved pairs with the constructor
+that consumes both fields, or a nested flattening loop with the
+calculation of its extent. The [foreign key example](../../experiments/results/colin-kennedy/index.html?set=second#00b0e1/caller)
+has no hidden local. The proposed boundary hides two dependent stages
+in one expression. Fusing the stages would change evaluation order.
+
 ### Returning a branch result or a final conversion
+
+The JSON flag `returns_branch` tells the editor to return the helper
+result directly, keeping all returns and exception handlers inside.
+`returns_or_none` also permits falling through to `None`. When a caller
+starts with a known `None` default and a handled failure leaves it
+untouched, `fallback_none` describes the helper's result on that path.
+An ordinary return from the helper resumes the caller in this last case.
+
+In the [version command](../../experiments/results/colin-kennedy/index.html?set=second#0beea9/caller)
+the caller decides between showing and changing the version. The change
+branch owns the calculation, message and conditional write. The local
+replacement of `version` stays inside the operation because no later
+statement reads it. The save operation is optional inside that helper.
+The dry-run check still precedes the first file access.
+
+The [base-class lookup](../../experiments/results/colin-kennedy/index.html?set=second#05aa54/caller)
+can leave the whole function before it produces a value. A search with
+bare exits, a lookup, a checked fallback and a final projection can
+use `success_flag`. The helper returns `False, None` on either stop
+and `True, base_info` on success. The caller tests the flag before
+continuing. This preserves even a successful read of `None`. The flag
+name avoids parameters, existing reads, bindings and protected names.
+The general reading-time model continues to exclude this mixed exit.
+
+An entire branch that streams results can use `yield_from`. The caller
+keeps the version tests in [the platform tag generator](../../experiments/results/colin-kennedy/index.html?set=fresh#091177/caller).
+Each delegated loop remains lazy. RTB excludes a yield used as an
+expression and does not turn a stream into a list.
 
 In [the identifier collector](../../experiments/results/colin-kennedy/index.html#d23de9/caller)
 the dispatcher chooses a node type. The selected branch initializes a
@@ -163,6 +224,17 @@ sites with the same `reuse` value, the first site's starting line. The
 in their respective branches. This comparison is limited to a single
 function and at most sixteen candidate endings. Reading time supplies
 no evidence of equivalence.
+
+Repeated updates use the same `reuse` identifier without a return.
+In [minimum branching](../../experiments/results/colin-kennedy/index.html?set=second#049a09/caller)
+the first operation calculates the transformation parameters. A shared
+helper then restores weights and clears the cache for each graph.
+The record being written must appear in the loop target and the right
+side must read the same field. After normalizing the owner and item
+names, the whole loop and its following call must match. Each site
+passes its own dataflow checks. The owner is the first argument and
+is listed in `mutates`. Every call stays at its original position,
+including when another computation runs between matching updates.
 
 ### Building a result after a checked lookup
 
@@ -270,6 +342,21 @@ this check. A no-argument method on the next position can run immediately
 before entering it. The three defaults stay with the loop so the helper
 can return the original values on empty input.
 
+### Multiple bindings from one decision
+
+[Node-set validation](../../experiments/results/colin-kennedy/index.html?set=second#018693/caller)
+normalizes several arguments under the same policy and checks them
+together. The new bindings cross the boundary only after all checks
+succeed. The planner also recognizes a pair of complementary products
+such as a set of extracted fields and the rest of a mapping. The latter
+operation can modify the mapping in place, so `mutates` names it even
+when the helper also returns values.
+
+The five [normalized reduction fields](../../experiments/results/colin-kennedy/index.html?set=fresh#18c310/caller)
+come from one result. The operation includes dispatch, padding, defaults
+and iterator consumption. The fields keep their original unpacking order.
+Independent outputs from several successive tasks lack this evidence.
+
 ### Parameters the caller only passes through
 
 In [`expand_paths`](../../experiments/holdout/rez/expand-paths/source.py#L20-L36),
@@ -374,18 +461,48 @@ return value. Each requires evidence of one job and work left in the caller.
   with both a method call and a keyed lookup. The operation takes no
   local inputs. The loop variable is already private to the comprehension.
 
+- [Project metadata](../../experiments/results/colin-kennedy/index.html?set=second#18ac49/caller)
+  and packaging configuration update separate sections of the same
+  document. The outer calls modify `content`. Inside the first helper,
+  `caller_append` keeps the list lookup and append after the validated
+  record has been built. This preserves failure order.
+- [Pipeline annotations](../../experiments/results/colin-kennedy/index.html?set=second#0668a1/caller)
+  affect a selected local callable. Both definitions and the selector
+  stay in the caller. The helper updates the matching set of fields,
+  leaving the choice of callable and its captures intact.
+- [Streaming a file](../../experiments/results/colin-kennedy/index.html?set=second#0ac3c0/caller)
+  has one inner resource, a repeated read and two ordered consumers of
+  the same chunk. The caller owns the outer resource. Both consumers
+  must be bound before entering the operation, including when an earlier
+  context suppresses an error. The helper updates both original objects.
+
 ### Loops that perform work in place
 
 An ordinary `for` loop with no output needs a call whose return value is unused
 in its body. The operation can include one preceding statement that
 prepares a value for the loop. At least two local names must disappear.
-Tracked mutations, deletions and reassignments to inputs rule it out.
+Tracked mutations, explicit deletions and reassignments to inputs rule
+it out. A handler's implicit cleanup is local when its exception name
+is hidden, bound once, read only in the handler and then expired.
+A parameter, a captured name or a second binding fails this check.
 
 For four inputs, the loop body must contain exactly one standalone call.
 One input must be the function called directly, used only as the callee
 in this range. The call must receive a local from inside the loop, either
 directly or as part of an argument expression. All four inputs still
 appear in the interface and contribute to its cost.
+
+An [ordered display loop](../../experiments/results/colin-kennedy/index.html?set=second#0d0e46/caller)
+can take four arguments plus its receiver. The same collection feeds
+the filtered and sorted alternatives. The final loop consumes that
+selection and sends the result to two methods on the same receiver.
+The preceding heading remains visible in the caller.
+
+The [line justification helper](../../experiments/results/colin-kennedy/index.html?set=fresh#056702/caller)
+returns one finished line. The `assignment` field records the target
+that stays in the caller and the value the helper returns. The guard
+and the indexed store remain in the loop so completed lines still
+change before a possible later failure.
 
 In [the alert example](../../experiments/cases/alerts/source.py), lines
 23–26 read `config["limit"]`, slice the lines and call `send`. The
@@ -427,6 +544,15 @@ appends rejected rows to that list and returns the new collection.
 Filtering and deduplication stay in order. The caller converts the
 accepted results into rows. Two independent accumulators without this
 connection do not qualify.
+
+Some operations only make sense as a pair. Two ordered passes can
+append to the same caller-owned list, fill aligned rows, or defer
+updates for a second pass. Each operation must have a usable interface
+and retain the bindings that actually connect the two passes.
+In [pair positioning](../../experiments/results/colin-kennedy/index.html?set=second#0074cd/caller)
+the initialization loop appends to an already attached list. The caller
+updates the count before the second helper fills a separate table.
+Combining the ranges would bury that ordering.
 
 ### Where the calls belong
 

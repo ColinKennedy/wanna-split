@@ -50,18 +50,30 @@ The two orders are a check for presentation bias on one pair.
 | Recorded comparison | Caller | Implementation | Overall | Behavior checks |
 | --- | --- | --- | --- | --- |
 | [Layout](index.html#a81240/rewrites) | Guided | Guided | Guided | 14 per version |
-| [Widget aliases](index.html#8df51c/rewrites) | Unaided | Different votes | Unaided | 12 per version |
+| [Widget aliases, validation and resolution](index.html#8df51c/rewrites) | Guided | Guided, tie | Guided | 9 scenarios and 70 injected failures per version |
+| [Widget aliases, validation only](index.html#8df51c/rewrites) | Unaided | Different votes | Unaided | 12 per version |
 | [Menu traversal](index.html#ce577d/rewrites) | Guided | Unaided, tie | Guided | 29 scenarios and 828 injected failures per version |
 | [Locator strategies](index.html#d56976/rewrites) | Unaided | Unaided, tie | Unaided | 10 scenarios and 13 injected failures per version |
 
 The guided layout caller names all five operations and also separates
 the header and tab selection. The unaided version keeps the report
-inline. The alias comparison uses the earlier validation-only plan.
-It does not evaluate the current second suggestion at 605–625.
-Both alias rewrites extract the same `_alias_problem` helper.
-The unaided version also names `resolve_change` in a later loop, which
-both votes favored. In [separate comparisons](read-change.md) against the
-originals, both rewrites of the layout, alias and menu functions won in both orders.
+inline. In [separate comparisons](read-change.md) against the originals,
+both rewrites of the layout, alias and menu functions win in both orders.
+
+For widget aliases, both versions in the earlier trial extract an
+`_alias_problem` helper. Sonnet favors the unaided version for also
+naming the per-change operation. With the current two ranges, guided
+Haiku instead leaves a loop to report and remove invalid aliases, then
+calls `_resolve_layout_widgets(layout)`. The closure and its captured
+`aliases` stay together. The unaided caller still contains both nested
+definitions and the rewriting loops. Both votes favor the guided caller.
+Its entry point loses its type annotations, which the
+[behavior checks](../../test_widget_aliases.py) do not cover.
+
+The current trial also uses the runner's shared response-format and
+behavior instructions. The earlier prompt lacks these instructions.
+Each pair has its own fresh baseline. The change in votes alone cannot
+isolate the effect of adding the second boundary.
 
 For `menu_path`, the guided caller replaces the traversal with one
 `_walk_menu_path` call. The unaided caller keeps the loop and extracts
@@ -122,8 +134,8 @@ The **Study** choice retains the original proposals, votes and comparisons.
 ## How often did a first plan change?
 
 The rerun uses the same 361 parseable files from 21 pinned repositories.
-Of 4,057 definitions, 303 receive a suggestion in each build. There
-are 25 new abstentions, 25 new suggestions and six
+Of 4,057 definitions, 303 receive a suggestion in the study and 302
+in the current build. There are 26 new abstentions, 25 new suggestions and six
 changed first plans on previously flagged functions. The 1,068 definitions
 with 12–60 body lines have 181 suggestions in the study and 196 now.
 

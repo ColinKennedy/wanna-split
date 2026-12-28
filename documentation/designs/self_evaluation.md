@@ -230,7 +230,10 @@ readability or correctness. The judge never sees this score.
 The [offline gallery](../../experiments/results/colin-kennedy/index.html)
 keeps the source, original plans, blind judgments and rewrite comparisons
 separate from the current planner output. Run the following from the root
-to reproduce the current plans from all 160 embedded excerpts.
+to reproduce the current plans from all 284 embedded excerpts. These
+include 160 originals and follow-ups, [48 fresh examples](../../experiments/results/colin-kennedy/index.html?set=fresh),
+[10 build comparisons](../../experiments/results/colin-kennedy/index.html?set=changes)
+and [66 Batch 2 examples](../../experiments/results/colin-kennedy/index.html?set=second).
 
 ```powershell
 cargo build --release -p read-that-back
@@ -241,16 +244,29 @@ python -B experiments/results/colin-kennedy/refresh.py --check
 The refresh command creates temporary modules without importing the code.
 It preserves source coordinates and qualified names using empty enclosing
 classes. The excerpts omit module bindings and the enclosing function's
-locals, so the [full-file comparison](../../experiments/results/colin-kennedy/current.md)
-also checks agreement with the pinned project sources.
+locals. The [original comparison](../../experiments/results/colin-kennedy/current.md)
+and [fresh project survey](../../experiments/results/colin-kennedy/fresh.md)
+also check the pinned project sources. The sample command selects
+functions by project, body length and deterministic rank before reading
+any finding. Extra recommendations and differences between builds remain
+separate from this independent sample.
 
 The **Leave alone** button marks an example for later exclusion. The
-gallery starts with 30 marked examples and hides marked rows by
-default. **Show all** and **Only marked** let the reviewer restore any
+original collection starts with 30 marks, Fresh 48 with 24 and Batch 2
+with 23. The default hides marked rows. **Show all** and **Only marked** restore any
 example. The button stays available for immediate undo when the current
 example leaves the list. Each change is stored separately in the browser.
 Direct links can still open hidden examples. Blind review ignores the
-marks and the filters so it includes all 68 originals.
+marks and recommendation filters. This includes all 68 original blind
+reviews or all entries of the selected fresh collection.
+
+In Batch 2, **No recommendations on first run** always opens the same
+45 examples. It includes 15 requested splits, 7 approved close calls
+and 23 leave-alone decisions. **Current RTB recommendations** filters
+this group by the latest CLI results. **Changed since first run** compares
+boundaries, interfaces, effects and nested operations. Human review
+ideas remain available as a separate layer. The planner never reads
+the gallery, the marks or the review text.
 
 The independent recommendation filters use the first plan from the latest
 saved CLI run. Each color marks one call site. **Preview caller** shows
@@ -260,8 +276,10 @@ judgment. Blind review hides recommendations until the reader asks to see
 them. A vote about a specific plan only appears with that same plan.
 
 The [gallery tests](../../experiments/test_gallery_refresh.py) compare all
-160 displayed plans with the real planner. Twenty-seven examples also have
-independent expectations for exact ranges or silence. The tests check the
+284 examples and their alternatives with the real planner. All 66 Batch 2
+examples have independent expectations for silence, exact ranges or
+preservation of the complete approved plan. Tests also pin representative
+interfaces, mutation targets and nested recommendations. The tests check
 stored rewrite pairs and verify that a refresh leaves the study untouched.
 The [spacing tests](../../experiments/test_spacing.py) exercise empty input,
 call order and failures on two reviewed implementations. The
@@ -269,7 +287,9 @@ call order and failures on two reviewed implementations. The
 rewrites with the original using a stand-in menu tree. The
 [locator tests](../../experiments/test_simple_candidate.py) check each
 strategy's fields, rejection reasons and callback failures against the
-original. The [review plan](../plans/choosing_splits.md#gallery-review-priorities)
+original. The [widget alias tests](../../experiments/test_widget_aliases.py)
+check reference resolution, callback order, mutations and injected
+failures. The [review plan](../plans/choosing_splits.md#gallery-review-priorities)
 and [reviewer notes](../../experiments/results/colin-kennedy/feedback.md)
 keep requested boundaries and leave-alone decisions separate from the
 blind judgments. The browser tests use Playwright for Python and a local
@@ -277,7 +297,7 @@ Chrome installation. They check the examples, call sites, filter counts,
 saved overrides and the difference between a saved plan and a study vote.
 
 ```powershell
-python -B -m unittest experiments.test_gallery_refresh experiments.test_spacing experiments.test_menu_path experiments.test_simple_candidate
+python -B -m unittest discover -s experiments -p 'test_*.py'
 python -B experiments/results/colin-kennedy/test_view.py
 ```
 

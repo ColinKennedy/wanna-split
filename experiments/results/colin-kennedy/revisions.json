@@ -306,6 +306,83 @@
     ],
     "8df51c": [
       {
+        "label": "Validation and resolution",
+        "versions": {
+          "unaided": "def _canonicalize(layout: _Layout, path: Path, out: _Collector) -> None:\n    \"\"\"Check ``widgets:`` aliases, then turn every widget written in the sidecar into its short id.\n\n    A scheme-qualified widget (``qml:...``, ``foo.Fizz``) or an alias for one becomes its short\n    id, and the source it names is kept in ``layout.refs`` for ``clew lint`` to verify.\n    \"\"\"\n\n    def alias_problem(alias, written):\n        \"\"\"Return why a ``widgets:`` entry is invalid, or ``None`` if it is valid.\"\"\"\n        if not re.fullmatch(r\"\\w+\", alias):\n            return f\"widget alias {alias!r} must be letters, digits and underscores\"\n\n        try:\n            ref = parse_reference(written)\n        except ValueError as exc:\n            return str(exc)\n\n        if ref.source is None:\n            return (\n                f\"widget alias {alias!r}: {written!r} is neither a 'scheme:location' \"\n                f\"nor a dotted Python class path\"\n            )\n        if ref.element is not None:\n            return f\"widget alias {alias!r} must name a widget, not an element\"\n        return None\n\n    def resolve(text, line):\n        \"\"\"Return the short id for ``text``, recording its source in ``layout.refs`` if it has one.\"\"\"\n        widget, source = _widget_id(text, aliases)\n        if source is not None:\n            layout.refs.append((widget, source, line))\n        return widget\n\n    for alias, (written, line) in list(layout.widgets.items()):\n        problem = alias_problem(alias, written)\n        if problem:\n            out.error(path, line, problem)\n            del layout.widgets[alias]\n\n    aliases = layout.widgets\n\n    layout.start = [(resolve(widget, line), line) for widget, line in layout.start]\n\n    for step in layout.steps.values():\n        step.changes = [\n            (\n                replace(\n                    change,\n                    widget=resolve(change.widget, line),\n                    next_to=resolve(change.next_to, line) if change.next_to else None,\n                ),\n                line,\n            )\n            for change, line in step.changes\n        ]\n",
+          "guided": "def _widget_alias_problem(alias, written):\n    \"\"\"Return why a ``widgets:`` alias or its target is invalid, or None if both are valid.\"\"\"\n    if not re.fullmatch(r\"\\w+\", alias):\n        return f\"widget alias {alias!r} must be letters, digits and underscores\"\n\n    try:\n        ref = parse_reference(written)\n    except ValueError as exc:\n        return str(exc)\n\n    if ref.source is None:\n        return (\n            f\"widget alias {alias!r}: {written!r} is neither a 'scheme:location' \"\n            f\"nor a dotted Python class path\"\n        )\n    if ref.element is not None:\n        return f\"widget alias {alias!r} must name a widget, not an element\"\n    return None\n\n\ndef _resolve_layout_widgets(layout):\n    \"\"\"Replace every widget written in the sidecar with its short id, recording the sources it names.\"\"\"\n    aliases = layout.widgets\n\n    def resolve(text, line):\n        widget, source = _widget_id(text, aliases)\n        if source is not None:\n            layout.refs.append((widget, source, line))\n        return widget\n\n    layout.start = [(resolve(widget, line), line) for widget, line in layout.start]\n\n    for step in layout.steps.values():\n        resolved_changes = []\n        for change, line in step.changes:\n            widget = resolve(change.widget, line)\n            next_to = resolve(change.next_to, line) if change.next_to else None\n            resolved_changes.append((replace(change, widget=widget, next_to=next_to), line))\n        step.changes = resolved_changes\n\n\ndef _canonicalize(layout, path, out):\n    \"\"\"Check ``widgets:`` aliases, then turn every widget written in the sidecar into its short id.\n\n    A scheme-qualified widget (``qml:...``, ``foo.Fizz``) or an alias for one becomes its short\n    id, and the source it names is kept in ``layout.refs`` for ``clew lint`` to verify.\n    \"\"\"\n    for alias, (written, line) in list(layout.widgets.items()):\n        problem = _widget_alias_problem(alias, written)\n        if problem:\n            out.error(path, line, problem)\n            del layout.widgets[alias]\n\n    _resolve_layout_widgets(layout)\n"
+        },
+        "guidance": "RTB: Consider these private helpers (original line numbers). Preserve behavior and evaluation order.\nThese ranges are evidence of related work, not required edits. Read the result from the entry point: keep policies, units, defaults and the order of effects easy to find. Give each substantial step a precise name. Simplify the implementation inside each step too. Prefer a short linear sequence over tiny helpers. Choose natural argument order and names rather than copying the interface list literally.\n_canonicalize\nPlan 1\nLines 586-601: (alias, written) -> problem\nLines 605-625: (layout) -> call for side effects in place\n  Move the nested function resolve and all its calls together. Keep its captures (aliases, layout) bound in the helper. Preserve the order of in-place updates.\n",
+        "checks": 79,
+        "judges": [
+          {
+            "guidedFirst": true,
+            "caller": "A",
+            "implementation": "A",
+            "winner": "A",
+            "caller_reason": "A's `_canonicalize` shows the two phases directly (report and drop bad aliases, then `_resolve_layout_widgets(layout)`), and its docstring and the helper's name make the mutation and source recording clear. B makes the reader get past the nested validation and resolver definitions and then the per-change rebuilding, including a closure that uses `aliases` before it is assigned later in the outer body.",
+            "implementation_reason": "To add a new alias rejection rule, you edit `_widget_alias_problem` in A or the nested `alias_problem` in B, with the same return-a-message contract and the same error-and-delete loop. A's version is a self-contained top-level function with explicit inputs, while B's sits inside an operation that also holds resolution logic and shared state.",
+            "reason": "A gives a noticeably clearer entry point while keeping each rule in a cohesive, easy-to-find helper. The cost is some navigation, plus `_resolve_layout_widgets` relying on invalid aliases having already been removed from `layout.widgets`, but the caller shows that order plainly.",
+            "risk": "none"
+          },
+          {
+            "guidedFirst": false,
+            "caller": "B",
+            "implementation": "tie",
+            "winner": "B",
+            "caller_reason": "B's `_canonicalize` shows the two stages directly (report and drop invalid aliases, then resolve layout widgets), and its docstring still states that sources go to `layout.refs`. A makes the reader get past two nested function definitions and the change-rebuilding code before and around that same sequence.",
+            "implementation_reason": "For a change to the alias naming rule, such as allowing hyphens, you edit the `re.fullmatch` check and its message in A's nested `alias_problem` or in B's `_widget_alias_problem`. Both have the same inputs, string-or-None result and caller-side error and deletion handling, so neither is meaningfully easier.",
+            "reason": "B is clearly easier to follow at the entry point because the validation and resolution mechanics sit behind well-named helpers that the caller does not need to coordinate beyond their order. Its extra navigation costs little when changing a rule, although `_resolve_layout_widgets` mutates `layout` in place, which the reader learns from its name and docstring.",
+            "risk": "none"
+          }
+        ],
+        "outcome": "guided",
+        "caller": "guided",
+        "implementation": "disagreement",
+        "baselineRequest": "revise this function for readability\n\nReturn only the complete Python module without Markdown. Preserve behavior, evaluation order and public API. Assume existing globals are provided. Do not add imports.\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\ndef _canonicalize(layout: _Layout, path: Path, out: _Collector) -> None:\n    \"\"\"Check ``widgets:`` aliases, then turn every widget written in the sidecar into its short id.\n\n    A scheme-qualified widget (``qml:...``, ``foo.Fizz``) or an alias for one becomes its short\n    id, and the source it names is kept in ``layout.refs`` for ``clew lint`` to verify.\n    \"\"\"\n    for alias, (written, line) in list(layout.widgets.items()):\n        problem = None\n        if not re.fullmatch(r\"\\w+\", alias):\n            problem = f\"widget alias {alias!r} must be letters, digits and underscores\"\n        else:\n            try:\n                ref = parse_reference(written)\n            except ValueError as exc:\n                problem = str(exc)\n            else:\n                if ref.source is None:\n                    problem = (\n                        f\"widget alias {alias!r}: {written!r} is neither a 'scheme:location' \"\n                        f\"nor a dotted Python class path\"\n                    )\n                elif ref.element is not None:\n                    problem = f\"widget alias {alias!r} must name a widget, not an element\"\n        if problem:\n            out.error(path, line, problem)\n            del layout.widgets[alias]\n    aliases = layout.widgets\n\n    def resolve(text: str, line: int) -> str:\n        widget, source = _widget_id(text, aliases)\n        if source is not None:\n            layout.refs.append((widget, source, line))\n        return widget\n\n    layout.start = [(resolve(widget, line), line) for widget, line in layout.start]\n    for step in layout.steps.values():\n        step.changes = [\n            (\n                replace(\n                    change,\n                    widget=resolve(change.widget, line),\n                    next_to=resolve(change.next_to, line) if change.next_to else None,\n                ),\n                line,\n            )\n            for change, line in step.changes\n        ]\n",
+        "note": "Haiku left the error report and deletion in the loop, then called `_resolve_layout_widgets(layout)`. The unaided caller still contains both nested definitions and the rewriting loops. Sonnet preferred the guided caller in both orders. Its entry point lost the original type annotations.",
+        "verification": "Both versions matched the original on nine layouts and 70 injected failures. The checks cover callback order, reference tracking, aliases, partial mutations and container identity. They use stand-ins and exclude runtime annotation metadata.",
+        "againstOriginal": {
+          "unaided": {
+            "votes": [
+              {
+                "id": "8df51c",
+                "arm": "unaided",
+                "original_first": false,
+                "reason": "A's `alias_problem` puts the validation rules in flat early returns and leaves the loop as a clear report-and-delete step, whereas B makes the reader track a `problem` variable through nested `if`/`try`/`else` branches, so adding or changing an alias rule is harder there.",
+                "outcome": "unaided"
+              },
+              {
+                "id": "8df51c",
+                "arm": "unaided",
+                "original_first": true,
+                "reason": "B moves alias validation into a named `alias_problem` helper with flat early returns, so the entry point reads as check, delete, then rewrite, and a change to an alias rule is easier to make than in A's nested `if`/`try`/`else` chain sharing a `problem` variable.",
+                "outcome": "unaided"
+              }
+            ],
+            "outcome": "unaided"
+          },
+          "guided": {
+            "votes": [
+              {
+                "id": "8df51c",
+                "arm": "guided",
+                "original_first": false,
+                "reason": "A's entry point shows the policy of reporting and dropping bad aliases before resolving widgets, and a new alias rule is just another early return in the validator, whereas B makes the reader work through nested `try`/`else` branches with a `problem` variable and then inline rewriting mechanics.",
+                "outcome": "guided"
+              },
+              {
+                "id": "8df51c",
+                "arm": "guided",
+                "original_first": true,
+                "reason": "B's entry point shows alias rejection and then widget resolution as two clear steps, with flat early returns replacing A's nested `problem` flag, while a rule such as which alias targets are allowed is just as easy to change in one isolated helper.",
+                "outcome": "guided"
+              }
+            ],
+            "outcome": "guided"
+          }
+        }
+      },
+      {
         "versions": {
           "unaided": "def _alias_problem(alias: str, written: str) -> str | None:\n    \"\"\"Return why a ``widgets:`` entry is invalid, or ``None`` if it is valid.\"\"\"\n    if not re.fullmatch(r\"\\w+\", alias):\n        return f\"widget alias {alias!r} must be letters, digits and underscores\"\n\n    try:\n        ref = parse_reference(written)\n    except ValueError as exc:\n        return str(exc)\n\n    if ref.source is None:\n        return (\n            f\"widget alias {alias!r}: {written!r} is neither a 'scheme:location' \"\n            f\"nor a dotted Python class path\"\n        )\n    if ref.element is not None:\n        return f\"widget alias {alias!r} must name a widget, not an element\"\n    return None\n\n\ndef _canonicalize(layout: _Layout, path: Path, out: _Collector) -> None:\n    \"\"\"Check ``widgets:`` aliases, then turn every widget written in the sidecar into its short id.\n\n    A scheme-qualified widget (``qml:...``, ``foo.Fizz``) or an alias for one becomes its short\n    id, and the source it names is kept in ``layout.refs`` for ``clew lint`` to verify.\n    \"\"\"\n    # Drop invalid aliases so they can't be used to resolve anything below.\n    for alias, (written, line) in list(layout.widgets.items()):\n        problem = _alias_problem(alias, written)\n        if problem:\n            out.error(path, line, problem)\n            del layout.widgets[alias]\n\n    def resolve(text: str, line: int) -> str:\n        widget, source = _widget_id(text, layout.widgets)\n        if source is not None:\n            layout.refs.append((widget, source, line))\n        return widget\n\n    def resolve_change(change, line: int):\n        return replace(\n            change,\n            widget=resolve(change.widget, line),\n            next_to=resolve(change.next_to, line) if change.next_to else None,\n        )\n\n    layout.start = [(resolve(widget, line), line) for widget, line in layout.start]\n    for step in layout.steps.values():\n        step.changes = [(resolve_change(change, line), line) for change, line in step.changes]\n",
           "guided": "def _alias_problem(alias: str, written: str) -> str | None:\n    \"\"\"Return why a ``widgets:`` alias is unusable, or ``None`` if it is valid.\"\"\"\n    if not re.fullmatch(r\"\\w+\", alias):\n        return f\"widget alias {alias!r} must be letters, digits and underscores\"\n\n    try:\n        ref = parse_reference(written)\n    except ValueError as exc:\n        return str(exc)\n\n    if ref.source is None:\n        return (\n            f\"widget alias {alias!r}: {written!r} is neither a 'scheme:location' \"\n            f\"nor a dotted Python class path\"\n        )\n    if ref.element is not None:\n        return f\"widget alias {alias!r} must name a widget, not an element\"\n    return None\n\n\ndef _canonicalize(layout: _Layout, path: Path, out: _Collector) -> None:\n    \"\"\"Check ``widgets:`` aliases, then turn every widget written in the sidecar into its short id.\n\n    A scheme-qualified widget (``qml:...``, ``foo.Fizz``) or an alias for one becomes its short\n    id, and the source it names is kept in ``layout.refs`` for ``clew lint`` to verify.\n    \"\"\"\n    # Drop invalid aliases first so that later lookups only see usable ones.\n    for alias, (written, line) in list(layout.widgets.items()):\n        problem = _alias_problem(alias, written)\n        if problem:\n            out.error(path, line, problem)\n            del layout.widgets[alias]\n\n    aliases = layout.widgets\n\n    def resolve(text: str, line: int) -> str:\n        widget, source = _widget_id(text, aliases)\n        if source is not None:\n            layout.refs.append((widget, source, line))\n        return widget\n\n    layout.start = [(resolve(widget, line), line) for widget, line in layout.start]\n\n    for step in layout.steps.values():\n        changes = []\n        for change, line in step.changes:\n            # Resolve `widget` before `next_to`: the order of `layout.refs` depends on it.\n            widget = resolve(change.widget, line)\n            next_to = resolve(change.next_to, line) if change.next_to else None\n            changes.append((replace(change, widget=widget, next_to=next_to), line))\n        step.changes = changes\n"
@@ -379,7 +456,8 @@
             ],
             "outcome": "guided"
           }
-        }
+        },
+        "label": "Validation only"
       }
     ],
     "a81240": [
@@ -614,6 +692,325 @@
             "outcome": "tie"
           }
         }
+      }
+    ],
+    "0074cd": [
+      {
+        "label": "Two passes",
+        "versions": {
+          "unaided": "def merge(merger, self, lst):\n    # Align the second glyphs of all subtables onto one shared glyph order.\n    glyphs, padded = _merge_GlyphOrders(\n        merger.font,\n        [[record.SecondGlyph for record in subtable.PairValueRecord] for subtable in lst],\n        [subtable.PairValueRecord for subtable in lst],\n    )\n\n    # Create one empty PairValueRecord per aligned glyph.\n    self.PairValueRecord = pvrs = []\n    for glyph in glyphs:\n        pvr = ot.PairValueRecord()\n        pvr.SecondGlyph = glyph\n        pvr.Value1 = (\n            otBase.ValueRecord(merger.valueFormat1) if merger.valueFormat1 else None\n        )\n        pvr.Value2 = (\n            otBase.ValueRecord(merger.valueFormat2) if merger.valueFormat2 else None\n        )\n        pvrs.append(pvr)\n    self.PairValueCount = len(self.PairValueRecord)\n\n    # Fill in each subtable's values for every glyph in the shared order.\n    for i, values in enumerate(padded):\n        for j, glyph in enumerate(glyphs):\n            record = ot.PairValueRecord()\n            record.SecondGlyph = glyph\n\n            # Use this subtable's own pair if present; otherwise look up the\n            # effective pair value from the other subtables.\n            if values[j] is not None:\n                vpair = values[j]\n            else:\n                vpair = _Lookup_PairPos_get_effective_value_pair(\n                    merger, merger.lookup_subtables[i], self._firstGlyph, glyph\n                )\n\n            if vpair is None:\n                src1, src2 = None, None\n            else:\n                src1 = getattr(vpair, \"Value1\", None)\n                src2 = getattr(vpair, \"Value2\", None)\n\n            record.Value1 = (\n                otBase.ValueRecord(merger.valueFormat1, src=src1)\n                if merger.valueFormat1\n                else None\n            )\n            record.Value2 = (\n                otBase.ValueRecord(merger.valueFormat2, src=src2)\n                if merger.valueFormat2\n                else None\n            )\n            values[j] = record\n    del self._firstGlyph\n\n    merger.mergeLists(self.PairValueRecord, padded)\n",
+          "guided": "def merge(merger, self, lst):\n    # Align the second glyphs across all subtables.\n    glyphs, padded = _merge_GlyphOrders(\n        merger.font,\n        [[v.SecondGlyph for v in vs.PairValueRecord] for vs in lst],\n        [vs.PairValueRecord for vs in lst],\n    )\n\n    self.PairValueRecord = []\n    _append_aligned_pair_records(glyphs, merger, self.PairValueRecord)\n    self.PairValueCount = len(self.PairValueRecord)\n\n    _fill_padded_pair_values(merger, self, glyphs, padded)\n    del self._firstGlyph\n\n    merger.mergeLists(self.PairValueRecord, padded)\n\n\ndef _append_aligned_pair_records(glyphs, merger, pair_value_records):\n    for glyph in glyphs:\n        record = ot.PairValueRecord()\n        record.SecondGlyph = glyph\n        record.Value1 = (\n            otBase.ValueRecord(merger.valueFormat1) if merger.valueFormat1 else None\n        )\n        record.Value2 = (\n            otBase.ValueRecord(merger.valueFormat2) if merger.valueFormat2 else None\n        )\n        pair_value_records.append(record)\n\n\ndef _fill_padded_pair_values(merger, self, glyphs, padded):\n    for i, values in enumerate(padded):\n        for j, glyph in enumerate(glyphs):\n            record = ot.PairValueRecord()\n            record.SecondGlyph = glyph\n\n            if values[j] is not None:\n                source_pair = values[j]\n            else:\n                source_pair = _Lookup_PairPos_get_effective_value_pair(\n                    merger, merger.lookup_subtables[i], self._firstGlyph, glyph\n                )\n\n            # getattr with a default returns None when source_pair is None.\n            source_value1 = getattr(source_pair, \"Value1\", None)\n            source_value2 = getattr(source_pair, \"Value2\", None)\n\n            record.Value1 = (\n                otBase.ValueRecord(merger.valueFormat1, src=source_value1)\n                if merger.valueFormat1\n                else None\n            )\n            record.Value2 = (\n                otBase.ValueRecord(merger.valueFormat2, src=source_value2)\n                if merger.valueFormat2\n                else None\n            )\n            values[j] = record\n"
+        },
+        "guidance": "RTB: Consider these private helpers (original line numbers). Preserve behavior and evaluation order.\nThese ranges are evidence of related work, not required edits. Read the result from the entry point: keep policies, units, defaults and the order of effects easy to find. Give each substantial step a precise name. Simplify the implementation inside each step too. Prefer a short linear sequence over tiny helpers. Choose natural argument order and names rather than copying the interface list literally.\nmerge\nPlan 1\nLines 381-390: (glyphs, merger, pvrs) -> append to pvrs in place\nLines 393-419: (glyphs, merger, padded, self) -> call for side effects in place\n  Pass padded directly. Keep in-place changes on the original object in their current order.\n",
+        "checks": 95,
+        "judges": [
+          {
+            "guidedFirst": false,
+            "caller": "B",
+            "implementation": "tie",
+            "winner": "B",
+            "caller_reason": "B's `merge` shows the sequence of align, create output records, count them, fill the per-subtable values and merge, while A makes the reader pass through the record construction and fallback mechanics to see it. In B the reader must infer that the helpers mutate `pair_value_records` and `padded` in place, and \"fill\" understates that every entry is replaced and that gaps use an effective-value lookup, but the later `mergeLists(..., padded)` keeps the data flow followable.",
+            "implementation_reason": "To change the fallback for a missing pair, you edit the inner loop of `merge` in A or of `_fill_padded_pair_values` in B, and both need the same `merger.lookup_subtables[i]`, `self._firstGlyph` and value-format context. B isolates the rule in a smaller scope but adds one navigation step and a dependency on running before `del self._firstGlyph`.",
+            "reason": "B has a meaningfully clearer entry point and costs little when changing the rule. Its weaker points are the out-parameter style of `_append_aligned_pair_records` and the in-place mutation behind `_fill_padded_pair_values`, while A's comments help but still leave the mechanics inline.",
+            "risk": "none"
+          },
+          {
+            "guidedFirst": true,
+            "caller": "A",
+            "implementation": "tie",
+            "winner": "A",
+            "caller_reason": "A's `merge` reads as align, create output records, set the count, complete each subtable's rows, then merge, so record construction and fallback details can be skipped. The reader must still infer that the helpers mutate `self.PairValueRecord` and `padded` in place, and that filling needs `self._firstGlyph` before it is deleted, while B makes the reader work through all of those mechanics inline to see the same sequence.",
+            "implementation_reason": "Changing how a missing pair is resolved means editing `_fill_padded_pair_values` in A or the nested loop in B's `merge`, with the same dependencies on `i`, `merger.lookup_subtables`, `self._firstGlyph` and the value formats. A isolates the rule but requires following the in-place result back to the caller, whereas B keeps it in view among unrelated setup, so neither has a clear advantage.",
+            "reason": "A gives a meaningfully clearer entry point through two cohesive helpers, and changing the fallback rule costs about the same in both. The tradeoff is that A's helpers communicate through mutation, and `_fill_padded_pair_values` takes all of `self` although it only reads `_firstGlyph`.",
+            "risk": "none"
+          }
+        ],
+        "outcome": "guided",
+        "caller": "guided",
+        "implementation": "tie",
+        "baselineRequest": "revise this function for readability\n\nReturn only the complete Python module without Markdown. Preserve behavior, evaluation order and public API. Assume existing globals are provided. Do not add imports.\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\ndef merge(merger, self, lst):\n    # Align them\n    glyphs, padded = _merge_GlyphOrders(\n        merger.font,\n        [[v.SecondGlyph for v in vs.PairValueRecord] for vs in lst],\n        [vs.PairValueRecord for vs in lst],\n    )\n\n    self.PairValueRecord = pvrs = []\n    for glyph in glyphs:\n        pvr = ot.PairValueRecord()\n        pvr.SecondGlyph = glyph\n        pvr.Value1 = (\n            otBase.ValueRecord(merger.valueFormat1) if merger.valueFormat1 else None\n        )\n        pvr.Value2 = (\n            otBase.ValueRecord(merger.valueFormat2) if merger.valueFormat2 else None\n        )\n        pvrs.append(pvr)\n    self.PairValueCount = len(self.PairValueRecord)\n\n    for i, values in enumerate(padded):\n        for j, glyph in enumerate(glyphs):\n            # Fill in value from other subtables\n            v = ot.PairValueRecord()\n            v.SecondGlyph = glyph\n            if values[j] is not None:\n                vpair = values[j]\n            else:\n                vpair = _Lookup_PairPos_get_effective_value_pair(\n                    merger, merger.lookup_subtables[i], self._firstGlyph, glyph\n                )\n            if vpair is None:\n                v1, v2 = None, None\n            else:\n                v1 = getattr(vpair, \"Value1\", None)\n                v2 = getattr(vpair, \"Value2\", None)\n            v.Value1 = (\n                otBase.ValueRecord(merger.valueFormat1, src=v1)\n                if merger.valueFormat1\n                else None\n            )\n            v.Value2 = (\n                otBase.ValueRecord(merger.valueFormat2, src=v2)\n                if merger.valueFormat2\n                else None\n            )\n            values[j] = v\n    del self._firstGlyph\n\n    merger.mergeLists(self.PairValueRecord, padded)\n",
+        "note": "The guided caller names the two loops and keeps the count update between them. The unaided rewrite adds comments and clearer names inside the loops. Both votes preferred the guided caller and tied on changing the fallback rule. The guided version reads back `self.PairValueRecord` instead of using the original local alias.",
+        "verification": "Five ordinary cases and 90 injected failures per rewrite. Constructor calls, fallbacks, merging and partial state match for a plain attribute. With a simulated setter that copies the list, the extra read changes which list is filled. This is an assumption about the interface, not an observed fontTools failure.",
+        "againstOriginal": {
+          "unaided": {
+            "votes": [
+              {
+                "id": "0074cd",
+                "arm": "unaided",
+                "original_first": false,
+                "reason": "The logic is identical, but A's phase comments and clearer names (`record`, `src1`/`src2`) make the empty-record setup, fallback lookup and per-subtable fill easier to follow and change than B's `v`/`v1`/`v2` and vague comments.",
+                "outcome": "unaided"
+              },
+              {
+                "id": "0074cd",
+                "arm": "unaided",
+                "original_first": true,
+                "reason": "B is the same logic as A but uses clearer names (`subtable`, `record`, `src1`/`src2`) and brief comments marking the align, placeholder and fill phases and the fallback lookup, so a change such as the missing-pair rule is somewhat easier to locate.",
+                "outcome": "unaided"
+              }
+            ],
+            "outcome": "unaided"
+          },
+          "guided": {
+            "votes": [
+              {
+                "id": "0074cd",
+                "arm": "guided",
+                "original_first": false,
+                "reason": "A's entry point reads as align, build records, fill the padded values, then merge, and its named helpers hide record construction while a rule change such as the missing-pair fallback stays just as local as in B, at the minor cost of the fill helper mutating `padded` and reading `self._firstGlyph` out of sight.",
+                "outcome": "guided"
+              },
+              {
+                "id": "0074cd",
+                "arm": "guided",
+                "original_first": true,
+                "reason": "B's entry point shows the sequence of aligning, creating output records, filling `padded` and merging without the record-building mechanics, and this outweighs its slightly awkward mutating helper interfaces, while changing the missing-pair fallback is equally local in both.",
+                "outcome": "guided"
+              }
+            ],
+            "outcome": "guided"
+          }
+        },
+        "collection": "second"
+      }
+    ],
+    "049a09": [
+      {
+        "label": "Shared update",
+        "versions": {
+          "unaided": "def _weight_bounds(G, attr, default):\n    \"\"\"Return the (max, min) edge weights of `G`, using `default` for missing attributes.\"\"\"\n    max_weight = -INF\n    min_weight = INF\n    for _, _, w in G.edges(data=attr, default=default):\n        if w > max_weight:\n            max_weight = w\n        if w < min_weight:\n            min_weight = w\n    return max_weight, min_weight\n\n\ndef _invert_weights(G, attr, default, max_weight, shift):\n    \"\"\"Map each edge weight w to (max_weight - w) + shift, in place.\"\"\"\n    for _, _, d in G.edges(data=True):\n        d[attr] = (max_weight - d.get(attr, default)) + shift\n    nx._clear_cache(G)\n\n\ndef _restore_weights(graph, attr, default, max_weight, shift):\n    \"\"\"Map each transformed weight x back to max_weight - (x - shift), in place.\"\"\"\n    for _, _, d in graph.edges(data=True):\n        d[attr] = max_weight - (d.get(attr, default) - shift)\n\n\ndef minimal_branching(\n    G, /, *, attr=\"weight\", default=1, preserve_attrs=False, partition=None\n):\n    \"\"\"\n    Returns a minimal branching from `G`.\n\n    A minimal branching is a branching similar to a minimal arborescence but\n    without the requirement that the result is actually a spanning arborescence.\n    This allows minimal branchings to be computed over graphs which may not\n    have arborescence (such as multiple components).\n\n    Parameters\n    ----------\n    G : (multi)digraph-like\n        The graph to be searched.\n    attr : str\n        The edge attribute used in determining optimality.\n    default : float\n        The value of the edge attribute used if an edge does not have\n        the attribute `attr`.\n    preserve_attrs : bool\n        If True, preserve the other attributes of the original graph (that are not\n        passed to `attr`)\n    partition : str\n        The key for the edge attribute containing the partition\n        data on the graph. Edges can be included, excluded or open using the\n        `EdgePartition` enum.\n\n    Returns\n    -------\n    B : (multi)digraph-like\n        A minimal branching.\n    \"\"\"\n    if not G.edges:\n        return G.copy()\n\n    max_weight, min_weight = _weight_bounds(G, attr, default)\n\n    # Invert minimization into maximization. The shift keeps transformed weights\n    # positive so they cannot become negative during cycle contractions in\n    # maximum_branching.\n    shift = len(G) * (max_weight - min_weight) + 1\n\n    _invert_weights(G, attr, default, max_weight, shift)\n    B = maximum_branching(G, attr, default, preserve_attrs, partition)\n\n    # Undo the weight transformation on both the input graph and the result.\n    _restore_weights(G, attr, default, max_weight, shift)\n    nx._clear_cache(G)\n\n    _restore_weights(B, attr, default, max_weight, shift)\n    nx._clear_cache(B)\n\n    return B\n",
+          "guided": "def minimal_branching(\n    G, /, *, attr=\"weight\", default=1, preserve_attrs=False, partition=None\n):\n    \"\"\"\n    Returns a minimal branching from `G`.\n\n    A minimal branching is a branching similar to a minimal arborescence but\n    without the requirement that the result is actually a spanning arborescence.\n    This allows minimal branchings to be computed over graphs which may not\n    have arborescence (such as multiple components).\n\n    Parameters\n    ----------\n    G : (multi)digraph-like\n        The graph to be searched.\n    attr : str\n        The edge attribute used in determining optimality.\n    default : float\n        The value of the edge attribute used if an edge does not have\n        the attribute `attr`.\n    preserve_attrs : bool\n        If True, preserve the other attributes of the original graph (that are not\n        passed to `attr`)\n    partition : str\n        The key for the edge attribute containing the partition\n        data on the graph. Edges can be included, excluded or open using the\n        `EdgePartition` enum.\n\n    Returns\n    -------\n    B : (multi)digraph-like\n        A minimal branching.\n    \"\"\"\n    if not G.edges:\n        return G.copy()\n\n    # Find the weight range so minimization can be turned into maximization.\n    max_weight = -INF\n    min_weight = INF\n    for _, _, weight in G.edges(data=attr, default=default):\n        if weight > max_weight:\n            max_weight = weight\n        if weight < min_weight:\n            min_weight = weight\n\n    # Invert the weights and shift them so they stay positive during cycle\n    # contractions in maximum_branching.\n    shift = len(G) * (max_weight - min_weight) + 1\n\n    def restore_weights(graph):\n        # Undo the inversion and shift on every edge of `graph`.\n        for _, _, d in graph.edges(data=True):\n            d[attr] = max_weight - (d.get(attr, default) - shift)\n        nx._clear_cache(graph)\n\n    for _, _, d in G.edges(data=True):\n        d[attr] = (max_weight - d.get(attr, default)) + shift\n    nx._clear_cache(G)\n\n    B = maximum_branching(G, attr, default, preserve_attrs, partition)\n\n    restore_weights(G)\n    restore_weights(B)\n    return B\n"
+        },
+        "guidance": "RTB: Consider these private helpers (original line numbers). Preserve behavior and evaluation order.\nThese ranges are evidence of related work, not required edits. Read the result from the entry point: keep policies, units, defaults and the order of effects easy to find. Give each substantial step a precise name. Simplify the implementation inside each step too. Prefer a short linear sequence over tiny helpers. Choose natural argument order and names rather than copying the interface list literally.\nminimal_branching\nPlan 1\nUse one shared private helper for the repeated updates only. Keep each loop and its following call together. Call it at each original site, leaving intervening work in place.\nA nested helper can capture attr, default, max_weight, shift and take just the object being updated.\nLines 667-678: (G, attr, default) -> max_weight, shift\nLines 687-689: (G, attr, default, max_weight, shift) -> shared_helper(G, attr, default, max_weight, shift)\n  Pass G directly. Keep in-place changes on the original object in their current order.\nLines 691-693: (B, attr, default, max_weight, shift) -> shared_helper(B, attr, default, max_weight, shift)\n  Pass B directly. Keep in-place changes on the original object in their current order.\n",
+        "checks": 382,
+        "judges": [
+          {
+            "guidedFirst": false,
+            "caller": "A",
+            "implementation": "B",
+            "winner": "A",
+            "caller_reason": "A's entry point reads as find the weight bounds, compute the shift, invert, run `maximum_branching`, then restore both graphs, while B makes the reader work through the min/max scan and inversion loop inline. A does leave an asymmetry to remember: `_invert_weights` clears the cache itself, but the caller must call `nx._clear_cache` after each `_restore_weights`.",
+            "implementation_reason": "For a change to the weight transformation, B keeps the shift, the forward loop and the inverse in `restore_weights` (including cache clearing) within one function. A needs coordinated edits across the caller, `_invert_weights` and `_restore_weights`, with `max_weight` and `shift` passed between them.",
+            "reason": "A's clearer sequence at the entry point is the larger advantage and takes priority. B's locality when changing the transformation and its tidier restore-plus-cache-clear helper are real but modest benefits, since A's helpers are short, adjacent and have explicit inputs.",
+            "risk": "none"
+          },
+          {
+            "guidedFirst": true,
+            "caller": "B",
+            "implementation": "A",
+            "winner": "B",
+            "caller_reason": "B's entry point reads as find bounds, choose the shift, invert, solve, then restore both graphs, and the helper interfaces let a reader skip the loops, though they must notice that `_invert_weights` clears the cache while `_restore_weights` leaves that to the caller. A keeps the min/max scan and forward mutation inline and puts a nested `restore_weights` definition between the shift and its use, so the sequence is harder to pick out.",
+            "implementation_reason": "For a change to the weight transformation (for example, the shift or inversion formula), A has the shift, the nested inverse and the forward loop together in `minimal_branching`. B requires coordinating the shift in the caller with `_invert_weights` and `_restore_weights`, passing `max_weight` and `shift` between them.",
+            "reason": "B's clearer account of the operation at the entry point outweighs A's modest advantage in keeping the transformation rule in one place. B's uneven cache-clearing responsibility is a real blemish, but both calls are visible right after the restores.",
+            "risk": "No new behavioral difference from the original is apparent in either. Both retain the existing hazard that an exception from `maximum_branching` leaves the weights in `G` transformed."
+          }
+        ],
+        "outcome": "unaided",
+        "caller": "unaided",
+        "implementation": "guided",
+        "baselineRequest": "revise this function for readability\n\nReturn only the complete Python module without Markdown. Preserve behavior, evaluation order and public API. Assume existing globals are provided. Do not add imports.\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\ndef minimal_branching(\n    G, /, *, attr=\"weight\", default=1, preserve_attrs=False, partition=None\n):\n    \"\"\"\n    Returns a minimal branching from `G`.\n\n    A minimal branching is a branching similar to a minimal arborescence but\n    without the requirement that the result is actually a spanning arborescence.\n    This allows minimal branchinges to be computed over graphs which may not\n    have arborescence (such as multiple components).\n\n    Parameters\n    ----------\n    G : (multi)digraph-like\n        The graph to be searched.\n    attr : str\n        The edge attribute used in determining optimality.\n    default : float\n        The value of the edge attribute used if an edge does not have\n        the attribute `attr`.\n    preserve_attrs : bool\n        If True, preserve the other attributes of the original graph (that are not\n        passed to `attr`)\n    partition : str\n        The key for the edge attribute containing the partition\n        data on the graph. Edges can be included, excluded or open using the\n        `EdgePartition` enum.\n\n    Returns\n    -------\n    B : (multi)digraph-like\n        A minimal branching.\n    \"\"\"\n    if not G.edges:\n        return G.copy()\n\n    max_weight = -INF\n    min_weight = INF\n    for _, _, w in G.edges(data=attr, default=default):\n        if w > max_weight:\n            max_weight = w\n        if w < min_weight:\n            min_weight = w\n\n    # Transform the weights to invert minimization into maximization, shifting\n    # so that edge weights remain positive and cannot become negative during\n    # cycle contractions in maximum_branching.\n    shift = len(G) * (max_weight - min_weight) + 1\n\n    for _, _, d in G.edges(data=True):\n        d[attr] = (max_weight - d.get(attr, default)) + shift\n    nx._clear_cache(G)\n\n    B = maximum_branching(G, attr, default, preserve_attrs, partition)\n\n    # Reverse the weight transformations\n    for _, _, d in G.edges(data=True):\n        d[attr] = max_weight - (d.get(attr, default) - shift)\n    nx._clear_cache(G)\n\n    for _, _, d in B.edges(data=True):\n        d[attr] = max_weight - (d.get(attr, default) - shift)\n    nx._clear_cache(B)\n\n    return B\n",
+        "note": "The guided `restore_weights(graph)` keeps the cache clear with the inverse transformation and takes just the graph. Unaided Haiku also named the weight bounds and inversion. Both votes preferred the guided implementation for changing the formula and the unaided caller overall.",
+        "verification": "Thirteen graph cases and 369 injected failures per rewrite covered order, identities, weights, cache invalidation and partial mutations. The checks use graph stand-ins. Both rewrites correct the same docstring typo and retain the original failure behavior if `maximum_branching` raises.",
+        "againstOriginal": {
+          "unaided": {
+            "votes": [
+              {
+                "id": "049a09",
+                "arm": "unaided",
+                "original_first": false,
+                "reason": "A's entry point reads clearly as bounds, invert, solve and restore, and keeps the inverse formula in one helper rather than B's two copied loops, which outweighs A's slightly confusing split of cache clearing between helper and caller.",
+                "outcome": "unaided"
+              },
+              {
+                "id": "049a09",
+                "arm": "unaided",
+                "original_first": true,
+                "reason": "B's named helpers keep the entry point focused on bounds, shift, invert, solve and restore, and put the inverse formula in one place instead of A's two copies, though hiding cache clearing in `_invert_weights` but not `_restore_weights` is a small inconsistency.",
+                "outcome": "unaided"
+              }
+            ],
+            "outcome": "unaided"
+          },
+          "guided": {
+            "votes": [
+              {
+                "id": "049a09",
+                "arm": "guided",
+                "original_first": false,
+                "reason": "A's `restore_weights` states the inverse transform and cache clear once and applies it visibly to `G` and `B`, so changing the shift or inversion rule means updating one restoration site instead of B's two identical loops.",
+                "outcome": "guided"
+              },
+              {
+                "id": "049a09",
+                "arm": "guided",
+                "original_first": true,
+                "reason": "B's `restore_weights` helper clearly names the reversal of the transform on both `G` and `B` and keeps that formula and cache clearing in one place, whereas changing the reversal rule in A means editing two identical loops in step.",
+                "outcome": "guided"
+              }
+            ],
+            "outcome": "guided"
+          }
+        },
+        "collection": "second"
+      }
+    ],
+    "0beea9": [
+      {
+        "label": "Outer branch and optional save",
+        "versions": {
+          "unaided": "class VersionCommand:\n    def handle(self) -> int:\n        version = self.argument(\"version\")\n\n        if version:\n            self._bump_version(version)\n        else:\n            self._show_version()\n\n        return 0\n\n    def _bump_version(self, version_argument: str) -> None:\n        version = self.increment_version(\n            self.poetry.package.pretty_version,\n            version_argument,\n            self.option(\"next-phase\"),\n        )\n\n        if self.option(\"short\"):\n            self.line(version.to_string())\n        else:\n            self.line(\n                f\"Bumping version from <b>{self.poetry.package.pretty_version}</>\"\n                f\" to <fg=green>{version}</>\"\n            )\n\n        if not self.option(\"dry-run\"):\n            self._write_version(version)\n\n    def _write_version(self, version) -> None:\n        content = self.poetry.file.read()\n\n        project_content = content.get(\"project\", {})\n        if \"version\" in project_content:\n            project_content[\"version\"] = version.text\n\n        poetry_content = content.get(\"tool\", {}).get(\"poetry\", {})\n        if \"version\" in poetry_content:\n            poetry_content[\"version\"] = version.text\n\n        self.poetry.file.write(content)\n\n    def _show_version(self) -> None:\n        if self.option(\"short\"):\n            self.line(self.poetry.package.pretty_version)\n        else:\n            self.line(\n                f\"<comment>{self.poetry.package.pretty_name}</>\"\n                f\" <info>{self.poetry.package.pretty_version}</>\"\n            )\n",
+          "guided": "class VersionCommand:\n    def handle(self) -> int:\n        requested_version = self.argument(\"version\")\n\n        if requested_version:\n            self._bump_version(requested_version)\n        else:\n            self._show_current_version()\n\n        return 0\n\n    def _bump_version(self, requested_version):\n        version = self.increment_version(\n            self.poetry.package.pretty_version,\n            requested_version,\n            self.option(\"next-phase\"),\n        )\n\n        if self.option(\"short\"):\n            self.line(version.to_string())\n        else:\n            self.line(\n                f\"Bumping version from <b>{self.poetry.package.pretty_version}</>\"\n                f\" to <fg=green>{version}</>\"\n            )\n\n        if not self.option(\"dry-run\"):\n            self._write_version(version)\n\n    def _write_version(self, version):\n        content = self.poetry.file.read()\n\n        project_content = content.get(\"project\", {})\n        if \"version\" in project_content:\n            project_content[\"version\"] = version.text\n\n        poetry_content = content.get(\"tool\", {}).get(\"poetry\", {})\n        if \"version\" in poetry_content:\n            poetry_content[\"version\"] = version.text\n\n        self.poetry.file.write(content)\n\n    def _show_current_version(self):\n        package = self.poetry.package\n\n        if self.option(\"short\"):\n            self.line(package.pretty_version)\n        else:\n            self.line(\n                f\"<comment>{package.pretty_name}</>\"\n                f\" <info>{package.pretty_version}</>\"\n            )\n"
+        },
+        "guidance": "RTB: Consider these private helpers (original line numbers). Preserve behavior and evaluation order.\nLet the caller describe the steps and final decision. Name each helper for the result or rule it owns. Skip any split that adds indirection without clarifying the caller.\nConsider the outer operation first. Its caller sees one call for the entire range. Further splits are optional and belong inside that operation. If you skip a parent, skip its children.\nVersionCommand.handle\nPlan 1\nCalls in VersionCommand.handle\nLines 56-77: (self, version) -> call for side effects in place\n  Keep internal: content, poetry_content, project_content\nInside the private helper for lines 56-77 only\n  Lines 69-77: (self, version) -> call for side effects in place\n    Keep internal: content, poetry_content, project_content\n",
+        "checks": 596,
+        "judges": [
+          {
+            "guidedFirst": true,
+            "caller": "tie",
+            "implementation": "tie",
+            "winner": "tie",
+            "caller_reason": "Both `handle` methods read the argument, either bump or show the version, and return 0, without requiring the caller to coordinate printing, dry-run or file writes. A's `requested_version` and `_show_current_version` are slightly more precise than B's `version` and `_show_version`, but B's branch makes the same meaning clear.",
+            "implementation_reason": "Changing which metadata sections receive the new version means editing `_write_version` in both, with the same `version.text` input, read-update-write sequence and dry-run check in `_bump_version`. Neither version adds explicit failure handling or extra navigation.",
+            "reason": "The two have the same decomposition and control flow. A's slightly better naming and B's `-> None` hints and `version_argument` parameter are minor differences that do not materially affect reading or changing the operation.",
+            "risk": "none"
+          },
+          {
+            "guidedFirst": false,
+            "caller": "tie",
+            "implementation": "tie",
+            "winner": "tie",
+            "caller_reason": "Both `handle` bodies read the version argument, choose between `_bump_version` and a show method, and return 0. B's `requested_version` and `_show_current_version` are slightly more descriptive than A's `version` and `_show_version`, but neither caller is misleading or forces a helper to be opened.",
+            "implementation_reason": "Changing where the new version is written (for example, adding another TOML location) means editing `_write_version` in both, reached through `handle` and `_bump_version`, with identical dry-run gating, read/write logic and inputs.",
+            "reason": "The two rewrites have the same decomposition and behavior. The differences are only naming, type annotations (A annotates helpers, though not `version` in `_write_version`) and a `package` local in B's display method, none of which meaningfully changes reading or maintenance cost.",
+            "risk": "none"
+          }
+        ],
+        "outcome": "tie",
+        "caller": "tie",
+        "implementation": "tie",
+        "baselineRequest": "revise this function for readability\n\nReturn only the complete Python module without Markdown. Preserve behavior, evaluation order and public API. Assume existing globals are provided. Do not add imports.\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\nclass VersionCommand:\n    def handle(self) -> int:\n        version = self.argument(\"version\")\n\n        if version:\n            version = self.increment_version(\n                self.poetry.package.pretty_version, version, self.option(\"next-phase\")\n            )\n\n            if self.option(\"short\"):\n                self.line(version.to_string())\n            else:\n                self.line(\n                    f\"Bumping version from <b>{self.poetry.package.pretty_version}</>\"\n                    f\" to <fg=green>{version}</>\"\n                )\n\n            if not self.option(\"dry-run\"):\n                content = self.poetry.file.read()\n                project_content = content.get(\"project\", {})\n                if \"version\" in project_content:\n                    project_content[\"version\"] = version.text\n                poetry_content = content.get(\"tool\", {}).get(\"poetry\", {})\n                if \"version\" in poetry_content:\n                    poetry_content[\"version\"] = version.text\n\n                self.poetry.file.write(content)\n        else:\n            if self.option(\"short\"):\n                self.line(self.poetry.package.pretty_version)\n            else:\n                self.line(\n                    f\"<comment>{self.poetry.package.pretty_name}</>\"\n                    f\" <info>{self.poetry.package.pretty_version}</>\"\n                )\n\n        return 0\n",
+        "note": "Showing both levels led to a guided `_bump_version` with a nested write step. A fresh unaided rewrite chose the same structure. Both votes tied on the caller, implementation and overall result. The guided version reads `self.poetry.package` before checking the short option.",
+        "verification": "Both rewrites matched the original for stable fields on 44 scenarios and 552 injected failures. With a simulated observable package getter, the guided rewrite changes the order and count of reads. This pair has a fresh baseline. The Deep style also changes the introductory advice and shows hidden locals.",
+        "againstOriginal": {
+          "unaided": {
+            "votes": [
+              {
+                "id": "0beea9",
+                "arm": "unaided",
+                "original_first": false,
+                "reason": "A's `handle` shows the bump-or-show decision and return value at a glance through well-named helpers, while B makes the reader get through output formatting and file mutation to follow it, though `dry-run` is slightly less visible in A and changing how the version is written is about equally easy in both.",
+                "outcome": "unaided"
+              },
+              {
+                "id": "0beea9",
+                "arm": "unaided",
+                "original_first": true,
+                "reason": "B's `handle` shows the bump-or-show decision and success result at a glance with clearly named helpers, and a change to where the version is written is isolated in `_write_version`, whereas A mixes display, dry-run gating and file mutation in one nested body.",
+                "outcome": "unaided"
+              }
+            ],
+            "outcome": "unaided"
+          },
+          "guided": {
+            "votes": [
+              {
+                "id": "0beea9",
+                "arm": "guided",
+                "original_first": false,
+                "reason": "A's `handle` shows the bump-or-show decision at a glance and keeps file-writing behind a clearly named `_write_version`, so a change such as which TOML sections get the new version is isolated there, while B makes the reader wade through nested output and write mechanics in one block and reuses `version` for both the request string and the computed object.",
+                "outcome": "guided"
+              },
+              {
+                "id": "0beea9",
+                "arm": "guided",
+                "original_first": true,
+                "reason": "B's `handle` shows the bump-or-show decision and result at a glance, with cohesive, clearly named helpers, and a change to how the version is written to the file is isolated in `_write_version`, whereas A nests that logic inside the branching and output code.",
+                "outcome": "guided"
+              }
+            ],
+            "outcome": "guided"
+          }
+        },
+        "collection": "second"
+      },
+      {
+        "label": "Outer branch only",
+        "versions": {
+          "unaided": "class VersionCommand:\n    def handle(self) -> int:\n        version = self.argument(\"version\")\n\n        if version:\n            self._bump_version(version)\n        else:\n            self._show_version()\n\n        return 0\n\n    def _bump_version(self, requested: str) -> None:\n        new_version = self.increment_version(\n            self.poetry.package.pretty_version,\n            requested,\n            self.option(\"next-phase\"),\n        )\n\n        if self.option(\"short\"):\n            self.line(new_version.to_string())\n        else:\n            self.line(\n                f\"Bumping version from <b>{self.poetry.package.pretty_version}</>\"\n                f\" to <fg=green>{new_version}</>\"\n            )\n\n        if not self.option(\"dry-run\"):\n            self._write_version(new_version.text)\n\n    def _write_version(self, new_version_text: str) -> None:\n        content = self.poetry.file.read()\n\n        project_content = content.get(\"project\", {})\n        self._replace_version_field(project_content, new_version_text)\n\n        poetry_content = content.get(\"tool\", {}).get(\"poetry\", {})\n        self._replace_version_field(poetry_content, new_version_text)\n\n        self.poetry.file.write(content)\n\n    def _show_version(self) -> None:\n        if self.option(\"short\"):\n            self.line(self.poetry.package.pretty_version)\n        else:\n            self.line(\n                f\"<comment>{self.poetry.package.pretty_name}</>\"\n                f\" <info>{self.poetry.package.pretty_version}</>\"\n            )\n\n    @staticmethod\n    def _replace_version_field(section: dict, new_version_text: str) -> None:\n        if \"version\" in section:\n            section[\"version\"] = new_version_text\n",
+          "guided": "class VersionCommand:\n    def handle(self) -> int:\n        # Without a version argument, only report the current version.\n        requested_version = self.argument(\"version\")\n        if not requested_version:\n            if self.option(\"short\"):\n                self.line(self.poetry.package.pretty_version)\n            else:\n                self.line(\n                    f\"<comment>{self.poetry.package.pretty_name}</>\"\n                    f\" <info>{self.poetry.package.pretty_version}</>\"\n                )\n            return 0\n\n        # Compute the bumped version and report the change.\n        version = self.increment_version(\n            self.poetry.package.pretty_version,\n            requested_version,\n            self.option(\"next-phase\"),\n        )\n\n        if self.option(\"short\"):\n            self.line(version.to_string())\n        else:\n            self.line(\n                f\"Bumping version from <b>{self.poetry.package.pretty_version}</>\"\n                f\" to <fg=green>{version}</>\"\n            )\n\n        # Dry runs stop before touching the project file.\n        if self.option(\"dry-run\"):\n            return 0\n\n        # Write the new version to whichever metadata sections already define one.\n        content = self.poetry.file.read()\n\n        project_content = content.get(\"project\", {})\n        if \"version\" in project_content:\n            project_content[\"version\"] = version.text\n\n        poetry_content = content.get(\"tool\", {}).get(\"poetry\", {})\n        if \"version\" in poetry_content:\n            poetry_content[\"version\"] = version.text\n\n        self.poetry.file.write(content)\n        return 0\n"
+        },
+        "guidance": "RTB: Consider these private helpers (original line numbers). Preserve behavior and evaluation order.\nThese ranges are evidence of related work, not required edits. Read the result from the entry point: keep policies, units, defaults and the order of effects easy to find. Give each substantial step a precise name. Simplify the implementation inside each step too. Prefer a short linear sequence over tiny helpers. Choose natural argument order and names rather than copying the interface list literally.\nVersionCommand.handle\nPlan 1\nLines 56-77: (self, version) -> call for side effects in place\n",
+        "checks": 596,
+        "judges": [
+          {
+            "guidedFirst": false,
+            "winner": "A",
+            "caller": "A",
+            "implementation": "A",
+            "caller_reason": "A's `handle` shows the whole decision at once (bump if a version argument is given, otherwise show the current one, then return 0), while B makes the reader get through formatting and TOML mutation to see the same flow. A's one gap is that `_bump_version` does not reveal from the caller that dry-run suppresses the write, though the caller has nothing to coordinate for it.",
+            "implementation_reason": "For changing the rule that only existing `version` fields are overwritten, A has one edit point in `_replace_version_field`, reached through `_write_version`, while B needs matching edits to two conditionals at the end of `handle`. B keeps the surrounding context adjacent, but A's helper has a clear interface and the navigation cost is small.",
+            "reason": "A gives a clearly shorter path through the entry point and centralizes the field-update rule. The tradeoff is that dry-run and write behavior sit one or two calls down, where B shows them inline with helpful comments.",
+            "risk": "none"
+          },
+          {
+            "guidedFirst": true,
+            "winner": "B",
+            "caller": "B",
+            "implementation": "B",
+            "caller_reason": "B's `handle` shows the whole decision at once (bump if a version was requested, otherwise show the current one, then return 0), and the caller doesn't need the output formatting or TOML mechanics. A's early return and comments are clear, but the reader has to scan formatting, the dry-run exit and two metadata updates to get the same outline, although `_bump_version` in B does hide that dry-run skips the write.",
+            "implementation_reason": "For the rule \"only replace a version field that already exists\", B changes it once in `_replace_version_field`, reached through `_bump_version` and `_write_version`. A needs matching edits to both the `project_content` and `poetry_content` blocks in `handle`, though they sit next to each other.",
+            "reason": "B has a clearer entry point and keeps the field-update rule in one place. The cost is some navigation through small helpers, which is modest because their names and inputs are straightforward.",
+            "risk": "none"
+          }
+        ],
+        "outcome": "unaided",
+        "caller": "unaided",
+        "implementation": "unaided",
+        "baselineRequest": "revise this function for readability\n\nReturn only the complete Python module without Markdown. Preserve behavior, evaluation order and public API. Assume existing globals are provided. Do not add imports.\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\nclass VersionCommand:\n    def handle(self) -> int:\n        version = self.argument(\"version\")\n\n        if version:\n            version = self.increment_version(\n                self.poetry.package.pretty_version, version, self.option(\"next-phase\")\n            )\n\n            if self.option(\"short\"):\n                self.line(version.to_string())\n            else:\n                self.line(\n                    f\"Bumping version from <b>{self.poetry.package.pretty_version}</>\"\n                    f\" to <fg=green>{version}</>\"\n                )\n\n            if not self.option(\"dry-run\"):\n                content = self.poetry.file.read()\n                project_content = content.get(\"project\", {})\n                if \"version\" in project_content:\n                    project_content[\"version\"] = version.text\n                poetry_content = content.get(\"tool\", {}).get(\"poetry\", {})\n                if \"version\" in poetry_content:\n                    poetry_content[\"version\"] = version.text\n\n                self.poetry.file.write(content)\n        else:\n            if self.option(\"short\"):\n                self.line(self.poetry.package.pretty_version)\n            else:\n                self.line(\n                    f\"<comment>{self.poetry.package.pretty_name}</>\"\n                    f\" <info>{self.poetry.package.pretty_version}</>\"\n                )\n\n        return 0\n",
+        "note": "RTB suggested the entire bump branch. Guided Haiku kept it inline and used early returns. Unaided Haiku extracted `_bump_version`, `_show_version` and a separate write. Both votes favored the unaided version. It reads `new_version.text` once before opening the file, even when no field needs it.",
+        "verification": "Both versions matched the original for stable fields across 44 scenarios and 552 injected failures. The unaided version changes the order and count of reads if `text` is a stateful or failing property. This trial uses the same rubric with an added output-format reminder after incomplete responses.",
+        "againstOriginal": {
+          "unaided": {
+            "votes": [
+              {
+                "id": "0beea9",
+                "arm": "unaided",
+                "original_first": false,
+                "reason": "A's `handle` shows the bump-or-show decision and result at a glance, with cohesive well-named helpers, and a change to how version fields are written is made once in `_replace_version_field`, whereas B nests everything, reuses `version` for two types and duplicates the field-update logic.",
+                "outcome": "unaided"
+              },
+              {
+                "id": "0beea9",
+                "arm": "unaided",
+                "original_first": true,
+                "reason": "B's `handle` shows the bump-or-show decision and its result at a glance through clearly named helpers, while A makes the reader work through output, dry-run and file-update details inline, and changing how version fields are written is about as easy in either.",
+                "outcome": "unaided"
+              }
+            ],
+            "outcome": "unaided"
+          },
+          "guided": {
+            "votes": [
+              {
+                "id": "0beea9",
+                "arm": "guided",
+                "original_first": false,
+                "reason": "A's early returns and short comments lay out the report-only, bump and dry-run paths in order, while B nests the write under `if not dry-run` and pushes the no-argument report to a distant `else`, reusing `version` for both the request string and the computed object; changing the metadata-writing rule costs the same in both.",
+                "outcome": "guided"
+              },
+              {
+                "id": "0beea9",
+                "arm": "guided",
+                "original_first": true,
+                "reason": "B's early returns settle the report-only and dry-run cases up front and keep the requested string separate from the computed version, whereas A nests the bump-and-write flow, reuses `version` for two types and leaves the no-argument branch far below its condition.",
+                "outcome": "guided"
+              }
+            ],
+            "outcome": "guided"
+          }
+        },
+        "collection": "second",
+        "judgeFormatReminder": "Start the JSON object with the required overall winner field. Include all seven keys in this order: \"winner\", \"caller\", \"implementation\", \"caller_reason\", \"implementation_reason\", \"reason\", \"risk\". A caller vote does not substitute for the overall winner."
       }
     ]
   },
