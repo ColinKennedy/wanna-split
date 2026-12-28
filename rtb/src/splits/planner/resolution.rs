@@ -5,6 +5,72 @@ use crate::dataflow::has_assignment;
 use ruff_python_ast::{comparable::ComparableExpr, CmpOp, ExceptHandler, Expr, Stmt};
 use ruff_text_size::Ranged;
 
+/// The scan may decline an input, and the checked fallback may fail.
+/// Limit this protocol to independent local computations with bare exits.
+fn scan_exits(body: &[Stmt], selected: &str, changed: &mut bool) -> Option<usize> {
+    let mut exits = 0;
+    for stmt in body {
+        match stmt {
+            Stmt::If(branch) => {
+                exits += scan_exits(&branch.body, selected, changed)?;
+                for other in &branch.elif_else_clauses {
+                    exits += scan_exits(&other.body, selected, changed)?;
+                }
+            }
+            Stmt::Return(exit) if exit.value.is_none() => exits += 1,
+            _ => *changed |= assignment(stmt)?.0 == selected,
+        }
+    }
+    Some(exits)
+}
+
+/// Match a default, a search, a lookup with a checked fallback, and
+/// a final projection. The caller must still need the projected value.
+pub(super) fn guarded_result(body: &[Stmt]) -> Option<ruff_text_size::TextRange> {
+    let body = crate::functions::skip_docstring(body);
+    let [initial, Stmt::For(scan), lookup, Stmt::If(retry), result, _, _, ..] = body else {
+        return None;
+    };
+    let (selected, default) = assignment(initial)?;
+    let (name, Expr::Call(first)) = assignment(lookup)? else {
+        return None;
+    };
+    let [fallback, Stmt::If(stop)] = retry.body.as_slice() else {
+        return None;
+    };
+    let (alternative, Expr::Call(second)) = assignment(fallback)? else {
+        return None;
+    };
+    let (_, Expr::Attribute(field)) = assignment(result)? else {
+        return None;
+    };
+    let mut changed = false;
+    if !scan.orelse.is_empty()
+        || scan.is_async
+        || !super::scope::simple_target(&scan.target)
+        || scan_exits(&scan.body, selected, &mut changed)? == 0
+        || !changed
+        || !matches!(first.arguments.args.as_ref(), [Expr::Name(n)] if n.id == selected)
+        || !first.arguments.keywords.is_empty()
+        || !second.arguments.keywords.is_empty()
+        || !inputs(&retry.test).any(|n| n == name)
+        || !retry.elif_else_clauses.is_empty()
+        || !stop.elif_else_clauses.is_empty()
+        || !matches!(stop.body.as_slice(), [Stmt::Return(ret)] if ret.value.is_none())
+        || alternative != name
+        || ComparableExpr::from(&retry.test) != ComparableExpr::from(&stop.test)
+        || ComparableExpr::from(first.func.as_ref()) != ComparableExpr::from(second.func.as_ref())
+        || !matches!(second.arguments.args.as_ref(), [arg] if ComparableExpr::from(arg) == ComparableExpr::from(default))
+        || field.value.as_name_expr()?.id != name
+        || ruff_python_ast::helpers::any_over_body(&body[..5], |e| {
+            e.is_named_expr() || super::mutation::changes_container(e)
+        })
+    {
+        return None;
+    }
+    Some(initial.range().cover(result.range()))
+}
+
 fn field(value: &Expr, owner: &str) -> bool {
     matches!(value, Expr::Attribute(a) if matches!(a.value.as_ref(), Expr::Name(n) if n.id == owner))
 }

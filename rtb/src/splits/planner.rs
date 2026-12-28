@@ -500,6 +500,10 @@ pub struct Operation {
     /// Return the branch result directly, including None on fallthrough.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub returns_or_none: bool,
+    /// Preserve every bare exit using a success flag, even if a successful
+    /// result could itself be None.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub guarded_result: bool,
     /// The helper preserves the branch's final return expression.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub returns: Option<String>,
@@ -688,6 +692,38 @@ fn candidate(
             ),
             None,
         ),
+        Returns::WithSignal if subject.guarded_result == Some(range) => {
+            let [output] = split.outputs.as_slice() else {
+                return None;
+            };
+            let run = siblings(body, range)?;
+            if assignment(run.last()?)?.0 != output
+                || split.inputs.len() != 1
+                || !split.updated.is_empty()
+                || split.moved.len() < 4
+                || split.raises
+                || !split.moved.iter().all(|n| syntax.confined(n, range))
+                || barriers.excludes(&split)
+            {
+                return None;
+            }
+            let (start, end) = whole_lines(subject.source, range, newlines)?;
+            return Some(Candidate {
+                range,
+                substantive: Some(range),
+                size: run.len(),
+                value: 4 * split.moved.len() - 5,
+                op: Operation {
+                    start,
+                    end,
+                    inputs: split.inputs,
+                    outputs: split.outputs,
+                    hidden: split.moved,
+                    guarded_result: true,
+                    ..Operation::default()
+                },
+            });
+        }
         Returns::IfNotNone | Returns::WithSignal => return None,
     };
     let checks = split.code == Code::OnlyChecks;
@@ -1097,6 +1133,7 @@ pub fn analyze(
         };
         let mut subject = Subject::new(source, &flow, &[]);
         subject.planning = true;
+        subject.guarded_result = resolution::guarded_result(&function.node.body);
         let mut pool = Vec::new();
         for block in &flow.blocks {
             if block.statements.len() > 120 {
@@ -1178,6 +1215,11 @@ fn describe(text: &mut String, op: &Operation, style: Style, depth: usize) {
             "{} = helper(...) in the caller (return {} from the helper)",
             write.target, write.value
         )
+    } else if op.guarded_result {
+        format!(
+            "ok, {} = helper(...) in the caller, then return immediately if not ok",
+            op.outputs[0]
+        )
     } else if op.yield_from {
         format!("yield from helper({})", op.inputs.join(", "))
     } else if op.returns_or_none {
@@ -1224,6 +1266,9 @@ fn describe(text: &mut String, op: &Operation, style: Style, depth: usize) {
             "{indent}  Keep repeated lookups in their original branches and preserve the := test for the optional field. Return {record} on success. Only then evaluate {target}.append({record}) in the caller at the same indentation as the helper call."
         )
         .unwrap();
+    }
+    if op.guarded_result {
+        writeln!(text, "{indent}  In the helper, change each bare return to return False, None. End with return True, {}. Use a fresh flag in the caller. Test the flag only, since the value itself may be None.", op.outputs[0]).unwrap();
     }
     if let Some(call) = &op.repeated_call {
         writeln!(

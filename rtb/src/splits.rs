@@ -144,6 +144,9 @@ fn worth(split: &Split) -> f64 {
 /// A function and everything that is known about it.
 struct Subject<'a> {
     planning: bool,
+    /// A verified group of bare exits and a final binding can return an
+    /// explicit success flag alongside that value in an outline.
+    guarded_result: Option<TextRange>,
     source: &'a str,
     flow: &'a Dataflow,
     spoken: &'a [SpokenWord],
@@ -167,6 +170,7 @@ impl<'a> Subject<'a> {
 
         Self {
             planning: false,
+            guarded_result: None,
             source,
             flow,
             spoken,
@@ -368,7 +372,12 @@ impl Run<'_> {
             return None;
         }
 
-        let returns = crossing.find_returns()?;
+        let returns = crossing.find_returns().or_else(|| {
+            (self.subject.guarded_result == Some(self.range)
+                && crossing.returns_none
+                && crossing.outputs.iter().count() == 1)
+                .then_some(Returns::WithSignal)
+        })?;
         let outputs = &crossing.outputs;
         // If this may leave an output unwritten then its old value is needed.
         let mut inputs = crossing.read.clone();

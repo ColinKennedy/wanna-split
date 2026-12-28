@@ -1,6 +1,62 @@
 //! Resolve one provisional value without hiding the caller's use of the request.
 use read_that_back::splits::planner::{analyze, render, Style};
 
+const GUARDED: &str = "def install(index):
+    key = DEFAULT
+    for candidate in index.users():
+        option = normalize(candidate)
+        if option.blocked:
+            return
+        if option.active:
+            key = option.name
+    entry = index.lookup(key)
+    if entry is None or not entry.valid:
+        entry = index.lookup(DEFAULT)
+        if entry is None or not entry.valid:
+            return
+    value = entry.value
+    record(value)
+    index.register(value)
+";
+
+#[test]
+fn a_successful_result_may_itself_be_none() {
+    let found = analyze(GUARDED, 1).unwrap();
+    let op = &found[0].plans[0][0];
+    assert_eq!((op.start, op.end), (2, 14));
+    assert!(op.guarded_result);
+    assert_eq!(op.inputs, ["index"]);
+    assert_eq!(op.outputs, ["value"]);
+    for style in [Style::Ranges, Style::Review, Style::Deep] {
+        let guide = render(&found, style);
+        assert!(guide.contains("return immediately if not ok"));
+        assert!(guide.contains("return False, None"));
+        assert!(guide.contains("return True, value"));
+    }
+}
+
+#[test]
+fn keep_valued_exits_and_unrelated_retries_out_of_the_guarded_plan() {
+    for source in [
+        GUARDED.replacen("return", "return candidate", 1),
+        GUARDED.replace("return\n    value", "return False\n    value"),
+        GUARDED.replace("lookup(key)", "lookup(index.primary)"),
+        GUARDED.replace("lookup(DEFAULT)", "find(DEFAULT)"),
+        GUARDED.replace("normalize(candidate)", "index.pop(candidate)"),
+        GUARDED.replace("record(value)", "record(value, key)"),
+    ] {
+        assert!(
+            analyze(&source, 3)
+                .unwrap()
+                .iter()
+                .flat_map(|f| &f.plans)
+                .flatten()
+                .all(|op| !op.guarded_result),
+            "{source}"
+        );
+    }
+}
+
 const DISPATCH: &str = "def dispatch(destination, account, payload):
     route = destination
     if not destination:
