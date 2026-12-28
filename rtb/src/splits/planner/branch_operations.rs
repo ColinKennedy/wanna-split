@@ -63,6 +63,9 @@ impl<'a> Sites<'a> {
                         if let [.., last @ (Stmt::If(_) | Stmt::Try(_))] = suite {
                             let range = suite[0].range().cover(last.range());
                             self.0.insert(range, Site::Arm(test, suite));
+                        } else if let [.., Stmt::For(_), last @ Stmt::Assign(_)] = suite {
+                            let range = suite[0].range().cover(last.range());
+                            self.0.insert(range, Site::Loop(suite));
                         }
                     }
                 }
@@ -656,10 +659,8 @@ pub(super) fn candidate(
         (Site::Loop(suite), Returns::Never, true) if split.updated.is_empty() => {
             checked_value(suite, &op)?;
         }
-        (Site::Loop(suite), Returns::Never, false)
-            if split.updated.is_empty() && hidden == split.moved =>
-        {
-            collection::resource_loop(suite, syntax, &op, barriers)?;
+        (Site::Loop(suite), Returns::Never, false) if hidden == split.moved => {
+            collection::resource_loop(suite, syntax, &op, &split.updated, barriers)?;
         }
         (Site::FileEdit(suite), Returns::Never, false)
             if split.updated.is_empty() && op.outputs.is_empty() && hidden == split.moved =>

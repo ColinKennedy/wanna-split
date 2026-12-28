@@ -3,7 +3,10 @@ use super::{
     assignment, inputs, mutation::has_write, scope::ScopeBarriers, Operation, Split, Syntax,
 };
 use crate::dataflow::has_assignment;
-use ruff_python_ast::{comparable::ComparableExpr, ExceptHandler, Expr, Stmt};
+use ruff_python_ast::{
+    comparable::ComparableExpr, helpers::is_dotted_name, ExceptHandler, Expr, Number, Stmt, StmtIf,
+    UnaryOp,
+};
 use ruff_text_size::Ranged;
 
 fn reads(value: &Expr, name: &str) -> bool {
@@ -203,6 +206,55 @@ fn resource<'a>(suite: &'a [Stmt], item: &str, syntax: &Syntax) -> Option<(&'a s
         .then_some((handle, &context.body))
 }
 
+/// The same list element is checked, prepared if necessary and selected
+/// after all the writes. Leave each lookup at its original position.
+fn selected_item(
+    build: &Stmt,
+    check: &StmtIf,
+    iter: &Expr,
+    finish: &Stmt,
+    op: &Operation,
+) -> Option<()> {
+    let (items, source @ Expr::ListComp(_)) = assignment(build)? else {
+        return None;
+    };
+    let (result, selected @ Expr::Subscript(slot)) = assignment(finish)? else {
+        return None;
+    };
+    let [Stmt::Expr(action)] = check.body.as_slice() else {
+        return None;
+    };
+    let test = match check.test.as_ref() {
+        Expr::UnaryOp(neg) if neg.op == UnaryOp::Not => &neg.operand,
+        other => other,
+    };
+    let index = match slot.slice.as_ref() {
+        Expr::UnaryOp(neg) if neg.op == UnaryOp::USub => &neg.operand,
+        other => other,
+    };
+    let uses_item = |expr: &Expr| {
+        expr.as_call_expr().is_some_and(|call| {
+            is_dotted_name(&call.func)
+                && !has_write(expr)
+                && call.arguments.keywords.is_empty()
+                && matches!(call.arguments.args.as_ref(), [arg]
+                    if ComparableExpr::from(arg) == ComparableExpr::from(selected))
+        })
+    };
+    (op.outputs == [result]
+        && op.inputs.iter().any(|n| n == result)
+        && op.inputs.iter().all(|n| reads(source, n))
+        && op.hidden.iter().any(|n| n == items)
+        && !has_write(source)
+        && iter.as_name_expr()?.id == items
+        && slot.value.as_name_expr()?.id == items
+        && matches!(index.as_number_literal_expr()?.value, Number::Int(_))
+        && check.elif_else_clauses.is_empty()
+        && uses_item(test)
+        && uses_item(&action.value))
+    .then_some(())
+}
+
 /// A loop can either send one prepared value to each handle or collect
 /// values from the handle into a fresh container. No assignment in a
 /// context needs to survive a suppressed error.
@@ -210,10 +262,16 @@ pub(super) fn resource_loop(
     body: &[Stmt],
     syntax: &Syntax,
     op: &Operation,
+    updated: &[String],
     barriers: &ScopeBarriers,
 ) -> Option<()> {
-    let [initial, Stmt::For(step)] = body else {
-        return None;
+    let (initial, step, selected) = match body {
+        [initial, Stmt::For(step)] if updated.is_empty() => (initial, step, false),
+        [build, Stmt::If(check), initial, Stmt::For(step), finish] if updated == op.outputs => {
+            selected_item(build, check, &step.iter, finish, op)?;
+            (initial, step, true)
+        }
+        _ => return None,
     };
     let (name, value) = assignment(initial)?;
     let item = step.target.as_name_expr()?.id.as_str();
@@ -227,12 +285,12 @@ pub(super) fn resource_loop(
         return None;
     }
     match op.outputs.as_slice() {
-        [] => {
+        outputs if outputs.is_empty() || selected => {
             let (handle, [Stmt::Expr(action)]) = resource(&step.body, item, syntax)? else {
                 return None;
             };
             let call = action.value.as_call_expr()?;
-            (op.hidden.len() == 3
+            (op.hidden.len() == 3 + usize::from(selected)
                 && op.hidden.iter().any(|n| n == name)
                 && call.func.as_attribute_expr()?.value.as_name_expr()?.id == handle
                 && call.arguments.keywords.is_empty()

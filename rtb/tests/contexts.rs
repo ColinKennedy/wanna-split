@@ -140,6 +140,69 @@ fn one_prepared_value_supplies_a_loop_of_private_writers() {
     assert!(op.outputs.is_empty() && op.mutates.is_empty());
 }
 
+const SEND: &str = "def dispatch(root, batches):
+    for batch in batches:
+        target = locate(root, batch)
+        if batch.channels:
+            endpoints = [resolve(target, key) for key in batch.channels]
+            if not ready(endpoints[-1]):
+                activate(endpoints[-1])
+            payload = build_packet()
+            for endpoint in endpoints:
+                with connection(endpoint) as stream:
+                    stream.send(payload)
+            target = endpoints[-1]
+        confirm(target)
+";
+
+#[test]
+fn a_checked_endpoint_replaces_the_input_only_after_every_send() {
+    for source in [
+        SEND.to_owned(),
+        SEND.replace("[-1]", "[0]").replace("not ready", "idle"),
+    ] {
+        let findings = analyze(&source, 1).unwrap();
+        let [op] = findings[0].plans[0].as_slice() else {
+            panic!("{findings:?}");
+        };
+        assert_eq!((op.start, op.end), (5, 12));
+        assert_eq!(op.inputs, ["batch", "target"]);
+        assert_eq!(op.outputs, ["target"]);
+        assert_eq!(op.hidden, ["endpoint", "endpoints", "payload", "stream"]);
+        assert!(op.mutates.is_empty());
+    }
+}
+
+#[test]
+fn keep_unrelated_setup_and_escaping_bindings_outside_the_writer() {
+    for source in [
+        SEND.replace("resolve(target, key)", "resolve(root, key)"),
+        SEND.replace("ready(endpoints[-1])", "ready(endpoints[0])"),
+        SEND.replace("activate(endpoints[-1])", "activate(batch)"),
+        SEND.replace("[-1]", "[batch.index]"),
+        SEND.replace("in endpoints:", "in batch.channels:"),
+        SEND.replace("target = endpoints[-1]", "target = endpoints[0]"),
+        SEND.replace("target = endpoints[-1]", "target = batch.channels[-1]"),
+        SEND.replace("build_packet()", "endpoints.pop()"),
+        SEND.replace("confirm(target)", "confirm(target, endpoints)"),
+        SEND.replace("confirm(target)", "confirm(target, stream)"),
+        SEND.replace(
+            "stream.send(payload)",
+            "stream.send(payload)\n                    record(endpoint)",
+        ),
+        SEND.replace(
+            "target = locate(root, batch)",
+            "with guard():\n            target = locate(root, batch)",
+        ),
+    ] {
+        for finding in analyze(&source, 3).unwrap() {
+            for op in finding.plans.iter().flatten() {
+                assert!(!(op.start <= 6 && op.end >= 11), "{op:?}\n{source}");
+            }
+        }
+    }
+}
+
 #[test]
 fn direct_and_resource_backed_items_feed_one_private_collection() {
     let findings = analyze(COLLECT, 1).unwrap();
