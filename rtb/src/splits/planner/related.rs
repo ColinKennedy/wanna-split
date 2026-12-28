@@ -10,7 +10,7 @@ use ruff_python_ast::{
 use ruff_text_size::Ranged;
 use std::collections::HashSet;
 
-fn top_level<'a>(body: &'a [Stmt], split: &Split) -> Option<(&'a [Stmt], &'a [Stmt])> {
+pub(super) fn top_level<'a>(body: &'a [Stmt], split: &Split) -> Option<(&'a [Stmt], &'a [Stmt])> {
     let rest = &body[body.partition_point(|s| s.end() <= split.range.start())..];
     let (inside, after) = rest.split_at(rest.partition_point(|s| s.end() <= split.range.end()));
     (inside.first()?.start() == split.range.start() && inside.last()?.end() == split.range.end())

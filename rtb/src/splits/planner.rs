@@ -14,6 +14,7 @@ mod mapping_sections;
 mod mutation;
 mod passes;
 mod payload;
+mod products;
 mod projection;
 mod related;
 mod repeated;
@@ -444,6 +445,11 @@ impl<'a> Visitor<'a> for Syntax<'a> {
             _ => {}
         }
         match expr {
+            Expr::Lambda(callback)
+                if !self.nested_scope && products::capture(callback).is_some() =>
+            {
+                visitor::walk_expr(self, expr);
+            }
             Expr::Yield(_) | Expr::YieldFrom(_) | Expr::Lambda(_) | Expr::Await(_) => {
                 self.sensitive = true
             }
@@ -580,6 +586,7 @@ fn feeds_outputs(
     outputs: &[String],
     hidden_count: usize,
     uncredited: Option<usize>,
+    series: Option<&str>,
 ) -> bool {
     // A producer must feed an output through local values. Merely reading
     // the same parameter as another producer cannot join the two.
@@ -634,7 +641,9 @@ fn feeds_outputs(
         shared.remove(b);
         let common = shared.iter().count();
         if common < 2 || common * 2 < hidden_count {
-            return false;
+            return shared
+                .iter()
+                .any(|id| series == Some(flow.names[id].as_str()));
         }
     }
     true
@@ -682,7 +691,7 @@ fn candidate(
     barriers: &scope::ScopeBarriers,
     subject: &Subject,
     block: &Block,
-    split: Split,
+    mut split: Split,
     newlines: &[usize],
 ) -> Option<Candidate> {
     let flow = subject.flow;
@@ -760,7 +769,7 @@ fn candidate(
         }
         Returns::Always => (
             Some(
-                terminal::builder(body, syntax, &split)
+                terminal::builder(body, syntax, &mut split)
                     .or_else(|| terminal::optional_map(body, syntax, &split))
                     .or_else(|| collection::builder(body, syntax, &split, barriers))?,
             ),
@@ -841,7 +850,14 @@ fn candidate(
     let mutation = mutation::target(body, &split, &hidden, flow, &uses)
         .or_else(|| syntax.mapping_sections.target(&split, &hidden, flow, &uses));
     let callback = closure::adapter(body, flow, &split);
-    let ownership = if callback.is_some() {
+    let product = if size == 2 && split.raises && split.outputs.is_empty() {
+        validated_record::operation(body, &split, &hidden, syntax, source)
+    } else {
+        products::operation(body, &split, &hidden)
+    };
+    let ownership = if product.as_ref().is_some_and(|op| !op.mutates.is_empty()) {
+        scope::Ownership::Partition
+    } else if callback.is_some() {
         scope::Ownership::Adapter
     } else if mutation.is_some() {
         scope::Ownership::Mutation
@@ -855,17 +871,15 @@ fn candidate(
     if barriers.excludes_except(&split, ownership) {
         return None;
     }
-    if size == 2 && split.raises && split.outputs.is_empty() {
-        if let Some(op) = validated_record::operation(body, &split, &hidden, syntax, source) {
-            let (start, end) = whole_lines(source, range, newlines)?;
-            return Some(Candidate {
-                range,
-                substantive: Some(range),
-                size,
-                value: 4 * op.hidden.len() - op.inputs.len(),
-                op: Operation { start, end, ..op },
-            });
-        }
+    if let Some(op) = product {
+        let (start, end) = whole_lines(source, range, newlines)?;
+        return Some(Candidate {
+            range,
+            substantive: Some(range),
+            size,
+            value: 4 * op.hidden.len() - op.inputs.len(),
+            op: Operation { start, end, ..op },
+        });
     }
     let setup = size == 1 && configuration::setup(body, &split);
     let scoped_effect = !checks
@@ -975,6 +989,12 @@ fn candidate(
         .guarded_prefix(&statements, &forwarded)
         .map_or((0, None), |(count, input)| (count, Some(input)));
     let resolved_from = resolution::input(syntax, &split, size);
+    let series = products::series(body, &split, barriers, &hidden);
+    if (series.is_some() || barriers.collected.is_some())
+        && products::hidden_writes(body, &split, syntax)
+    {
+        return None;
+    }
     if traversal {
         // A loop is a single producer in feeds_outputs. For three results
         // require evidence from the individual updates inside the loop.
@@ -1024,6 +1044,7 @@ fn candidate(
             &split.outputs,
             credited,
             skip,
+            series.as_ref().map(|(name, _)| *name),
         ) {
             return None;
         }
@@ -1073,7 +1094,9 @@ fn candidate(
     if value <= price {
         return None;
     }
-    let mut outputs = record.unwrap_or(split.outputs);
+    let mut outputs = record
+        .or_else(|| series.map(|(_, pair)| pair))
+        .unwrap_or(split.outputs);
     if assignment.is_some() {
         hidden.append(&mut outputs);
         hidden.sort();
@@ -1405,7 +1428,12 @@ fn describe(text: &mut String, op: &Operation, style: Style, depth: usize) {
             )
             .unwrap();
         }
-        if op.outputs.len() == 3 {
+        if op.outputs.len() >= 2
+            && op.inputs.len() == op.outputs.len() + 1
+            && op.outputs.iter().all(|n| op.inputs.contains(n))
+        {
+            writeln!(text, "{indent}  Return the normalized values together. Preserve the order of checks and exception handling before replacing the caller's bindings.").unwrap();
+        } else if op.outputs.len() == 3 {
             writeln!(
                 text,
                 "{indent}  Return all three values from one traversal. Keep the defaults for empty input and preserve the order of lookups, updates and any early stops. Leave the decision that uses the result in the caller."

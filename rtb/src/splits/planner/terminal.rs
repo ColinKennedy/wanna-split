@@ -120,7 +120,7 @@ pub(super) fn optional_map(body: &[Stmt], syntax: &Syntax, split: &Split) -> Opt
     .then(|| collection.to_owned())
 }
 
-pub(super) fn builder(body: &[Stmt], syntax: &Syntax, split: &Split) -> Option<String> {
+pub(super) fn builder(body: &[Stmt], syntax: &Syntax, split: &mut Split) -> Option<String> {
     if split.moved.len() < 2 || !split.outputs.is_empty() || !split.updated.is_empty() {
         return None;
     }
@@ -133,6 +133,13 @@ pub(super) fn builder(body: &[Stmt], syntax: &Syntax, split: &Split) -> Option<S
     }
     let result = ret.value.as_deref()?.as_name_expr()?.id.as_str();
     let input = checked_input(before, split)?;
+    if split.moved.iter().all(|n| syntax.confined(n, split.range)) {
+        if let Some(output) = super::products::finalized(steps, result, input, split) {
+            // Show the resource that just passed the caller's check first.
+            split.inputs.sort_by_key(|name| name != input);
+            return Some(output);
+        }
+    }
     let mut current = input;
     let mut built = HashSet::new();
     let mut branches = 0;

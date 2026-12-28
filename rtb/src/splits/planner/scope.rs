@@ -223,6 +223,7 @@ pub(super) enum Ownership {
     Adapter,
     Mutation,
     Stream,
+    Partition,
 }
 
 /// A context manager can suppress an exception before a binding is
@@ -255,6 +256,11 @@ impl<'a> Context<'a> {
     }
 
     fn permits(&self, split: &Split, ownership: Ownership) -> bool {
+        // Both results are bound before the caller even starts the
+        // context. A suppressed exception cannot skip their assignment.
+        if ownership == Ownership::Partition {
+            return split.range.end() < self.range.start();
+        }
         // A call inside the original suite can change an existing object.
         // No new binding has to survive a suppressed failure.
         if matches!(ownership, Ownership::Mutation | Ownership::Stream) {
@@ -286,6 +292,8 @@ pub(super) struct ScopeBarriers<'a> {
     context: Option<Context<'a>>,
     additional_contexts: bool,
     custom_generator: Option<TextRange>,
+    pub(super) collected: Option<TextRange>,
+    receiver_lambda: bool,
     captures: Vec<TextRange>,
     protected: HashSet<&'a str>,
     shadowed: HashSet<&'a str>,
@@ -300,6 +308,12 @@ impl<'a> ScopeBarriers<'a> {
     pub(super) fn excludes_except(&self, split: &Split, ownership: Ownership) -> bool {
         if self.blocked
             || (self.additional_contexts && ownership != Ownership::Stream)
+            || (self.receiver_lambda && ownership != Ownership::Partition)
+            || self.collected.is_some_and(|at| {
+                !split.range.contains_range(at)
+                    || (ownership != Ownership::Record
+                        && (split.inputs.len() != 1 || split.outputs.len() != 2))
+            })
             || self
                 .custom_generator
                 .is_some_and(|at| ownership != Ownership::Record || !split.range.contains_range(at))
@@ -519,6 +533,24 @@ impl<'a> Visitor<'a> for ScopeBarriers<'a> {
             Expr::Call(call) if self.consumes_generator(call) => {}
             Expr::Call(sort) if super::dispatch::sorted_input(sort).is_some() => {
                 self.blocked |= !self.builtin(&sort.func, "sorted");
+            }
+            Expr::Call(call)
+                if super::products::collects(call, self)
+                    && !self
+                        .definitions
+                        .iter()
+                        .any(|r| r.contains_range(call.range())) =>
+            {
+                self.collected = Some(
+                    self.collected
+                        .map_or(call.range(), |at| at.cover(call.range())),
+                );
+                // Only the outer generator is known to finish here.
+                visitor::walk_expr(self, &call.arguments.args[0]);
+            }
+            Expr::Lambda(callback) if super::products::capture(callback).is_some() => {
+                self.blocked |= self.receiver_lambda;
+                self.receiver_lambda = true;
             }
             // List expansion exhausts this generator in place. Its outer
             // iterable is evaluated immediately in the enclosing scope.
