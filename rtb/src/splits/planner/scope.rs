@@ -196,6 +196,7 @@ pub(super) enum Ownership {
     Record,
     Closure,
     Adapter,
+    Mutation,
 }
 
 /// A context manager can suppress an exception before a binding is
@@ -227,7 +228,12 @@ impl<'a> Context<'a> {
         })
     }
 
-    fn permits(&self, split: &Split) -> bool {
+    fn permits(&self, split: &Split, ownership: Ownership) -> bool {
+        // A call inside the original suite can change an existing object.
+        // No new binding has to survive a suppressed failure.
+        if ownership == Ownership::Mutation {
+            return self.range.contains_range(split.range) && split.outputs.is_empty();
+        }
         let [output] = split.outputs.as_slice() else {
             return false;
         };
@@ -276,7 +282,11 @@ impl<'a> ScopeBarriers<'a> {
         {
             return true;
         }
-        if self.context.as_ref().is_some_and(|c| !c.permits(split)) {
+        if self
+            .context
+            .as_ref()
+            .is_some_and(|c| !c.permits(split, ownership))
+        {
             return true;
         }
         if ownership == Ownership::Adapter {
@@ -400,7 +410,7 @@ impl<'a> Visitor<'a> for ScopeBarriers<'a> {
     fn visit_stmt(&mut self, stmt: &'a Stmt) {
         if matches!(stmt, Stmt::With(_)) {
             // A context manager may suppress an exception and skip a write.
-            // Keep the entire suite in place, including the entry and exit.
+            // Keep entry and exit together and reject multiple contexts.
             self.blocked |= self
                 .context
                 .as_ref()

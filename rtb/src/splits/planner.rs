@@ -7,6 +7,7 @@ mod conversion;
 mod dispatch;
 mod emission;
 mod fields;
+mod mutation;
 mod payload;
 mod projection;
 mod related;
@@ -682,9 +683,12 @@ fn candidate(
     };
     let builds = size == 2 && payload::builds(body, &split, &hidden);
     let owned_closure = closure::owned(body, syntax, flow, &split);
+    let mutation = mutation::target(body, &split, &hidden, flow, &uses);
     let callback = closure::adapter(body, flow, &split);
     let ownership = if callback.is_some() {
         scope::Ownership::Adapter
+    } else if mutation.is_some() {
+        scope::Ownership::Mutation
     } else if owned_closure.is_some() {
         scope::Ownership::Closure
     } else if builds {
@@ -701,6 +705,7 @@ fn candidate(
         && split.outputs.is_empty()
         && split.inputs.len() <= 3
         && (setup
+            || mutation.is_some()
             || owned_closure.is_some()
             || fields::cohesive(body, &split, &hidden)
             || dispatch::populates(body, &split, &hidden)
@@ -899,7 +904,7 @@ fn candidate(
         inputs: split.inputs,
         outputs,
         assignment,
-        mutates: writer.or(cursor).into_iter().collect(),
+        mutates: mutation.or(writer).or(cursor).into_iter().collect(),
         returns,
         converts,
         owned_closure,
