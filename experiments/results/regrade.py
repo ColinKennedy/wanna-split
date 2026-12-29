@@ -44,7 +44,7 @@ def _vote(
     axes: tuple[str, ...],
 ) -> "_Vote":
     """Rebuild the exact prompt and decode the anonymous letters from this order."""
-    record = cast("_Saved", _load(path))
+    record = cast(_Saved, _load(path))
     first = record["guided_first"]
     if not isinstance(first, bool) or record["condition"] != row["condition"]:
         raise ValueError(f"Bad presentation metadata in {path}")
@@ -167,13 +167,13 @@ def _pairs(name: str) -> tuple[Pair, ...]:
     """Require one complete pair per guided condition in the trial key."""
     run = _RUNS / name
     keys = {
-        p.stem: cast("_Saved", _load(p))["condition"]
+        p.stem: cast(_Saved, _load(p))["condition"]
         for p in (run / "key").glob("*.json")
         if "." not in p.stem
     }
     (base,) = (key for key, condition in keys.items() if condition == "unaided")
     for key in keys:
-        response = cast("_Saved", _load(run / "key" / f"{key}.response.json"))
+        response = cast(_Saved, _load(run / "key" / f"{key}.response.json"))
         if tuple(response["modelUsage"]) != (_EDITOR,):
             raise ValueError(f"Unexpected editor in {name} {key}")
     expected = sorted((key, base, value) for key, value in keys.items() if key != base)

@@ -670,11 +670,6 @@ def inline(reference: str) -> tuple[str, dict[str, list[int]]]:
     return source, expected
 
 
-def entry_name(reference: str) -> str:
-    """Name the function that the case is about."""
-    return _functions(ast.parse(reference))[0][1].name
-
-
 def write(case: str) -> dict[str, list[int]]:
     """Regenerate the snapshots of one case."""
     directory = ROOT / case

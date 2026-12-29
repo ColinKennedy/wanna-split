@@ -52,3 +52,34 @@ exclude = [
     # These run only as package modules. CI checks them with a second command.
     "^experiments/(holdout/study|holdout/test_study|results/holdout_export)\\.py$",
 ]
+
+[tool.deadcode]
+exclude = [
+    "documentation/examples",
+    "experiments/cases",
+    "experiments/holdout/*/*/source.py",
+]
+# Mocks, ast nodes and the fake objects given to the code under test look these
+# names up at run time.
+ignore-names = [
+    # unittest.mock
+    "return_value",
+    "side_effect",
+    # ast.NodeVisitor and ast node fields
+    "visit_*",
+    "annotation",
+    "returns",
+    # Fields and methods that only the replayed programs read
+    "_get_*",
+    "continue_on_syntax_error",
+    "get_max_spacing",
+    "increment_version",
+    "merged",
+    "next_to",
+    "option",
+    "partial_matches",
+    "to_string",
+]
+# TypedDict keys are read by subscript, and unittest finds test cases by itself.
+ignore-bodies-if-inherits-from = ["TypedDict"]
+ignore-definitions-if-inherits-from = ["TestCase"]
