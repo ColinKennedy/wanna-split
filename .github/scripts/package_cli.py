@@ -15,13 +15,17 @@ _CLI = "wanna-split"
 def _installed_binary(version: str) -> pathlib.Path:
     """Both the Python distribution and the executable must match the tag."""
     installed = importlib.metadata.version(_CLI)
+
     if installed != version:
         raise SystemExit(f"Expected {_CLI} {version}, installed {installed}")
+
     executable = f"{_CLI}.exe" if platform.system() == "Windows" else _CLI
     binary = pathlib.Path(sysconfig.get_path("scripts")) / executable
     reported = subprocess.check_output([binary, "--version"], encoding="utf-8").strip()
+
     if reported != f"{_CLI} {version}":
         raise SystemExit(f"Expected {_CLI} {version}, got {reported!r}")
+
     return binary
 
 
@@ -34,6 +38,7 @@ def _archive(binary: pathlib.Path, version: str) -> None:
     name = f"{_CLI}-{version}-{os_name}-{cpu}"
     folder = pathlib.Path("artifacts", "bin")
     folder.mkdir(parents=True, exist_ok=True)
+
     if system == "Windows":
         with zipfile.ZipFile(
             folder / f"{name}.zip", "w", zipfile.ZIP_DEFLATED

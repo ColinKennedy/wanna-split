@@ -21,6 +21,7 @@ def _reviewed_program(text: str, digest: str) -> CodeType:
     """Check the exact UTF-8 text before compiling any gallery example or edit."""
     if hashlib.sha256(text.encode()).hexdigest() != digest:
         raise ValueError("Review the _canonicalize example before executing it.")
+
     return compile(text, "loader.py", "exec")
 
 
@@ -62,6 +63,7 @@ def _extracted() -> CodeType:
             *lines[604:625],
         )
     )
+
     return _reviewed_program(
         text, "5033dd296d61621f599ae1039b0112aea763a5191ea85886351bba8f50202a0a"
     )
@@ -151,6 +153,7 @@ def _probe(program: CodeType, case: Case, fail_at: int = 0) -> _Observed:
 
     def record(*event: object) -> None:
         calls.append(event)
+
         if len(calls) == fail_at:
             raise Injected(fail_at)
 
@@ -159,9 +162,12 @@ def _probe(program: CodeType, case: Case, fail_at: int = 0) -> _Observed:
 
     def parse_reference(text: str) -> SimpleNamespace:
         record("parse", text)
+
         if text in ("bad!", "empty!"):
             raise ValueError("invalid reference" if text == "bad!" else "")
+
         name, _, element = text.partition(_ELEMENT_SEPARATOR)
+
         return SimpleNamespace(
             source=name if ":" in name or "." in name else None,
             element=element or None,
@@ -172,16 +178,20 @@ def _probe(program: CodeType, case: Case, fail_at: int = 0) -> _Observed:
         text: str, aliases: dict[str, tuple[str, int]]
     ) -> tuple[str, object]:
         record("resolve", text, aliases is widgets, tuple(aliases.items()))
+
         if text in aliases:
             return text, aliases[text][0]
+
         try:
             ref = parse_reference(text)
         except ValueError:
             return text, None
+
         return ref.widget, ref.source
 
     def replace_change(change: Change, **fields: Unpack[_Fields]) -> Change:
         record("replace", change, fields)
+
         return replace(change, **fields)
 
     namespace = {
@@ -192,6 +202,7 @@ def _probe(program: CodeType, case: Case, fail_at: int = 0) -> _Observed:
         "replace": replace_change,
     }
     exec(program, namespace)  # noqa: S102
+
     try:
         canonicalize = cast(
             "Callable[[object, Path, SimpleNamespace], object]",
@@ -202,6 +213,7 @@ def _probe(program: CodeType, case: Case, fail_at: int = 0) -> _Observed:
         )
     except Injected as exc:
         result = type(exc), exc.args
+
     return {
         "result": result,
         "calls": tuple(calls),
@@ -253,18 +265,24 @@ class WidgetAliasTests(unittest.TestCase):
 
     def _compare(self, programs: dict[str, CodeType]) -> int:
         checks = 0
+
         for case in _CASES:
             normal = _probe(_ORIGINAL, case)
             self.assertIsNone(normal["result"])
+
             for failure in range(len(normal["calls"]) + 1):
                 expected = _probe(_ORIGINAL, case, failure) if failure else normal
+
                 if failure:
                     self.assertEqual(expected["result"], (Injected, (failure,)))
                     self.assertEqual(expected["calls"], normal["calls"][:failure])
+
                 for label, program in programs.items():
                     with self.subTest(case=case.name, version=label, fail_at=failure):
                         self.assertEqual(_probe(program, case, failure), expected)
+
                 checks += 1
+
         return checks
 
     def check_reviewed_pair(
@@ -275,6 +293,7 @@ class WidgetAliasTests(unittest.TestCase):
             label: _reviewed_program(versions[label], digest)
             for label, digest in zip(("unaided", "guided"), digests, strict=True)
         }
+
         return self._compare(programs)
 
     def test_recommended_boundaries(self) -> None:

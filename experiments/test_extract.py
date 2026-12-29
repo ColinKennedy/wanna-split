@@ -271,12 +271,17 @@ def _sabotage(
     """Damage an interface in every way that a planner could get it wrong."""
     for name in operation.inputs:
         inputs = tuple(item for item in operation.inputs if item != name)
+
         yield "input", operation._replace(inputs=inputs)
+
     for name in operation.outputs:
         outputs = tuple(item for item in operation.outputs if item != name)
+
         yield "output", operation._replace(outputs=outputs)
+
     for first, last in ((1, 1), (-1, -1), (1, 0), (0, -1), (-1, 0), (0, 1)):
         start, end = operation.start + first, operation.end + last
+
         yield "shift", operation._replace(start=start, end=end)
 
 
@@ -285,6 +290,7 @@ def _is_wrong(source: str, name: str, operation: Operation) -> bool:
         problems = extract._find_problems(source, name, operation)
     except extract.Refused:
         return True
+
     return any(problem.harmful for problem in problems)
 
 
@@ -299,34 +305,44 @@ def _try_faults(case: str) -> tuple[collections.Counter[tuple[str, str]], tuple[
     name = check_extraction._name_entry_point(source)
     counts: collections.Counter[tuple[str, str]] = collections.Counter()
     candidates = []
+
     for start, end in json.loads((directory / "expected.json").read_text()).values():
         found = extract.find_interface(source, name, start, end)
         good = Operation(start, end, found.inputs, found.outputs)
+
         for kind, bad in _sabotage(good):
             is_wrong = _is_wrong(source, name, bad)
             counts[kind, "tried"] += 1
             counts[kind, "static"] += is_wrong
+
             try:
                 code = extract.extract(source, name, (bad,))
             except extract.Refused:
                 continue
+
             candidates.append((kind, str(bad), is_wrong, code))
+
         # Swapping both sides changes nothing, so only the helper is wrong.
         code = extract.extract(source, name, (good,))
         swapped = re.sub(r"return \((\w+), (\w+)\)\s*\Z", r"return (\2, \1)", code)
+
         if swapped != code:
             counts["swap", "tried"] += 1
             candidates.append(("swap", str(good), True, swapped))
+
     differences = check_extraction._find_differences(
         case, tuple(code for *_, code in candidates)
     )
     missed = []
+
     for (kind, text, is_wrong, _), difference in zip(
         candidates, differences, strict=True
     ):
         counts[kind, "behavior"] += bool(difference)
+
         if difference and not is_wrong:
             missed.append(f"{case} {kind} {text}: {difference}")
+
     return counts, tuple(missed)
 
 
@@ -336,15 +352,19 @@ class CaseTests(unittest.TestCase):
     def test_faults(self) -> None:
         """Every dropped name is noticed, and nothing slips past the static check."""
         counts: collections.Counter[tuple[str, str]] = collections.Counter()
+
         with concurrent.futures.ProcessPoolExecutor(8) as pool:
             for found, missed in pool.map(_try_faults, recovery_cases()):
                 counts.update(found)
                 self.assertEqual(missed, ())
+
         for kind in ("input", "output"):
             self.assertEqual(counts[kind, "static"], counts[kind, "tried"])
+
         for kind in ("input", "output", "shift", "swap"):
             with self.subTest(kind):
                 self.assertGreater(counts[kind, "behavior"], 0)
+
         self.assertGreater(counts["shift", "static"], 0)
 
     def test_author_ranges(self) -> None:
@@ -362,6 +382,7 @@ class CaseTests(unittest.TestCase):
             for case in recovery_cases()
             for name in ("source.py", "reference.py")
         )
+
         for suggestion in extract.suggest(_CLI, paths):
             with self.subTest(path=suggestion.path):
                 self.assertEqual(extract._check(suggestion), ())

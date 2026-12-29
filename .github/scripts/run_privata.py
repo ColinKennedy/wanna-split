@@ -23,10 +23,12 @@ def _main() -> None:
         ["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard"],
         encoding="utf-8",
     )
+
     with tempfile.TemporaryDirectory() as folder:
         for name in filter(None, listed.split("\0")):
             source = pathlib.Path(name)
             skipped = any(source.full_match(pattern) for pattern in _TEST_INPUTS)
+
             if skipped or not source.is_file():
                 continue
 

@@ -43,7 +43,9 @@ def _observe(case: str, path: pathlib.Path) -> tuple[object, ...]:
     """Collect everything a caller could notice in every scenario of a case."""
     if case in CASES:
         return tuple(_observe_flags(case, path, flags) for flags in _FLAGS)
+
     behavior = runpy.run_path(str(ROOT / case / "behavior.py"))
+
     return tuple(
         check_recovery.observe(path, behavior["prepare"], scenario)[0]
         for scenario in behavior["SCENARIOS"]
@@ -57,9 +59,12 @@ def _name_entry_point(source: str) -> str:
         for node in ast.parse(source).body
         if isinstance(node, (ast.FunctionDef, ast.ClassDef))
     )
+
     if isinstance(first, ast.FunctionDef):
         return first.name
+
     method = next(node for node in first.body if isinstance(node, ast.FunctionDef))
+
     return f"{first.name}.{method.name}"
 
 
@@ -69,6 +74,7 @@ def _find_differences(
     """Describe the first difference of each candidate, or give an empty text."""
     expected = _observe(case, ROOT / case / "source.py")
     differences = []
+
     with tempfile.TemporaryDirectory() as folder:
         for index, candidate in enumerate(candidates):
             path = pathlib.Path(folder) / f"candidate_{index}.py"
@@ -86,6 +92,7 @@ def _find_differences(
                     "",
                 )
             )
+
     return tuple(differences)
 
 
@@ -100,6 +107,7 @@ class _Outcome(typing.NamedTuple):
 def _join(outcomes: collections.abc.Iterable[_Outcome]) -> _Outcome:
     totals, failures, refusals = zip(*outcomes, strict=True)
     chain = itertools.chain.from_iterable
+
     return _Outcome(sum(totals), tuple(chain(failures)), tuple(chain(refusals)))
 
 
@@ -109,13 +117,16 @@ def _try_plans(
     """Carry out each plan for one function by itself and compare the behavior."""
     source = (ROOT / case / "source.py").read_text(encoding="utf8")
     names, programs, refusals = [], [], []
+
     for plan in plans:
         name = f"{case}:{'; '.join(map(str, plan))}"
+
         try:
             programs.append(extract.extract(source, function, plan))
             names.append(name)
         except extract.Refused as error:
             refusals.append(f"{name}: {error}")
+
     failures = tuple(
         f"{name}: {difference}"
         for name, difference in zip(
@@ -123,6 +134,7 @@ def _try_plans(
         )
         if difference
     )
+
     return _Outcome(len(plans), failures, tuple(refusals))
 
 
@@ -134,6 +146,7 @@ def _try_suggestion(suggestion: extract.Suggestion) -> _Outcome:
         for operation in outer.flatten()
     )
     plans = (*single, suggestion.operations)
+
     return _try_plans(suggestion.path.parent.name, suggestion.function, plans)
 
 
@@ -143,14 +156,19 @@ def _try_boundaries(case: str) -> _Outcome:
     name = _name_entry_point(source)
     ranges = json.loads((ROOT / case / "expected.json").read_text()).values()
     plans, refusals = [], []
+
     for start, end in ranges:
         try:
             found = extract.find_interface(source, name, start, end)
         except extract.Refused as error:
             refusals.append(f"{case}:{start}-{end}: {error}")
+
             continue
+
         plans.append((extract.Operation(start, end, found.inputs, found.outputs),))
+
     outcome = _try_plans(case, name, plans)
+
     return outcome._replace(total=len(ranges), refusals=(*refusals, *outcome.refusals))
 
 
@@ -158,8 +176,10 @@ def _check_suggestions(command: tuple[str, ...]) -> _Outcome:
     """Carry out each suggestion that wanna-split makes for a case."""
     paths = tuple(ROOT / case / "source.py" for case in recovery_cases())
     suggestions = extract.suggest(command, paths)
+
     if not suggestions:
         return _Outcome(0, ())
+
     with concurrent.futures.ProcessPoolExecutor(8) as pool:
         return _join(pool.map(_try_suggestion, suggestions))
 
@@ -176,14 +196,17 @@ def _main() -> None:
         ("suggested", _check_suggestions((sys.argv[1],))),
         ("author", _check_boundaries()),
     )
+
     for name, outcome in results:
         print(
             f"{name}: {outcome.total} rewrites, "
             f"{len(outcome.failures)} behave differently, "
             f"{len(outcome.refusals)} cannot move"
         )
+
         for text in (*outcome.failures, *outcome.refusals):
             print(f"  {text}")
+
     raise SystemExit(
         any(outcome.failures or outcome.refusals for _, outcome in results)
     )

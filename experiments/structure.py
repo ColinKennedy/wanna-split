@@ -18,24 +18,35 @@ def _groups(path: pathlib.Path, entry: str) -> dict[str, tuple[str, ...]]:
         if isinstance(node, ast.FunctionDef)
     )
     names = {function.name for function in functions}
+
     if entry not in names:
         raise ValueError(f"Missing {entry} in {path}")
+
     groups = {}
+
     for function in functions:
         calls = []
+
         for node in ast.walk(function):
             if isinstance(node, (ast.For, ast.While)):
                 calls.append(type(node).__name__)
+
             if not isinstance(node, ast.Call):
                 continue
+
             target = ast.unparse(node.func)
+
             if target in names:
                 continue
+
             if isinstance(node.func, ast.Attribute):
                 # Collection names often change. Keep method names stable.
                 target = node.func.attr
+
             calls.append(target)
+
         groups[function.name] = tuple(sorted(calls))
+
     return groups
 
 
@@ -47,6 +58,7 @@ def _compare(reference: pathlib.Path, candidate: pathlib.Path) -> dict[str, obje
     actual = _groups(candidate, entry)
     caller = actual.pop(entry) == expected.pop(entry)
     matches = Counter(expected.values()) & Counter(actual.values())
+
     return {
         "caller": caller,
         "matched_helpers": sum(matches.values()),

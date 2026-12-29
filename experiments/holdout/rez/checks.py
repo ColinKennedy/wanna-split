@@ -66,12 +66,14 @@ def _move(
     def expand(path: str, fallback: str) -> set[str]:
         if path == "missing":
             raise ValueError("missing path")
+
         return {posixpath.join(fallback, path), "/work/shared.py"}
 
     events.expand.side_effect = expand
     events.namespaces.return_value = (("old", "new"),)
     events.types.return_value = set(types_text.split(",")) if types_text else set()
     events.allowed.return_value = {"from"}
+
     return (
         (list(paths),),
         {
@@ -101,8 +103,10 @@ def _replacement(
     """Keep punctuation around the matched names and track edits to their parent."""
     parent = SimpleNamespace(children=["import"])
     names = [_Name(word, parent) for word in words]
+
     for node in reversed(names) if reverse else names:
         parent.children.extend((node, "."))
+
     return (names, list(parts)), {}, parent
 
 
@@ -128,6 +132,7 @@ def _expand(events: Mock, *args: str) -> "_Prepared":
         exists=events.exists,
         isfile=events.isfile,
     )
+
     return args, {"os": SimpleNamespace(path=path, walk=events.walk)}, None
 
 
@@ -145,10 +150,12 @@ def _docs(
     events.repository.return_value = repository
     events.keep.return_value = keep
     events.temporary.return_value = "/tmp/package"
+
     if remote == "offline":
         events.remote.side_effect = ConnectionError("offline")
     else:
         events.remote.return_value = remote
+
     return (
         (SimpleNamespace(name="pkg"),),
         {
@@ -169,6 +176,7 @@ def _node(events: Mock, nodes: tuple[str, ...], attribute: str) -> "_Prepared":
     """Check both the nearest preceding attribute and the last matching node."""
     events.assign.side_effect = lambda key, node, inclusive: inclusive and key == node
     events.define.side_effect = lambda key, nodes: f"def {key}" in nodes
+
     return (
         (list(nodes), attribute),
         {
@@ -203,11 +211,14 @@ def _repository(events: Mock, folder: str, file: str, failure: str) -> "_Prepare
     events.readlink.return_value = "repo/pkg"
     events.realpath.return_value = "/resolved/repo/pkg"
     events.repo.return_value = "repository"
+
     if failure:
         getattr(events, failure).side_effect = RuntimeError(failure)
+
     path = SimpleNamespace(
         join=posixpath.join, islink=events.islink, realpath=events.realpath
     )
+
     return (
         ("/pkg",),
         {
@@ -333,12 +344,14 @@ def _observe(
     bindings["__name__"] = "reviewed_rez_fixture"
     exec(module, bindings)  # noqa: S102 - Caller reviews the module before evaluation.
     function = cast("_Function", bindings[case.entry])
+
     try:
         result = function(*args)
     except Exception as error:  # noqa: BLE001 - Compare precise failure types and arguments.
         outcome: tuple[object, ...] = ("raised", type(error), error.args)
     else:
         outcome = ("returned", type(result), result)
+
     return outcome, tuple(events.mock_calls), repr((args, state))
 
 
@@ -348,14 +361,19 @@ def _check(slug: str, source: str) -> int:
     reference = _ROOT / slug / "source.py"
     original = compile(reference.read_bytes(), str(reference), "exec")
     tree = ast.parse(source)
+
     if any(isinstance(node, (ast.Import, ast.ImportFrom)) for node in ast.walk(tree)):
         raise ValueError(f"{slug}: unexpected import in candidate")
+
     candidate = compile(tree, f"<{slug}>", "exec")
+
     for scenario in case.scenarios:
         expected = _observe(case, scenario, original)
         actual = _observe(case, scenario, candidate)
+
         if expected != actual:
             raise AssertionError(
                 f"{slug} {scenario!r}: expected {expected!r}, got {actual!r}"
             )
+
     return len(case.scenarios)

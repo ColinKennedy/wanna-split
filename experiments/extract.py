@@ -117,6 +117,7 @@ class Operation(typing.NamedTuple):
     def __str__(self) -> str:
         """Write the operation the way that wanna-split does."""
         outputs = ", ".join(self.outputs) or "nothing"
+
         return f"{self.start}-{self.end} ({', '.join(self.inputs)}) -> {outputs}"
 
 
@@ -186,8 +187,10 @@ def _blocks(node: ast.AST) -> collections.abc.Iterator[list[ast.stmt]]:
     for _, value in ast.iter_fields(node):
         if not isinstance(value, list):
             continue
+
         if value and isinstance(value[0], ast.stmt):
             yield value
+
         for item in value:
             if isinstance(item, ast.AST) and not isinstance(item, _SCOPES):
                 yield from _blocks(item)
@@ -195,6 +198,7 @@ def _blocks(node: ast.AST) -> collections.abc.Iterator[list[ast.stmt]]:
 
 def _first_line(node: ast.stmt) -> int:
     decorators = getattr(node, "decorator_list", ())
+
     return min((node.lineno, *(item.lineno for item in decorators)))
 
 
@@ -213,6 +217,7 @@ def _has_own_lines(statements: list[ast.stmt], lines: tuple[str, ...]) -> bool:
         start[: first.col_offset].strip()
     )
     is_elif = isinstance(first, ast.If) and start.lstrip().startswith(b"elif")
+
     return is_indented and not is_elif and (not after or after.startswith(b"#"))
 
 
@@ -223,14 +228,17 @@ def _find_place(
     for block in _blocks(function):
         starts = tuple(map(_first_line, block))
         ends = tuple(map(_end_line, block))
+
         if operation.start in starts and operation.end in ends:
             place = _Place(
                 block,
                 starts.index(operation.start),
                 len(ends) - ends[::-1].index(operation.end),
             )
+
             if place.statements and _has_own_lines(place.statements, lines):
                 return place
+
     raise Refused(
         f"Lines {operation.start}-{operation.end} are not whole statements of one block"
     )
@@ -250,18 +258,24 @@ def _find_function(
         for child in ast.iter_child_nodes(node):
             if not isinstance(child, (*_FUNCTIONS, ast.ClassDef)):
                 yield from search(child, parents)
+
                 continue
+
             path = ".".join(
                 typing.cast("ast.ClassDef", item).name for item in (*parents[1:], child)
             )
             is_match = path == name and child.lineno <= line <= _end_line(child)
+
             if is_match and isinstance(child, _FUNCTIONS):
                 yield child, parents
+
             yield from search(child, (*parents, child))
 
     found = next(search(tree, (tree,)), None)
+
     if found is None:
         raise Refused(f"There is no function {name!r} around line {line}")
+
     return found
 
 
@@ -271,6 +285,7 @@ def _find_function(
 def _own_nodes(node: ast.AST) -> collections.abc.Iterator[ast.AST]:
     """Walk everything that runs as part of ``node`` and not in a scope of its own."""
     yield node
+
     if not isinstance(node, _SCOPES):
         for child in ast.iter_child_nodes(node):
             yield from _own_nodes(child)
@@ -280,9 +295,11 @@ def _leaves_loop(node: ast.AST) -> bool:
     """Check for a ``break`` or ``continue`` that belongs to a loop around ``node``."""
     if isinstance(node, _SCOPES):
         return False
+
     if isinstance(node, _LOOPS):
         # The ``else`` of a loop is no longer part of that loop.
         return any(map(_leaves_loop, node.orelse))
+
     return isinstance(node, (ast.Break, ast.Continue)) or any(
         map(_leaves_loop, ast.iter_child_nodes(node))
     )
@@ -300,18 +317,24 @@ def _check_movable(function: _Function, statements: list[ast.stmt]) -> None:
     """Refuse code that means something else, or nothing, in another function."""
     if any(map(_leaves_loop, statements)):
         raise Refused("A break or continue leaves its loop behind")
+
     nodes = tuple(node for item in statements for node in _own_nodes(item))
+
     if any(isinstance(node, _SUSPENSIONS) for node in nodes):
         raise Refused("A yield or await suspends the original function")
+
     declared = {
         name
         for node in _own_nodes_of_body(function)
         if isinstance(node, (ast.Global, ast.Nonlocal))
         for name in node.names
     }
+
     if declared & _find_bound(nodes):
         names = _list(declared & _find_bound(nodes))
+
         raise Refused(f"The range sets the global or nonlocal {names}")
+
     borrowed = {
         name
         for node in ast.walk(function)
@@ -325,6 +348,7 @@ def _check_movable(function: _Function, statements: list[ast.stmt]) -> None:
         if isinstance(node, ast.Name) and node.id in borrowed
     }
     split = {name for name, is_inside in sides if (name, not is_inside) in sides}
+
     if split:
         raise Refused(f"A nested function sets {_list(split)}, which both sides use")
 
@@ -332,6 +356,7 @@ def _check_movable(function: _Function, statements: list[ast.stmt]) -> None:
 def _find_bound(nodes: collections.abc.Iterable[ast.AST]) -> _Names:
     """Collect the names that these nodes set or delete, in any of the ways."""
     bound: set[str | None] = set()
+
     for node in nodes:
         if isinstance(node, ast.Name) and not isinstance(node.ctx, ast.Load):
             bound.add(node.id)
@@ -341,6 +366,7 @@ def _find_bound(nodes: collections.abc.Iterable[ast.AST]) -> _Names:
             bound.add(node.rest)
         elif isinstance(node, _NAMED):
             bound.add(node.name)
+
     return frozenset(filter(None, bound))
 
 
@@ -351,18 +377,24 @@ def _own_nodes_of_body(function: _Function) -> collections.abc.Iterator[ast.AST]
 def _find_frame_readers(statements: list[ast.stmt]) -> _Names:
     """Find calls whose result depends on the function that they are made from."""
     found = set()
+
     for node in itertools.chain.from_iterable(map(ast.walk, statements)):
         if not isinstance(node, ast.Call):
             continue
+
         name = _called_name(node)
         is_bare = not node.args and not node.keywords
+
         if name in _FRAME_READERS or (
             is_bare and name in _FRAME_READERS_WITHOUT_ARGUMENTS
         ):
             found.add(name)
+
         found.update(item.arg for item in node.keywords if item.arg == "stacklevel")
+
         if name == "warn" and len(node.args) > 2:
             found.add("stacklevel")
+
     return frozenset(found)
 
 
@@ -398,12 +430,15 @@ class _Simplify(ast.NodeTransformer):
         # The first iterable is evaluated before the variables exist.
         first = node.generators[0].iter
         node.generators[0].iter = ast.Constant(None)
+
         for item in ast.walk(node):
             if isinstance(item, ast.Name):
                 item.id = names.get(item.id, item.id)
             elif isinstance(item, ast.arg):
                 item.arg = names.get(item.arg, item.arg)
+
         node.generators[0].iter = first
+
         return node
 
     visit_ListComp = visit_SetComp = visit_DictComp = visit_GeneratorExp = _rename
@@ -416,20 +451,24 @@ class _Simplify(ast.NodeTransformer):
             else item
             for item in node.args
         ]
+
         if _called_name(node) in _KEY_READERS:
             for keyword in node.keywords:
                 if isinstance(keyword.value, ast.Lambda):
                     keyword.value = ast.copy_location(
                         _open_lambda(keyword.value), keyword.value
                     )
+
         return self.generic_visit(node)
 
     def visit_With(self, node: ast.With) -> ast.stmt:
         """Let errors pass, unless the name of the manager says otherwise."""
         self.generic_visit(node)
         managers = " ".join(ast.unparse(item.context_expr) for item in node.items)
+
         if "suppress" in managers or "raises" in managers:
             return node
+
         entered = [
             ast.Assign([item.optional_vars], item.context_expr)
             if item.optional_vars
@@ -437,6 +476,7 @@ class _Simplify(ast.NodeTransformer):
             for item in node.items
         ]
         body = ast.If(ast.Constant(True), entered + node.body, [])
+
         return ast.copy_location(body, node)
 
 
@@ -448,6 +488,7 @@ def _open_lambda(node: ast.Lambda) -> ast.ListComp:
     )
     defaults = [*node.args.defaults, *filter(None, node.args.kw_defaults)]
     source = ast.Tuple(defaults, ast.Load())
+
     return ast.ListComp(node.body, [ast.comprehension(target, source, [], 0)])
 
 
@@ -458,13 +499,18 @@ def _compile(
     function = _isolate(function)
     place = _find_place(function, operation, lines)
     moved = place.statements
+
     for node in ast.walk(function):
         _set_line(node, _OUTSIDE)
+
     for node in itertools.chain.from_iterable(map(ast.walk, moved)):
         _set_line(node, _INSIDE)
+
     enter, leave = (ast.Expr(ast.Name(name, ast.Load())) for name in (_ENTER, _EXIT))
+
     for node in ast.walk(enter):
         _set_line(node, _INSIDE)
+
     place.block[place.first : place.stop] = [enter, *moved, leave]
     module = ast.Module([_Simplify().visit(function)], [])
     code = compile(
@@ -474,6 +520,7 @@ def _compile(
         dont_inherit=True,
         optimize=0,
     )
+
     return next(item for item in code.co_consts if isinstance(item, types.CodeType))
 
 
@@ -481,23 +528,28 @@ def _isolate(function: _Function) -> _Function:
     """Copy a function without the parts that need the code around it."""
     function = copy.deepcopy(function)
     function.decorator_list, function.returns = [], None
+
     for node in ast.walk(function.args):
         if isinstance(node, ast.arg):
             node.annotation = None
+
     blank = ast.Constant(None)
     function.args.defaults = [blank for _ in function.args.defaults]
     function.args.kw_defaults = [blank for _ in function.args.kw_defaults]
+
     for block in _blocks(function):
         for node in block:
             if isinstance(node, ast.AnnAssign):
                 # Python never evaluates the annotations inside a function.
                 node.annotation = blank
+
         block[:] = [
             ast.copy_location(ast.Global(node.names), node)
             if isinstance(node, ast.Nonlocal)
             else node
             for node in block
         ]
+
     return function
 
 
@@ -514,20 +566,26 @@ def _read_events(
     """Split e.g. ``STORE_FAST_LOAD_FAST`` into a write and a read, in order."""
     if operation == "LOAD_GLOBAL" and argument in (_ENTER, _EXIT):
         return ((str(argument), ""),)
+
     if "_FAST" not in operation and "_DEREF" not in operation:
         return (("", ""),)
+
     names = typing.cast(
         "tuple[str, ...]", argument if isinstance(argument, tuple) else (argument,)
     )
     verbs = tuple(word for word in operation.split("_") if word in _EVENTS)
     events: list[tuple[str, str]] = []
+
     for verb, local in zip(verbs, names, strict=True):
         if "@" in local or local in code.co_freevars:
             continue
+
         if verb == "DELETE":
             events.append(("read", local))
+
         is_capture = operation == "LOAD_FAST" and local in code.co_cellvars
         events.append(("capture" if is_capture else _EVENTS[verb], local))
+
     return tuple(events) or (("", ""),)
 
 
@@ -544,12 +602,16 @@ def _trace(code: types.CodeType) -> tuple[_Step, ...]:
         for item, position in zip(instructions, positions, strict=False)
     }
     steps: list[_Step] = []
+
     for index, (item, group) in enumerate(zip(instructions, events, strict=True)):
         following = []
+
         if not item.opname.startswith(_NO_FALLTHROUGH):
             following.append(positions[index + 1])
+
         if item.opcode in dis.hasjrel or item.opcode in dis.hasjabs:
             following.append(starts[item.argval])
+
         is_quiet = item.opname.startswith(_NEVER_RAISES) and "CHECK" not in item.opname
         is_quiet = is_quiet or group[0][0] in (_ENTER, _EXIT)
         handlers = tuple(
@@ -560,10 +622,12 @@ def _trace(code: types.CodeType) -> tuple[_Step, ...]:
         )
         line = item.positions.lineno if item.positions else None
         side = None if line is None else line == _INSIDE
+
         for number, (event, name) in enumerate(group, start=1):
             is_last = number == len(group)
             onward = tuple(following) if is_last else (len(steps) + 1,)
             steps.append(_Step(side, event, name, onward, handlers))
+
     return _fill_sides(_join_copies(tuple(steps)))
 
 
@@ -571,9 +635,11 @@ def _join_copies(steps: tuple[_Step, ...]) -> tuple[_Step, ...]:
     """Lead every path to one marker. Python repeats a short end of a function."""
     first: dict[str, int] = {}
     copies: dict[int, int] = {}
+
     for index, step in enumerate(steps):
         if step.event in (_ENTER, _EXIT):
             copies[index] = first.setdefault(step.event, index)
+
     return tuple(
         step._replace(
             following=tuple(copies.get(target, target) for target in step.following)
@@ -585,16 +651,21 @@ def _join_copies(steps: tuple[_Step, ...]) -> tuple[_Step, ...]:
 def _fill_sides(steps: tuple[_Step, ...]) -> tuple[_Step, ...]:
     """Python adds cleanup that has no line. Put it with the code it follows."""
     sources = collections.defaultdict(list)
+
     for index, step in enumerate(steps):
         for target in (*step.following, *step.handlers):
             sources[target].append(index)
+
     sides = [step.inside for step in steps]
     waiting = [index for index, side in enumerate(sides) if side is None]
+
     for _ in range(len(waiting)):
         for index in waiting:
             known = {sides[source] for source in sources[index]} - {None}
+
             if sides[index] is None and known:
                 sides[index] = known == {True}
+
     return tuple(
         step._replace(inside=bool(side))
         for step, side in zip(steps, sides, strict=True)
@@ -605,6 +676,7 @@ def _bind(names: _Names, step: _Step) -> _Names:
     """Update the names that have a value."""
     if step.event == "write":
         return names | {step.name}
+
     return names - {step.name} if step.event == "delete" else names
 
 
@@ -612,7 +684,9 @@ def _record(events: _Events, step: _Step) -> _Events:
     """Remember the last thing that happened to each local."""
     if step.event not in ("write", "delete"):
         return events
+
     kept = {(event, name) for event, name in events if name != step.name}
+
     return frozenset(kept | {(step.event, step.name)})
 
 
@@ -633,20 +707,26 @@ def _follow(
     """
     states = {start: initial}
     waiting = [start]
+
     while waiting:
         index = waiting.pop()
+
         if not within(index):
             continue
+
         step = steps[index]
         after = update(states[index], step)
         targets = [(target, after) for target in step.following]
         targets.extend((target, states[index]) for target in step.handlers)
+
         for target, state in targets:
             old = states.get(target)
             new = state if old is None else merge(old, state)
+
             if new != old:
                 states[target] = new
                 waiting.append(target)
+
     return states
 
 
@@ -657,20 +737,26 @@ def _find_wanted(
     """Find the locals that some path reads after each step, before any write."""
     wanted = [_NOTHING] * len(steps)
     changed = True
+
     while changed:
         changed = False
+
         for index in range(len(steps) - 1, -1, -1):
             if not within(index):
                 continue
+
             step = steps[index]
             names = _NOTHING.union(*(wanted[target] for target in step.following))
+
             if step.event in ("write", "delete"):
                 names -= {step.name}
             elif step.event in ("read", "capture"):
                 names |= {step.name}
+
             names = names.union(*(wanted[target] for target in step.handlers))
             changed = changed or names != wanted[index]
             wanted[index] = names
+
     return tuple(wanted)
 
 
@@ -684,11 +770,14 @@ def _reach(
         for index in starts
         for target in (*steps[index].following, *steps[index].handlers)
     ]
+
     while waiting:
         index = waiting.pop()
+
         if index not in found:
             found.add(index)
             waiting.extend((*steps[index].following, *steps[index].handlers))
+
     return frozenset(found)
 
 
@@ -699,12 +788,16 @@ def _find_shared(steps: tuple[_Step, ...]) -> _Names:
     variables, one in the caller and one in the helper, and it only sees one.
     """
     shared: set[str] = set()
+
     for index, step in enumerate(steps):
         if step.event != "capture":
             continue
+
         later = _reach(steps, (index,))
+
         if step.inside:
             later = _reach(steps, (item for item in later if not steps[item].inside))
+
         shared.update(
             step.name
             for item in later
@@ -712,6 +805,7 @@ def _find_shared(steps: tuple[_Step, ...]) -> _Names:
             and steps[item].name == step.name
             and (step.inside or steps[item].inside)
         )
+
     return frozenset(shared)
 
 
@@ -724,19 +818,23 @@ def _only_returns(steps: tuple[_Step, ...], code: types.CodeType, start: int) ->
         index for index, item in enumerate(instructions) if item.argval == _EXIT
     )
     index = marker + 1
+
     for _ in range(len(steps)):
         item = instructions[index]
+
         if item.opname in ("RETURN_CONST", "LOAD_CONST"):
             return item.argval is None and (
                 item.opname == "RETURN_CONST"
                 or instructions[index + 1].opname == "RETURN_VALUE"
             )
+
         if item.opname.startswith("JUMP"):
             index = offsets[item.argval]
         elif item.opname in ("POP_TOP", "NOP"):
             index += 1
         else:
             return False
+
     return False
 
 
@@ -751,8 +849,10 @@ def _study(
     code = _compile(function, operation, lines)
     steps = _trace(code)
     enter, leave = _find_event(steps, _ENTER), _find_event(steps, _EXIT)
+
     if enter is None:
         return None
+
     parameters = frozenset(code.co_varnames[: _count_parameters(code)])
     union, both = frozenset.union, frozenset.intersection
 
@@ -777,6 +877,7 @@ def _study(
         )
         for event in ("write", "delete")
     }
+
     return _Paths(
         _follow(steps, 0, parameters, _bind, union)[enter],
         _follow(steps, 0, parameters, _bind, both)[enter],
@@ -793,6 +894,7 @@ def _study(
 
 def _count_parameters(code: types.CodeType) -> int:
     has_rest = bool(code.co_flags & 0x04) + bool(code.co_flags & 0x08)
+
     return code.co_argcount + code.co_kwonlyargcount + has_rest
 
 
@@ -808,6 +910,7 @@ def _find_unset(paths: _Paths, inputs: _Names, outputs: _Names) -> _Names:
         lambda index: bool(paths.steps[index].inside),
     )
     leave = _find_event(paths.steps, _EXIT)
+
     return outputs - states.get(typing.cast("int", leave), outputs)
 
 
@@ -819,8 +922,10 @@ def _finishes(statements: list[ast.stmt], paths: _Paths | None) -> bool:
     """
     if not _returns(statements):
         return False
+
     if paths is None or not paths.falls_through or paths.is_last:
         return True
+
     raise Refused("The range returns on some paths and carries on along others")
 
 
@@ -847,8 +952,10 @@ def _inspect(
     add(_find_frame_readers(place.statements), "{} depends on the calling function")
     paths = _study(function, operation, lines)
     is_last = _finishes(place.statements, paths)
+
     if paths is None:
         return tuple(problems)
+
     inputs, outputs = frozenset(operation.inputs), frozenset(operation.outputs)
     changed = _NOTHING if is_last else paths.changed
     # An output that is only set on some paths has to start with its old value.
@@ -861,11 +968,15 @@ def _inspect(
     add(_find_unset(paths, inputs, outputs), "{} may have no value to return")
     add(paths.lost, "sets {}, which is read after an error or an early return")
     add(paths.shared, "{} changes while a nested function shares it")
+
     if is_last:
         add(outputs, "returns from the function but also has the output {}")
+
     add(inputs - needed - kept, "does not need the input {}", harmful=False)
+
     if not is_last:
         add(outputs - changed, "nothing reads the output {}", harmful=False)
+
     return tuple(problems)
 
 
@@ -878,12 +989,15 @@ def _find_problems(source: str, name: str, operation: Operation) -> tuple[_Probl
     function, _ = _find_function(ast.parse(source), name, operation.start)
     problems = _inspect(function, operation, tuple(source.split("\n")))
     childless = operation._replace(children=())
+
     if any(problem.harmful for problem in problems):
         return problems
+
     # The first check followed the original. This one reads the new code.
     caller, helpers = _split(function, (childless,), tuple(source.split("\n")))
     strays = _find_strays(function, (caller, *helpers))
     texts = (f"{item} would be looked up as a global" for item in sorted(strays))
+
     return (*problems, *(_Problem(True, text) for text in texts))
 
 
@@ -899,15 +1013,19 @@ def find_interface(source: str, name: str, start: int, end: int) -> Interface:
     _check_movable(function, place.statements)
     paths = _study(function, operation, lines)
     is_last = _finishes(place.statements, paths)
+
     if paths is None:
         raise Refused("Nothing ever runs these lines")
+
     outputs = _NOTHING if is_last else paths.changed
     kept = _find_unset(paths, _NOTHING, outputs)
     inputs = (paths.exposed & paths.maybe_bound) | kept
     operation = Operation(start, end, tuple(sorted(inputs)), tuple(sorted(outputs)))
     problems = _inspect(function, operation, lines)
+
     if problems:
         raise Refused("; ".join(problem.text for problem in problems))
+
     return Interface(operation.inputs, operation.outputs, is_last)
 
 
@@ -929,11 +1047,13 @@ def _find_strays(
             for item in table.get_symbols()
             if item.is_global() and not item.is_declared_global()
         }
+
         return own.union(*map(find_globals, table.get_children()))
 
     (table,) = scan(original).get_children()
     locals_ = {item.get_name() for item in table.get_symbols() if item.is_local()}
     known = find_globals(table)
+
     return frozenset(
         name
         for result in results
@@ -954,21 +1074,25 @@ class _Mangle(ast.NodeTransformer):
 
     def _spell(self, name: str) -> str:
         is_private = name.startswith("__") and not name.endswith("__")
+
         return self._prefix + name if is_private and "." not in name else name
 
     def visit_Name(self, node: ast.Name) -> ast.Name:
         """Rename a variable."""
         node.id = self._spell(node.id)
+
         return node
 
     def visit_arg(self, node: ast.arg) -> ast.arg:
         """Rename a parameter."""
         node.arg = self._spell(node.arg)
+
         return node
 
     def visit_Attribute(self, node: ast.Attribute) -> ast.AST:
         """Rename an attribute of any object, just like Python does."""
         node.attr = self._spell(node.attr)
+
         return self.generic_visit(node)
 
 
@@ -985,23 +1109,27 @@ def _write_call(
     ]
     call = ast.Call(ast.Name(_name_helper(operation), ast.Load()), arguments, [])
     statement: ast.stmt
+
     if finishes:
         statement = ast.Return(call)
     elif operation.outputs:
         statement = ast.Assign([_pack(operation.outputs, ast.Store())], call)
     else:
         statement = ast.Expr(call)
+
     first, last = statements[0], statements[-1]
     statement.lineno, statement.col_offset = _first_line(first), first.col_offset
     statement.end_lineno, statement.end_col_offset = (
         last.end_lineno,
         last.end_col_offset,
     )
+
     return ast.fix_missing_locations(statement)
 
 
 def _pack(names: tuple[str, ...], context: ast.expr_context) -> ast.expr:
     items: list[ast.expr] = [ast.Name(name, context) for name in names]
+
     return items[0] if len(items) == 1 else ast.Tuple(items, context)
 
 
@@ -1019,16 +1147,21 @@ def _split(
     def cut(operation: Operation) -> None:
         for child in operation.children:
             cut(child)
+
         # The original still has every line, so it decides how the range ends.
         whole = _find_place(original, operation, lines)
         _check_movable(original, whole.statements)
         finishes = _finishes(whole.statements, _study(original, operation, lines))
+
         if finishes and operation.outputs:
             raise Refused(f"A range that returns also has {_list(operation.outputs)}")
+
         place = _find_place(caller, operation, lines)
         body = place.statements
+
         if operation.outputs:
             body.append(ast.Return(_pack(operation.outputs, ast.Load())))
+
         call = _write_call(operation, place.statements, finishes)
         parameters = [ast.arg(name) for name in operation.inputs]
         helper = ast.FunctionDef(
@@ -1043,6 +1176,7 @@ def _split(
 
     for operation in operations:
         cut(operation)
+
     return caller, tuple(helpers)
 
 
@@ -1057,20 +1191,26 @@ def extract(source: str, name: str, operations: tuple[Operation, ...]) -> str:
     tree = ast.parse(source)
     function, parents = _find_function(tree, name, operations[0].start)
     caller, helpers = _split(function, operations, tuple(source.split("\n")))
+
     if isinstance(parents[-1], ast.ClassDef):
         helpers = tuple(map(_Mangle(parents[-1].name).visit, helpers))
+
     function.body = caller.body
     outer = [
         index for index, item in enumerate(parents) if isinstance(item, _FUNCTIONS)
     ]
+
     if not outer:
         tree.body.extend(helpers)
+
         return ast.unparse(tree) + "\n"
+
     path = (*parents, function)
     child = path[outer[-1] + 1]
     block = next(item for item in _blocks(path[outer[-1]]) if child in item)
     position = block.index(typing.cast("ast.stmt", child))
     block[position:position] = helpers
+
     return ast.unparse(tree) + "\n"
 
 
@@ -1092,11 +1232,14 @@ def suggest(
 
     def run(batch: collections.abc.Sequence[pathlib.Path]) -> list[cli_report.FileReport]:
         arguments = (*command, "--json", *map(str, batch))
+
         return cli_report.lint(arguments)
 
     batches = tuple(itertools.batched(paths, _BATCH))
+
     with concurrent.futures.ThreadPoolExecutor(6) as pool:
         reports = tuple(itertools.chain.from_iterable(pool.map(run, batches)))
+
     return tuple(
         Suggestion(path, finding["function"], tuple(map(Operation.parse, plan)))
         for path, report in zip(paths, reports, strict=True)
@@ -1112,19 +1255,24 @@ def _check(suggestion: Suggestion) -> tuple[tuple[Operation, _Problem], ...]:
     operations = tuple(
         item for outer in suggestion.operations for item in outer.flatten()
     )
+
     for operation in operations:
         try:
             problems = _find_problems(source, suggestion.function, operation)
         except (Refused, SyntaxError) as error:
             problems = (_Problem(True, str(error)),)
+
         found.extend((operation, problem) for problem in problems)
+
     if found:
         return tuple(found)
+
     try:
         code = extract(source, suggestion.function, suggestion.operations)
         compile(code, "<plan>", "exec")
     except (Refused, SyntaxError) as error:
         return ((operations[0], _Problem(True, f"The whole plan fails: {error}")),)
+
     return ()
 
 
@@ -1136,20 +1284,25 @@ def _main() -> None:
     options = parser.parse_args()
     paths = tuple(sorted(options.folder.rglob("*.py")))
     suggestions = suggest((options.executable,), paths)
+
     with concurrent.futures.ProcessPoolExecutor(8) as pool:
         results = tuple(pool.map(_check, suggestions, chunksize=8))
+
     counts: collections.Counter[str] = collections.Counter()
+
     for suggestion, problems in zip(suggestions, results, strict=True):
         for operation, problem in problems:
             kind = "wrong" if problem.harmful else "untidy"
             counts[kind] += 1
             print(f"{kind.upper()} {suggestion.path}:{operation}")
             print(f"    {suggestion.function}: {problem.text}")
+
     total = sum(len(item.flatten()) for plan in suggestions for item in plan.operations)
     print(
         f"{len(paths)} files, {total} suggested ranges, "
         f"{counts['wrong']} wrong, {counts['untidy']} untidy"
     )
+
     raise SystemExit(bool(counts["wrong"]))
 
 

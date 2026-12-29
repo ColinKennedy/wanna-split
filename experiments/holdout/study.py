@@ -54,14 +54,17 @@ def _request_digest(out: Path) -> str:
         )
         for case in sample()
     )
+
     return hashlib.sha256(json.dumps(prompts).encode()).hexdigest()
 
 
 def verify_inputs(out: Path) -> Frozen:
     """Require the same prompts even when replaying with a later linter build."""
     frozen = cast("Frozen", _read(_LOCK))
+
     if _read(out / _LOCK.name) != frozen:
         raise ValueError("Run uses different settings")
+
     for relative, expected in frozen["sha256_lf"].items():
         # The original linter's hashes identify the version used. A newer
         # linter is acceptable only if every decision and prompt still match.
@@ -70,8 +73,10 @@ def verify_inputs(out: Path) -> Frozen:
             and _digest(_ROOT / relative) != expected
         ):
             raise ValueError(f"Frozen input changed: {relative}")
+
     if _request_digest(out) != (_HERE / "requests.sha256").read_text().strip():
         raise ValueError("The prompts differ from the frozen sample")
+
     return frozen
 
 
@@ -105,44 +110,60 @@ def sample() -> tuple[Case, ...]:
 def _signature(text: str, name: str) -> str:
     """Compare the callable interface without evaluating default expressions."""
     tree = ast.parse(text)
+
     if any(isinstance(node, (ast.Import, ast.ImportFrom)) for node in ast.walk(tree)):
         raise ValueError("Unexpected import")
+
     functions = tuple(
         node
         for node in tree.body
         if isinstance(node, ast.FunctionDef) and node.name == name
     )
+
     if len(functions) != 1:
         raise ValueError(f"Expected one definition of {name}")
+
     args = functions[0].args
+
     for node in ast.walk(args):
         if isinstance(node, ast.arg):
             node.annotation = None
+
     return ast.dump(args)
 
 
 def _check_reviewed(case: Case, trial: Path) -> None:
     """Execute inspected Python only in this stage. Record both outcomes on failure."""
     original = (case.directory() / "source.py").read_text(encoding="utf8")
+
     if (trial / "source.py").read_text(encoding="utf8") != original:
         raise ValueError(f"Wrong input for {case.name()}")
+
     signature = _signature(original, case.function)
     checks = rez if case.cohort == "rez" else stdlib
     result: dict[str, dict[str, object]] = {}
+
     for key in ("1-1", "1-2"):
         path = trial / "review" / f"{key}.py"
+
         if not path.exists():
             result[key] = {"error": "No module returned"}
+
             continue
+
         text = path.read_text(encoding="utf8")
         record: dict[str, object] = {"sha256": _digest(path)}
+
         try:
             if _signature(text, case.function) != signature:
                 raise ValueError(f"Changed parameter list for {case.function}")
+
             record["checks"] = checks._check(case.slug, text)
         except Exception as error:  # noqa: BLE001 - record one failed candidate and check its partner
             record["error"] = f"{type(error).__name__}: {error}"
+
         result[key] = record
+
     (trial / "checks.json").write_text(json.dumps(result, indent=2), encoding="utf8")
     print(
         case.name(),
@@ -153,12 +174,16 @@ def _check_reviewed(case: Case, trial: Path) -> None:
 def passed(trial: Path) -> bool:
     """Only the exact two reviewed, passing candidates may enter a comparison."""
     checks = cast("dict[str, dict[str, object]]", _read(trial / "checks.json"))
+
     if set(checks) != {"1-1", "1-2"}:
         raise ValueError("Missing behavior check")
+
     for key, result in checks.items():
         path = trial / "review" / f"{key}.py"
+
         if result.get("sha256") != (_digest(path) if path.exists() else None):
             raise ValueError(f"Candidate changed after review: {path}")
+
     return all(
         cast("int", row.get("checks", 0)) > 0 and "error" not in row for row in checks.values()
     )
@@ -180,9 +205,12 @@ def _edit(case: Case, out: Path, preview: bool) -> bool:
         "--out",
         str(target),
     )
+
     if preview:
         subprocess.run((*command, "--dry-run"), check=True, capture_output=True)
+
         return True
+
     return subprocess.run(command, check=False).returncode == 0
 
 
@@ -190,6 +218,7 @@ def _judge(trial: Path) -> bool:
     """Retry an incomplete judge response once, preserving the first attempt."""
     if not passed(trial):
         return False
+
     command = (
         str(_BIN / "judge"),
         str(trial),
@@ -199,10 +228,13 @@ def _judge(trial: Path) -> bool:
         "--rubric",
         str(_ROOT / cast("Frozen", _read(_LOCK))["rubric"]),
     )
+
     for folder in ("judgments", "judgments-retry"):
         directory = trial / folder
+
         if (directory / "results.json").is_file():
             return True
+
         if (
             not directory.exists()
             and subprocess.run(
@@ -211,6 +243,7 @@ def _judge(trial: Path) -> bool:
             == 0
         ):
             return True
+
     return False
 
 
@@ -224,17 +257,21 @@ def _main() -> int:
     parser.add_argument("--jobs", type=int, default=3)
     options = parser.parse_args()
     out = options.out.resolve()
+
     if options.stage != "check-reviewed":
         subprocess.run(
             ("cargo", "build", "--locked", "--workspace", "--bins"),
             cwd=_ROOT,
             check=True,
         )
+
     if options.stage in ("preview", "generate"):
         out.mkdir(parents=True)
         (out / _LOCK.name).write_bytes(_LOCK.read_bytes())
+
         for case in sample():
             _edit(case, out, preview=True)
+
     verify_inputs(out)
     eligible = tuple(
         case
@@ -245,12 +282,16 @@ def _main() -> int:
         f"{len(eligible)} of {len(sample())} functions have recommendations.",
         flush=True,
     )
+
     if options.stage == "preview":
         return 0
+
     if options.stage == "check-reviewed":
         for case in eligible:
             _check_reviewed(case, out / case.name())
+
         return int(not all(passed(out / case.name()) for case in eligible))
+
     with ThreadPoolExecutor(max_workers=options.jobs) as workers:
         if options.stage == "generate":
             results = tuple(
@@ -260,6 +301,7 @@ def _main() -> int:
             results = tuple(
                 workers.map(_judge, (out / case.name() for case in eligible))
             )
+
     return int(not all(results))
 
 

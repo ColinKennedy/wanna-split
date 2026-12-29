@@ -31,12 +31,16 @@ def _rewrite(run: Path, identifier: str, structure: dict[str, dict[str, object]]
     key = run / "key"
     (model,) = json.loads(_read(key / f"{identifier}.response.json"))["modelUsage"]
     prompt = json.loads(_read(key / f"{identifier}.json"))["prompt"]
+
     if not prompt.startswith(baseline):
         raise ValueError(f"{run.name} {identifier} uses a different baseline")
+
     guidance = prompt[len(baseline) :].strip()
     text = f"Editor `{model}`\n\n"
+
     if guidance:
         text += f"```text\n{guidance}\n```\n\n"
+
     if structure:
         match = structure[identifier]
         text += (
@@ -45,7 +49,9 @@ def _rewrite(run: Path, identifier: str, structure: dict[str, dict[str, object]]
             f"with {match['actual_helpers']} generated. "
             f"All groups match = {match['same_groups']}.\n\n"
         )
+
     code = _read(run / "review" / f"{identifier}.py")
+
     return text + f"```python\n{code}```\n\n"
 
 
@@ -57,8 +63,10 @@ def _judgment(path: Path, vote: str) -> str:
     result = json.loads(response["result"])
     order = ("guided", "unaided") if record["guided_first"] else ("unaided", "guided")
     winner = {"A": order[0], "B": order[1], "tie": "tie"}[result["winner"]]
+
     if winner != vote:
         raise ValueError(f"Inconsistent verdict in {path}")
+
     return (
         f"### A = {order[0]}, B = {order[1]}\n\n"
         f"Judge `{model}` chose **{winner}**.\n\n{result['reason']}\n\n"
@@ -78,31 +86,40 @@ def _export(name: str) -> tuple[str, tuple[str, ...], tuple[str, ...]]:
     instructions, separator, remainder = baseline.replace("\r\n", "\n").partition(
         source
     )
+
     if (
         not separator
         or remainder
         or source != _read(OUTPUT.parent / "cases" / case / "source.py")
     ):
         raise ValueError(f"Source mismatch in {name}")
+
     if _read(judgments / "rubric.md") != _read(OUTPUT.parent / "judge.md"):
         raise ValueError(f"Rubric mismatch in {name}")
+
     structure = json.loads(_read(run / "structure.json")) if name[-1] != "1" else {}
     text = f"# {case.capitalize()} · {name}\n\n[Source](../cases/{case}/source.py)"
+
     if structure:
         text += f" · [Reference](../cases/{case}/reference.py)"
+
     text += "\n\n## Unaided\n\n" + _rewrite(run, base, structure, baseline)
+
     for result in results:
         identifier = result["id"]
         text += f"## {result['condition']} · {result['outcome']}\n\n"
         text += _rewrite(run, identifier, structure, baseline)
+
         for index, vote in enumerate(result["votes"]):
             text += _judgment(judgments / f"{identifier}-{index}.json", vote)
+
     (OUTPUT / f"{name}.md").write_text(
         text.rstrip() + "\n", encoding="utf8", newline="\n"
     )
     rows = tuple(
         f"| [{name}]({name}.md) | {r['condition']} | {r['outcome']} |" for r in results
     )
+
     return instructions.strip(), rows, tuple(r["outcome"] for r in results)
 
 

@@ -22,6 +22,7 @@ class SampleTests(unittest.TestCase):
         data = json.loads((directory / "holdout.json").read_bytes())
         cases = study.sample()
         self.assertEqual(len({case.name() for case in cases}), 40)
+
         for case, row in zip(cases, data["cases"], strict=True):
             with self.subTest(case=case.name()):
                 self.assertEqual(row["slug"], case.name())
@@ -29,15 +30,19 @@ class SampleTests(unittest.TestCase):
                 self.assertEqual(row["origin"], case.origin)
                 source = (case.directory() / "source.py").read_text(encoding="utf8")
                 self.assertEqual(source, row["source"].replace("\r\n", "\n"))
+
                 if row["status"] != "scored":
                     self.assertNotIn("votes", row)
                     self.assertNotIn("outcome", row)
+
                     continue
+
                 self.assertGreater(row["checks"], 0)
                 self.assertTrue(row["guidance"].startswith("RTB:"))
                 self.assertEqual(
                     {v["guided_first"] for v in row["votes"]}, {True, False}
                 )
+
         outcomes = Counter(row.get("outcome", row["status"]) for row in data["cases"])
         self.assertEqual(
             outcomes,
@@ -65,6 +70,7 @@ class SampleTests(unittest.TestCase):
                     encoding="utf8"
                 )
                 self.assertGreaterEqual(rez._check(slug, source), 6)
+
                 with self.assertRaises(AssertionError):
                     rez._check(slug, source.replace(before, after))
 
@@ -76,6 +82,7 @@ class ReviewTests(unittest.TestCase):
         """Reject a missing definition and changes to a module after its check."""
         case = next(case for case in study.sample() if case.slug == "replacement-span")
         original = (case.directory() / "source.py").read_bytes()
+
         with tempfile.TemporaryDirectory() as temporary:
             trial = Path(temporary)
             (trial / "source.py").write_bytes(original)
@@ -85,19 +92,23 @@ class ReviewTests(unittest.TestCase):
             first.write_bytes(original)
             second.write_text("    return []", encoding="utf8")
             study._check_reviewed(case, trial)
+
             with patch.object(subprocess, "run") as request:
                 self.assertFalse(study._judge(trial))
                 request.assert_not_called()
+
             second.write_bytes(original)
             study._check_reviewed(case, trial)
             self.assertTrue(study.passed(trial))
             first.write_bytes(original + b"\n# changed")
+
             with self.assertRaisesRegex(ValueError, "changed after review"):
                 study.passed(trial)
 
     def test_callable_interface(self) -> None:
         """Names, calling convention and typed defaults must survive a rewrite."""
         expected = study._signature("def f(name, *, enabled=True): pass", "f")
+
         for parameters in (
             "item, *, enabled=True",
             "name, enabled=True",
@@ -106,6 +117,7 @@ class ReviewTests(unittest.TestCase):
             self.assertNotEqual(
                 study._signature(f"def f({parameters}): pass", "f"), expected
             )
+
         for source in ("import os\ndef f(): pass", "def g(): pass"):
             with self.assertRaises(ValueError):
                 study._signature(source, "f")

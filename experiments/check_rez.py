@@ -22,6 +22,7 @@ def _inputs(
 ) -> tuple[str, tuple[object, ...], dict[str, object]]:
     """Create a separate set of dependencies and logs for each invocation."""
     first, second, third = flags
+
     if case == "levels":
         namespace = Object(
             request="x",
@@ -33,6 +34,7 @@ def _inputs(
         events.getter.side_effect = str
         events.tree.return_value = "tree"
         events.lines.return_value = ("foo", "bar")
+
         return (
             "_print_levels",
             (namespace,),
@@ -46,6 +48,7 @@ def _inputs(
                 "display_levels": Object(get_lines=events.lines),
             },
         )
+
     if case == "links":
         requirement = Object(name="x", range_="1")
         package = Object(
@@ -58,6 +61,7 @@ def _inputs(
         events.primary.return_value = "main" if second else None
         events.fallback.return_value = "api" if third else None
         events.existing.return_value = {"x": ("old", None), "y": ("other", None)}
+
         return (
             "get_missing_intersphinx_mappings",
             (package, first),
@@ -74,6 +78,7 @@ def _inputs(
                 "get_existing_intersphinx_links": events.existing,
             },
         )
+
     path = Object(
         join=posixpath.join,
         basename=posixpath.basename,
@@ -82,6 +87,7 @@ def _inputs(
         exists=lambda _: third,
         isdir=lambda _: second,
     )
+
     if case == "archive":
         path.isdir = lambda name: name.endswith("dir")
         path.isfile = lambda name: first if name.endswith(".gz") else second
@@ -91,8 +97,10 @@ def _inputs(
             "REZ_BUILD_VARIANT_SUBPATH": "sub",
         }
         events.extract.return_value = ("a/dir", "a/file")
+
         if third:
             events.extract.side_effect = RuntimeError("failed")
+
         return (
             "main",
             ("build", "install"),
@@ -105,11 +113,14 @@ def _inputs(
                 "convert_variant_sub_path": str,
             },
         )
+
     if case != "symlinks":
         raise ValueError(case)
+
     events.paths.return_value = ("root/a", "root/b") if first else ()
     events.package.return_value = "pkg"
     events.root.return_value = "root"
+
     return (
         "bake_from_current_environment",
         ("dest", third),
@@ -144,15 +155,19 @@ def observe(
     events = Mock()
     name, args, environment = _inputs(case, flags, events)
     tree = ast.parse(path.read_text(encoding="utf8"))
+
     if any(isinstance(node, (ast.Import, ast.ImportFrom)) for node in ast.walk(tree)):
         raise ValueError(f"Unexpected import in {path}")
+
     function = cast(
         "_Function", runpy.run_path(str(path), init_globals=environment)[name]
     )
+
     try:
         result = function(*args)
     except (OSError, ValueError, RuntimeError) as error:
         result = type(error), error.args
+
     return result, repr(events.mock_calls)
 
 
@@ -160,17 +175,24 @@ def check(case: str, run: pathlib.Path | None = None) -> None:
     """Verify the inliner and optionally a directory of reviewed candidates."""
     directory = ROOT / case
     paths = [directory / "source.py"]
+
     if run is not None:
         if (run / "source.py").read_text() != paths[0].read_text():
             raise ValueError("Source changed since generation")
+
         reviews = sorted((run / "review").glob("*.py"))
+
         if len(reviews) < 2:
             raise ValueError("Missing rewrites")
+
         paths.extend(reviews)
+
     for flags in itertools.product((False, True), repeat=3):
         expected = observe(directory / "reference.py", case, flags)
+
         for path in paths:
             actual = observe(path, case, flags)
+
             if actual != expected:
                 raise AssertionError((path, flags, expected, actual))
 

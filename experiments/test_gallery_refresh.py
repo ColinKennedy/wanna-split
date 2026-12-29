@@ -51,6 +51,7 @@ def _reviewed_interface(
 ) -> list[dict[str, object]]:
     """Compare every field recorded at review time, before split codes existed."""
     result = []
+
     for operation in operations:
         original: dict[str, object] = dict(operation)
         original.pop("code")
@@ -64,6 +65,7 @@ def _lint(*paths: pathlib.Path) -> list[cli_report.FileReport]:
     """Build the current checkout and request the same alternatives as the viewer."""
     command = ("cargo", "run", "--quiet", "-p", "wanna-split", "--")
     options = ("--json", "--maximum-plans", "3")
+
     return cli_report.lint((*command, *options, *paths), cwd=_FOLDER.parents[2])
 
 
@@ -153,9 +155,11 @@ class GalleryRefreshTests(unittest.TestCase):
         def read(name: str) -> _Dataset:
             start, end = _SCRIPT(page, name)
             dataset: _Dataset = json.loads(page[start:end])
+
             return dataset
 
         known = set(read("records")["items"])
+
         for panel, count in (
             ("fresh", 48),
             ("changes", 10),
@@ -170,6 +174,7 @@ class GalleryRefreshTests(unittest.TestCase):
             self.assertTrue(known.isdisjoint(items))
             known.update(items)
             self.assertEqual(items.keys(), read(panel + "-current").keys())
+
             for uid, item in items.items():
                 with self.subTest(panel=panel, uid=uid):
                     project = item["project"]
@@ -190,19 +195,27 @@ class GalleryRefreshTests(unittest.TestCase):
                     )
                     self.assertEqual(len(item["readers"]), 2)
                     self.assertEqual(bool(item["plan"]), bool(item["proposal"]))
+
                     if item.get("previousProposal"):
                         self.assertTrue(item["previous"])
+
                         if panel != "third":
                             self.assertFalse(item["proposal"])
+
                         self.assertEqual(item["previousProposal"]["id"], uid)
+
                     if item["proposal"]:
                         self.assertEqual(item["proposal"]["id"], uid)
+
                     for reader in item["readers"]:
                         self.assertEqual(reader["id"], uid)
                         first, last = reader["start"], reader["end"]
+
                         if reader["verdict"] != "split":
                             self.assertEqual((first, last), (0, 0))
+
                             continue
+
                         self.assertLessEqual(first, last)
                         self.assertTrue(
                             any(
@@ -247,6 +260,7 @@ class GalleryRefreshTests(unittest.TestCase):
                 "mixed": 3,
             },
         )
+
         for reviewed_panel, votes in (
             (fresh, {"use": 7, "revise": 3, "skip": 6}),
             (second, {"use": 10, "revise": 5, "skip": 6}),
@@ -259,6 +273,7 @@ class GalleryRefreshTests(unittest.TestCase):
                 ),
                 votes,
             )
+
         self.assertEqual(
             {k for k, row in second["items"].items() if row["cohort"] == "difference"},
             {"3a9e53", "509382"},
@@ -279,6 +294,7 @@ class GalleryRefreshTests(unittest.TestCase):
         self.assertCountEqual(
             changes["tour"], ("c4dffc", "43e907", "05285f", "733a62", "e62db4")
         )
+
         for uid, item in changes["items"].items():
             self.assertEqual(item["previous"] != item["plan"], uid in changes["tour"])
             self.assertEqual(changes["items"][item["match"]]["match"], uid)
@@ -290,15 +306,18 @@ class GalleryRefreshTests(unittest.TestCase):
         def read(name: str) -> _Dataset:
             start, end = _SCRIPT(page, name)
             dataset: _Dataset = json.loads(page[start:end])
+
             return dataset
 
         third = read("third")
         rows = tuple(third["items"].values())
         self.assertEqual(len(third["projects"]), 16)
+
         for previous in ("records", "fresh", "changes", "second"):
             self.assertTrue(
                 third["projects"].keys().isdisjoint(read(previous)["projects"])
             )
+
         self.assertEqual(sum(p["functions"] for p in third["projects"].values()), 3910)
         self.assertEqual(
             collections.Counter(row["cohort"] for row in rows),
@@ -318,12 +337,14 @@ class GalleryRefreshTests(unittest.TestCase):
         )
         self.assertEqual(sum("previous" in row for row in rows), 111)
         self.assertEqual(sum(row["recent"] for row in rows), 4)
+
         for row in rows:
             self.assertEqual(row["history"][-1], bool(row["plan"]))
             self.assertEqual(row["history"][0], bool(row.get("previous", row["plan"])))
             self.assertEqual(
                 bool(row.get("previous")), bool(row.get("previousProposal"))
             )
+
         self.assertEqual(
             collections.Counter(
                 (row["history"][0], row["history"][-1])
@@ -335,6 +356,7 @@ class GalleryRefreshTests(unittest.TestCase):
         controls = third["calibration"]
         self.assertEqual(len({x["id"] for x in controls}), 24)
         decisions = cast("dict[str, dict[str, str]]", read("batch-actions"))
+
         for item in controls:
             self.assertNotIn(item["id"], third["items"])
             action = decisions[item["id"]]["action"]
@@ -352,6 +374,7 @@ class GalleryRefreshTests(unittest.TestCase):
         self.assertCountEqual(data["tour"], (r["id"] for r in inlined if not r["plan"]))
         self.assertEqual(len(data["tour"]), 11)
         self.assertEqual(sum(len(item["targets"]) for item in inlined), 53)
+
         for item in inlined:
             with self.subTest(case=item["id"]):
                 original = items[item["pair"]]
@@ -373,6 +396,7 @@ class GalleryRefreshTests(unittest.TestCase):
                     if isinstance(body, list) and body and isinstance(body[0], ast.stmt)
                 )
                 previous = item["lo"]
+
                 for region in item["targets"]:
                     self.assertIn(region["name"], names)
                     first, last = region["start"], region["end"]
@@ -386,6 +410,7 @@ class GalleryRefreshTests(unittest.TestCase):
                         region,
                     )
                     previous = last
+
         with self.assertRaisesRegex(ValueError, "Source changed"):
             _MODULE(dict(inlined[0], sha="changed"))
 
@@ -399,6 +424,7 @@ class GalleryRefreshTests(unittest.TestCase):
         }
         definition = ast.parse(_MODULE(item)).body[0].body[0]
         self.assertEqual((definition.name, definition.lineno), ("render", 7))
+
         with self.assertRaises(ValueError):
             _MODULE(dict(item, lo=1, hi=2))
 
@@ -408,6 +434,7 @@ class GalleryRefreshTests(unittest.TestCase):
         """Keep eligibility and agreement independent of the extra recommendations."""
         rows = tuple(fresh["items"].values())
         primary = tuple(r for r in rows if r["cohort"] == "primary")
+
         for project in fresh["projects"]:
             for low, high in ((12, 19), (20, 34), (35, 60)):
                 self.assertEqual(
@@ -417,6 +444,7 @@ class GalleryRefreshTests(unittest.TestCase):
                     ),
                     2,
                 )
+
             self.assertEqual(
                 sum(
                     r["project"] == project
@@ -426,6 +454,7 @@ class GalleryRefreshTests(unittest.TestCase):
                 ),
                 2,
             )
+
         self.assertEqual(
             collections.Counter(r["category"] for r in primary), categories
         )
@@ -511,16 +540,20 @@ class GalleryRefreshTests(unittest.TestCase):
             ]
         )
         expected.update(dict.fromkeys(quiet, ()))
+
         for panel in ("fresh", "changes", "second", "third", "rematch"):
             start, end = _SCRIPT(page, panel)
             items = json.loads(page[start:end])["items"]
             start, end = _SCRIPT(page, panel + "-current")
             current = json.loads(page[start:end])
             paths = tuple(self.gallery.with_name(f"{uid}.py") for uid in items)
+
             for path in paths:
                 path.write_text(_MODULE(items[path.stem]), encoding="utf-8")
+
             for path, report in zip(paths, _lint(*paths), strict=True):
                 uid = path.stem
+
                 with self.subTest(panel=panel, uid=uid):
                     self.assertEqual(pathlib.Path(report["file"]), path)
                     plans: list[list[cli_report.OperationReport]] = next(
@@ -532,8 +565,10 @@ class GalleryRefreshTests(unittest.TestCase):
                         [],
                     )
                     self.assertEqual(plans, current[uid])
+
                     if uid in expected:
                         self._check_ranges(uid, plans, expected.pop(uid))
+
         self.assertFalse(expected)
 
     def test_batch_two_matches_the_reviewed_decisions(self) -> None:
@@ -624,9 +659,11 @@ class GalleryRefreshTests(unittest.TestCase):
             "22cd12": ("WS204",),
             "23c6a9": ("WS208",),
         }
+
         for uid, item in originals.items():
             with self.subTest(uid=uid):
                 plans = current[uid]
+
                 if uid in _DIFFERENCES:
                     self.assertEqual(_ranges(plans), _DIFFERENCES[uid])
                     # Remove the difference once the planner agrees.
@@ -639,6 +676,7 @@ class GalleryRefreshTests(unittest.TestCase):
                     self.assertEqual(
                         tuple((op["start"], op["end"]) for op in first), revised[uid]
                     )
+
                     if revised[uid]:
                         self.assertEqual(
                             tuple(
@@ -689,6 +727,7 @@ class GalleryRefreshTests(unittest.TestCase):
             {"target": "self.area", "value": "area / 2"},
         )
         self.assertTrue(plans["36cb4e"][0][0]["fallback_none"])
+
         for uid in ("001c7d", "29cab6", "007bce"):
             self.assertTrue(plans[uid][0][0]["returns_branch"])
 
@@ -728,11 +767,14 @@ class GalleryRefreshTests(unittest.TestCase):
             "bf3872": ((262, 268),),  # LayoutNotes.to_dict
         }
         paths = tuple(self.gallery.with_name(f"{uid}.py") for uid in items)
+
         for path in paths:
             path.write_text(_MODULE(items[path.stem]), encoding="utf-8")
+
         for path, report in zip(paths, _lint(*paths), strict=True):
             uid = path.stem
             name = items[uid]["name"]
+
             with self.subTest(uid=uid, name=name):
                 self.assertEqual(pathlib.Path(report["file"]), path)
                 plans: list[list[cli_report.OperationReport]] = next(
@@ -740,10 +782,13 @@ class GalleryRefreshTests(unittest.TestCase):
                     [],
                 )
                 self.assertEqual(plans, current[uid])
+
                 if uid not in expected:
                     continue
+
                 first = plans[0] if plans else []
                 self._check_ranges(uid, plans, expected[uid])
+
                 if uid == "8df51c":
                     validate, resolve = first
                     self.assertEqual(validate["inputs"], ["alias", "written"])
@@ -755,22 +800,26 @@ class GalleryRefreshTests(unittest.TestCase):
                         resolve["owned_closure"],
                         {"name": "resolve", "captures": ["aliases", "layout"]},
                     )
+
                 if uid == "3e3af2":
                     (convert,) = first
                     self.assertEqual(convert["inputs"], ["boundary"])
                     self.assertEqual(convert["outputs"], [])
                     self.assertEqual(convert["converts"], "boundary")
                     self.assertEqual(convert["hidden"], ["boundary_was_not_found"])
+
                 if uid == "156886":
                     (payload,) = first
                     self.assertEqual(payload["inputs"], ["plan", "rows"])
                     self.assertEqual(payload["outputs"], ["payload"])
                     self.assertEqual(payload["hidden"], ["tags"])
+
                 if uid == "382772":
                     (section,) = first
                     self.assertEqual(section["inputs"], ["plugins", "root", "sort"])
                     self.assertEqual(section["outputs"], ["middle"])
                     self.assertEqual(section["hidden"], ["table_data", "tables"])
+
                 if uid == "a81240":
                     self.assertEqual(
                         [op.get("appends_to") for op in first],
@@ -778,6 +827,7 @@ class GalleryRefreshTests(unittest.TestCase):
                     )
                     self.assertEqual(first[3]["outputs"], ["tab_refs"])
                     self.assertEqual(first[4]["outputs"], ["buddies"])
+
                 if uid == "fe2413":
                     (build,) = first
                     self.assertEqual(
@@ -787,21 +837,25 @@ class GalleryRefreshTests(unittest.TestCase):
                     self.assertEqual(build["hidden"], ["node", "results"])
                     self.assertEqual(build["returns"], "results")
                     self.assertEqual(build["outputs"], [])
+
                 if uid == "692aea":
                     (resolve,) = first
                     self.assertEqual(resolve["inputs"], ["action", "context"])
                     self.assertEqual(resolve["outputs"], ["hierarchy"])
                     self.assertEqual(resolve["resolved_from"], "context")
                     self.assertEqual(resolve["hidden"], [])
+
                 if uid == "d56976":
                     self.assertEqual(
                         [op["hidden"] for op in first],
                         [["name"], ["accessible"], ["text"]],
                     )
+
                     for arm in first:
                         self.assertEqual(arm["inputs"], ["base", "widget"])
                         self.assertEqual(arm["outputs"], [])
                         self.assertEqual(arm["fills"], "base")
+
                 if uid == "a0b392":
                     (write,) = first
                     self.assertEqual(
@@ -811,11 +865,13 @@ class GalleryRefreshTests(unittest.TestCase):
                     self.assertEqual(write["hidden"], ["attr", "is_locked"])
                     self.assertFalse(write["checks"])
                     self.assertNotIn("returns", write)
+
                 if uid == "0a2b0a":
                     (download,) = first
                     self.assertEqual(download["inputs"], ["plugins", "root", "unknown"])
                     self.assertEqual(download["outputs"], ["repositories"])
                     self.assertEqual(download["appends_to"], "unknown")
+
                 if uid == "ea742b":
                     (environment,) = first
                     self.assertEqual(
@@ -825,15 +881,18 @@ class GalleryRefreshTests(unittest.TestCase):
                     self.assertEqual(
                         environment["hidden"], ["exc", "force_python_version"]
                     )
+
                 if uid == "0acac3":
                     (configure,) = first
                     self.assertEqual(configure["inputs"], [])
                     self.assertEqual(configure["outputs"], [])
+
                 if uid == "bbdfa5":
                     (fields,) = first
                     self.assertEqual(fields["inputs"], ["self"])
                     self.assertEqual(fields["outputs"], [])
                     self.assertEqual(fields["hidden"], ["major", "minor", "patch"])
+
                 if uid == "349b1f":
                     lookup, populate = first
                     self.assertEqual(lookup["inputs"], ["self"])
@@ -843,12 +902,14 @@ class GalleryRefreshTests(unittest.TestCase):
                     self.assertEqual(
                         populate["hidden"], ["assigned_direction_object", "info", "key"]
                     )
+
                 if uid == "d23de9":
                     (collect,) = first
                     self.assertEqual(collect["inputs"], ["node"])
                     self.assertEqual(collect["outputs"], [])
                     self.assertEqual(collect["returns"], "names")
                     self.assertEqual(collect["hidden"], ["node_"])
+
                 if uid == "9f5a91":
                     plain, styled = first
                     self.assertEqual([op["reuse"] for op in first], [100, 100])
@@ -858,6 +919,7 @@ class GalleryRefreshTests(unittest.TestCase):
                     self.assertEqual(styled["returns"], "tuple(output_blocks)")
                     self.assertEqual(plain["hidden"], ["block"])
                     self.assertEqual(styled["hidden"], ["block", "output_blocks"])
+
                 if uid == "ce577d":
                     (walk,) = first
                     self.assertEqual(
@@ -896,8 +958,10 @@ class GalleryRefreshTests(unittest.TestCase):
         followups = json.loads(page.split(marker)[1].split(_END)[0])
         saved = json.loads((_FOLDER / "revisions.json").read_bytes())
         self.assertEqual(followups["reviews"], saved["reviews"])
+
         for uid, trials in saved["trials"].items():
             views = followups["trials"][uid]
+
             for trial, view in zip(trials, views, strict=True):
                 self.assertEqual(view["guidance"], trial["guidance"])
                 self.assertEqual(view["judges"], trial["judges"])
@@ -910,10 +974,12 @@ class GalleryRefreshTests(unittest.TestCase):
                         "revise this function for readability\n"
                     )
                 )
+
                 for side in ("guided", "unaided"):
                     code = trial["versions"][side]
                     self.assertEqual(view["versions"][side]["lines"], code.splitlines())
                     compile(code, uid, "exec")
+
                 if "failures" in trial:
                     mismatches = any(
                         events
@@ -939,6 +1005,7 @@ class GalleryRefreshTests(unittest.TestCase):
             binary, *options = command[:4]
             self.assertEqual(binary, pathlib.Path("my-linter").resolve())
             self.assertEqual(options, ["--json", "--maximum-plans", "3"])
+
             for name in cast("tuple[str, ...]", command[4:]):
                 item = next(remaining)
                 text = (pathlib.Path(cwd) / name).read_text(encoding="utf-8")
@@ -949,11 +1016,13 @@ class GalleryRefreshTests(unittest.TestCase):
                     [line.strip() for line in lines[: item["lo"] - 1] if line],
                     [f"class {owner}:" for owner in owners],
                 )
+
             return json.dumps([{"file": name, "findings": []} for name in command[4:]])
 
         with mock.patch.object(subprocess, "check_output", side_effect=inspect) as run:
             self.assertEqual(_REFRESH(["--binary", "my-linter"], self.gallery), 0)
             self.assertGreater(run.call_count, 1)
+
         self.assertIsNone(next(remaining, None))
         data = self.gallery.read_text(encoding="utf-8").split(_CURRENT)[1]
         self.assertEqual(json.loads(data.split(_END)[0]), {uid: [] for uid in items})
@@ -979,6 +1048,7 @@ class GalleryRefreshTests(unittest.TestCase):
             {"file": "0.py", "findings": [child, caller]},
             {"file": "1.py", "findings": [child]},
         ]
+
         with mock.patch.object(
             subprocess,
             "check_output",
@@ -988,6 +1058,7 @@ class GalleryRefreshTests(unittest.TestCase):
             self.assertEqual(self.gallery.read_bytes(), original)
             self.assertEqual(_REFRESH([], self.gallery), 0)
             self.assertEqual(_REFRESH(["--check"], self.gallery), 0)
+
         refreshed = self.gallery.read_bytes()
         self.assertTrue(refreshed.startswith(before))
         self.assertTrue(refreshed.endswith(after))
@@ -998,10 +1069,13 @@ class GalleryRefreshTests(unittest.TestCase):
     def test_missing_marker_stops_before_linting(self) -> None:
         """A missing marker stops the refresh before any linting."""
         self.gallery.write_bytes(b"historical results")
+
         with mock.patch.object(subprocess, "check_output") as run:
             with self.assertRaises(SystemExit) as error:
                 _REFRESH([], self.gallery)
+
             run.assert_not_called()
+
         self.assertEqual(error.exception.code, 2)
         self.assertIn(_CURRENT, self.errors.getvalue())
         self.assertEqual(self.gallery.read_bytes(), b"historical results")
@@ -1011,11 +1085,13 @@ class GalleryRefreshTests(unittest.TestCase):
         original = (_FOLDER / "index.html").read_bytes()
         self.gallery.write_bytes(original)
         error = subprocess.CalledProcessError(2, "wanna-split", b"[]")
+
         with (
             mock.patch.object(subprocess, "check_output", side_effect=error),
             self.assertRaises(SystemExit) as failure,
         ):
             _REFRESH([], self.gallery)
+
         self.assertEqual(failure.exception.code, 2)
         self.assertIn("exit status 2", self.errors.getvalue())
         self.assertEqual(self.gallery.read_bytes(), original)
@@ -1028,8 +1104,10 @@ class GalleryRefreshTests(unittest.TestCase):
             f'<script id="second" type="application/json">{empty}{_END}'
         )
         self.gallery.write_text(incomplete, encoding="utf-8")
+
         with self.assertRaises(SystemExit) as error:
             _REFRESH([], self.gallery)
+
         self.assertEqual(error.exception.code, 2)
         self.assertIn("second-current", self.errors.getvalue())
         self.assertEqual(self.gallery.read_text(encoding="utf-8"), incomplete)

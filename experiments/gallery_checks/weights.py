@@ -78,6 +78,7 @@ def observe(program: CodeType, case: _Case, fail_at: int = 0) -> _Observation:
 
     def record(*event: object) -> None:
         events.append(event)
+
         if len(events) == fail_at:
             raise _Injected(fail_at)
 
@@ -88,6 +89,7 @@ def observe(program: CodeType, case: _Case, fail_at: int = 0) -> _Observation:
 
         def get(self, key: str, default: object = None) -> object:
             record("get", self.key, key, default)
+
             return super().get(key, default)
 
         def __setitem__(self, key: str, value: object) -> None:
@@ -100,12 +102,14 @@ def observe(program: CodeType, case: _Case, fail_at: int = 0) -> _Observation:
 
         def __bool__(self) -> bool:
             record("has edges", self.name)
+
             return bool(self.rows)
 
         def __call__(
             self, *, data: str | bool, default: object = None
         ) -> Iterator[tuple[int, int, object]]:
             record("edges", self.name, data, default)
+
             return self._iterate(data, default)
 
         def _iterate(
@@ -114,6 +118,7 @@ def observe(program: CodeType, case: _Case, fail_at: int = 0) -> _Observation:
             for index, row in enumerate(self.rows):
                 record("visit", self.name, row.key)
                 key = cast("str", data)
+
                 yield index, index + 1, row if data is True else row.get(key, default)
 
     class Graph:
@@ -123,15 +128,18 @@ def observe(program: CodeType, case: _Case, fail_at: int = 0) -> _Observation:
 
         def __len__(self) -> int:
             record("nodes", self.name)
+
             return case.nodes
 
         def copy(self) -> "Graph":
             record("copy", self.name)
             rows = (Data(("copy", i), d) for i, d in enumerate(self.edges.rows))
+
             return Graph("copy", rows)
 
         def state(self) -> tuple[object, ...]:
             rows = tuple((d.key, tuple(d.items())) for d in self.edges.rows)
+
             return self.name, self.clears, rows
 
     graphs: list[Graph] = []
@@ -149,29 +157,43 @@ def observe(program: CodeType, case: _Case, fail_at: int = 0) -> _Observation:
     ) -> Graph:
         """Expose transformed inputs and return the selected edges in reverse order."""
         record("maximum", graph.state(), attr, default, preserve_attrs, partition)
+
         if case.result == "same":
             return graph
+
         rows = graph.edges.rows[::-1]
+
         if case.result == "shared":
             return Graph("B", rows)
+
         if case.result == "mutate":
             rows[0][attr] = default + 11
+
         result = []
+
         for i, row in enumerate(rows if case.result != "empty" else ()):
             values = dict(row) if preserve_attrs else {attr: row[attr]}
+
             if case.result == "omit" and i == 0:
                 values.pop(attr)
+
             result.append(Data(("B", i), values))
+
         return Graph("B", result)
 
     rows = []
+
     for i, weight in enumerate(case.weights):
         values: dict[str, object] = {"tag": i, "gate": "open"}
+
         if case.attr != "weight":
             values["weight"] = 100 + i
+
         if weight is not _MISSING:
             values[case.attr] = weight
+
         rows.append(Data(("G", i), values))
+
     graph = Graph("G", rows)
     env = {
         "__builtins__": {"len": len},
@@ -181,6 +203,7 @@ def observe(program: CodeType, case: _Case, fail_at: int = 0) -> _Observation:
     }
     exec(program, env)  # noqa: S102
     branch = cast(_Branching, env["minimal_branching"])
+
     try:
         if (case.attr, case.default, case.preserve_attrs, case.partition) == (
             "weight",
@@ -201,4 +224,5 @@ def observe(program: CodeType, case: _Case, fail_at: int = 0) -> _Observation:
         outcome: tuple[str, ...] = ("error", type(error).__name__, str(error))
     else:
         outcome = ("return", next(g.name for g in graphs if g is result))
+
     return _Observation(tuple(events), outcome, tuple(g.state() for g in graphs))

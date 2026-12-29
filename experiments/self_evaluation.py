@@ -14,8 +14,10 @@ def _generate(options: argparse.Namespace, case: str, run: pathlib.Path) -> None
     """Regenerate the inlined source in an isolated folder without helper names."""
     source, _ = inline((ROOT / case / "reference.py").read_text(encoding="utf8"))
     check_rez.check(case)
+
     if source != (ROOT / case / "source.py").read_text(encoding="utf8"):
         raise ValueError(f"Stale {case} fixture. Run the recovery tests first.")
+
     folder = options.out / "inputs" / case
     folder.mkdir(parents=True, exist_ok=False)
     (folder / "source.py").write_text(source, encoding="utf8", newline="\n")
@@ -82,12 +84,15 @@ def _main() -> int:
     judge.add_argument(
         "--rubric", type=pathlib.Path, default=ROOT.parent / "judge-v2.md"
     )
+
     for action in (generate, judge):
         action.add_argument("--model", required=True)
         action.add_argument("--out", required=True, type=pathlib.Path)
         action.add_argument("--case", action="append", choices=CASES)
+
     options = parser.parse_args()
     failed = False
+
     for case in options.case or CASES:
         try:
             operation = _generate if options.action == "generate" else _judge
@@ -100,6 +105,7 @@ def _main() -> int:
         ) as error:
             print(f"{case} failed: {error}", file=sys.stderr)
             failed = True
+
     return int(failed)
 
 
