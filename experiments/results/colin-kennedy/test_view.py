@@ -2,8 +2,9 @@
 
 import pathlib
 import unittest
+from typing import ClassVar
 
-from playwright.sync_api import Page, sync_playwright
+from playwright.sync_api import Browser, Page, sync_playwright
 
 _PAGE = pathlib.Path(__file__).resolve().with_name("index.html").as_uri()
 _SIZES = ((1550, 1010), (390, 844))
@@ -59,6 +60,8 @@ def _preview_calls(page: Page) -> tuple[str, ...]:
 
 class ViewerTests(unittest.TestCase):
     """Exercise the controls the reader sees without executing any displayed Python."""
+
+    browser: ClassVar[Browser]
 
     @classmethod
     def setUpClass(cls) -> None:
@@ -250,14 +253,14 @@ class ViewerTests(unittest.TestCase):
         # Filters follow current plans. Recheck the first run only where it differs.
         page.select_option("#subset", "updated")
         changed = frozenset(_menu_ids(page))
-        originally_flagged = frozenset()
+        originally_flagged: frozenset[str] = frozenset()
         for uid in changed:
             page.click(f'#menu [data-id="{uid}"]')
             page.select_option("#layer", "study")
             if page.locator(".op").count():
                 originally_flagged |= {uid}
 
-        combined = ()
+        combined: tuple[str, ...] = ()
         for subset, total, first_count in (
             ("primary", 48, 4),
             ("extra", 16, 16),
@@ -463,7 +466,7 @@ class ViewerTests(unittest.TestCase):
     ) -> None:
         """Marks and blind votes survive navigation."""
         page = self.open_case("113a2f", _SIZES[0], query="?set=fresh")
-        marks = ()
+        marks: tuple[tuple[str, str, bool], ...] = ()
         for collection, uid in (
             ("fresh", "113a2f"),
             ("changes", "c4dffc"),
@@ -853,7 +856,7 @@ class ViewerTests(unittest.TestCase):
                 self.assertNotIn("wanna-split-guided", page.inner_text(".pair"))
                 page.click("#answer")
                 self.assertIn("type annotations", page.inner_text(".lead"))
-                self.assertIn("Lines 605-625", page.text_content(".under"))
+                self.assertIn("Lines 605-625", page.text_content(".under") or "")
                 self.assertEqual(
                     page.locator(".panel .pill").first.inner_text(), "wanna-split-guided"
                 )
@@ -864,7 +867,7 @@ class ViewerTests(unittest.TestCase):
                 self.assertIn("12 checks each", page.inner_text(".panel"))
                 self.assertNotIn("wanna-split-guided", page.inner_text("#menu"))
                 page.click("#answer")
-                self.assertNotIn("Lines 605-625", page.text_content(".under"))
+                self.assertNotIn("Lines 605-625", page.text_content(".under") or "")
                 self.assertEqual(
                     page.locator(".panel .pill").first.inner_text(), "Unaided"
                 )
@@ -894,7 +897,7 @@ class ViewerTests(unittest.TestCase):
                     self.assertEqual(
                         page.locator(".panel .pill").first.inner_text(), verdict
                     )
-                    self.assertIn(guidance, page.text_content(".under"))
+                    self.assertIn(guidance, page.text_content(".under") or "")
                     self.assertIn(
                         "Behavior checks and limits", page.inner_text(".under")
                     )
@@ -902,8 +905,8 @@ class ViewerTests(unittest.TestCase):
                     for row in hidden.all_inner_texts():
                         self.assertIn("Compare rewrites", row)
                     if fragment.endswith("/2"):
-                        self.assertNotIn("Lines 69-77", page.text_content(".under"))
-                        self.assertIn("response-format", page.text_content(".under"))
+                        self.assertNotIn("Lines 69-77", page.text_content(".under") or "")
+                        self.assertIn("response-format", page.text_content(".under") or "")
                         page.select_option("#round", "0")
                         self.assertNotIn("Unaided", page.inner_text("#menu"))
                         self.assertIn("Candidate A", page.inner_text(".pair"))

@@ -12,7 +12,8 @@ import posixpath
 import types
 import unittest
 import urllib.parse
-from collections.abc import Callable, Iterator
+from collections.abc import Iterator
+from typing import Protocol, cast
 
 _ROOT = pathlib.Path(__file__).resolve().parent
 _TARGETS = types.MappingProxyType(
@@ -25,7 +26,11 @@ _TARGETS = types.MappingProxyType(
 )
 
 
-def _load(slug: str, source: str) -> Callable:
+class _Function(Protocol):
+    def __call__(self, *args: object) -> object: ...
+
+
+def _load(slug: str, source: str) -> "_Function":
     """Supply the module globals available to the excerpt, excluding its entry point."""
     module, name = _TARGETS[slug]
     tree = ast.parse(source)
@@ -36,10 +41,10 @@ def _load(slug: str, source: str) -> Callable:
     exec(compile(tree, f"<{slug}>", "exec"), environment)  # noqa: S102 - reviewed modules only
     if not inspect.isfunction(environment.get(name)):
         raise AssertionError(f"{slug} is missing function {name}")
-    return environment[name]
+    return cast("_Function", environment[name])
 
 
-def _interface(function: Callable) -> tuple:
+def _interface(function: "_Function") -> tuple[object, ...]:
     """Preserve parameter names, calling convention and typed defaults."""
     return tuple(
         (param.name, param.kind, type(param.default), param.default)
@@ -47,7 +52,7 @@ def _interface(function: Callable) -> tuple:
     )
 
 
-def _paths(events: list) -> Iterator[tuple]:
+def _paths(events: list[object]) -> Iterator[tuple[object, ...]]:
     """Exercise path-like callbacks in a one-shot iterable, including failure."""
 
     class Path:
@@ -78,7 +83,7 @@ def _paths(events: list) -> Iterator[tuple]:
     yield (map(Path, ("first", None, "unreachable")),)
 
 
-def _docs() -> Iterator[tuple]:
+def _docs() -> Iterator[tuple[object, ...]]:
     """Cover uneven indentation, blank lines, tabs and non-ASCII whitespace."""
     for doc in (
         "",
@@ -98,7 +103,7 @@ def _docs() -> Iterator[tuple]:
         yield (doc,)
 
 
-def _matches(events: list) -> Iterator[tuple]:
+def _matches(events: list[object]) -> Iterator[tuple[object, ...]]:
     """Include score ties, duplicate entries and validation before iteration."""
     yield ("appel", ["ape", "apple", "peach", "puppy"])
     yield ("x", [])
@@ -121,7 +126,7 @@ def _matches(events: list) -> Iterator[tuple]:
     yield ("sun", possibilities(), 1)
 
 
-def _urls() -> Iterator[tuple]:
+def _urls() -> Iterator[tuple[object, ...]]:
     """Resolve URL references without making any network requests."""
     base = "https://example.org/a/b;c?old=1#previous"
     for link in (
@@ -152,9 +157,11 @@ def _urls() -> Iterator[tuple]:
     yield b"https://example.org/a/b", b"\xff"
 
 
-def _observe(slug: str, function: Callable) -> Iterator[tuple]:
+def _observe(
+    slug: str, function: "_Function"
+) -> Iterator[tuple[object, ...]]:
     """Observe typed results or exceptions, input mutation and callback order."""
-    events = []
+    events: list[object] = []
     cases = {
         "common-path": _paths(events),
         "docstring": _docs(),
@@ -166,7 +173,7 @@ def _observe(slug: str, function: Callable) -> Iterator[tuple]:
         try:
             result = function(*args)
         except (AttributeError, TypeError, OSError, ValueError) as error:
-            outcome = ("raised", type(error), error.args)
+            outcome: tuple[object, ...] = ("raised", type(error), error.args)
         else:
             outcome = ("returned", type(result), result)
         lists = tuple(tuple(arg) for arg in args if isinstance(arg, list))

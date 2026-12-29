@@ -5,6 +5,7 @@ import json
 import pathlib
 import sys
 from collections import Counter
+from typing import cast
 
 from inline import ROOT
 
@@ -38,9 +39,10 @@ def _groups(path: pathlib.Path, entry: str) -> dict[str, tuple[str, ...]]:
     return groups
 
 
-def compare(reference: pathlib.Path, candidate: pathlib.Path) -> dict:
+def compare(reference: pathlib.Path, candidate: pathlib.Path) -> dict[str, object]:
     """Match call and loop multisets one-to-one, keeping the entry point distinct."""
-    entry = ast.parse(reference.read_text(encoding="utf8")).body[0].name
+    first = ast.parse(reference.read_text(encoding="utf8")).body[0]
+    entry = cast("ast.FunctionDef", first).name
     expected = _groups(reference, entry)
     actual = _groups(candidate, entry)
     caller = actual.pop(entry) == expected.pop(entry)

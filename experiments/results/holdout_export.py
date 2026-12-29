@@ -3,14 +3,17 @@
 import argparse
 import json
 from pathlib import Path
+from typing import cast
 
-from ..holdout.study import Case, passed, sample, verify_inputs
-from .regrade import _consensus, _load, _text, _votes
+from ..holdout.study import Case, _Frozen, passed, sample, verify_inputs
+from .regrade import _consensus, _load, _Response, _Row, _Saved, _text, _votes
 
 
-def _requests(folder: Path) -> dict:
+def _requests(folder: Path) -> dict[str, str]:
     """Pair requests by condition because the order is shuffled for each run."""
-    keys = tuple(_load(key) for key in (folder / "key").glob("1-?.json"))
+    keys = tuple(
+        cast("_Saved", _load(key)) for key in (folder / "key").glob("1-?.json")
+    )
     result = {key["condition"]: key["prompt"] for key in keys}
     if len(result) != len(keys):
         raise ValueError(f"Duplicate request in {folder}")
@@ -19,7 +22,7 @@ def _requests(folder: Path) -> dict:
 
 def _candidate(trial: Path, key: str, editor: str) -> str:
     """Verify that the review copy comes directly from a successful editor reply."""
-    reply = _load(trial / "key" / f"{key}.response.json")
+    reply = cast("_Response", _load(trial / "key" / f"{key}.response.json"))
     if tuple(reply["modelUsage"]) != (editor,) or reply.get("is_error"):
         raise ValueError(f"Unexpected editor response in {trial}")
     answer = reply["result"].strip()
@@ -31,38 +34,39 @@ def _candidate(trial: Path, key: str, editor: str) -> str:
     return candidate
 
 
-def _verdict(trial: Path, ids: dict) -> dict:
+def _verdict(trial: Path, ids: dict[str, str]) -> dict[str, object]:
     """Reconstruct both prompts and recompute all three outcomes from raw votes."""
     folder = trial / "judgments"
     if (trial / "judgments-retry").exists():
         if (folder / "results.json").exists():
             raise ValueError(f"Unexpected retry in {trial}")
         folder = trial / "judgments-retry"
-    (row,) = _load(folder / "results.json")
+    (row,) = cast("list[_Row]", _load(folder / "results.json"))
     if row["id"] != ids["guided"] or row["baseline"] != ids["unaided"]:
         raise ValueError(f"Wrong attribution for {trial}")
     votes = _votes(folder, row, True)
-    result = {"votes": votes}
+    result: dict[str, object] = {"votes": votes}
+    outcomes = cast("dict[str, str]", row)
     for field, key in (
         ("winner", "outcome"),
         ("caller", "caller_outcome"),
         ("implementation", "implementation_outcome"),
     ):
-        outcome = _consensus(*(vote[field] for vote in votes))
-        if outcome != row[key]:
+        outcome = _consensus(*(cast("dict[str, str]", vote)[field] for vote in votes))
+        if outcome != outcomes[key]:
             raise ValueError(f"Inconsistent {field} votes in {trial}")
         result[key] = outcome
     return result
 
 
-def export_case(out: Path, case: Case, frozen: dict) -> dict:
+def export_case(out: Path, case: Case, frozen: "_Frozen") -> dict[str, object]:
     """Account for every sampled function even when there is no grade."""
     preview = out / "preview" / case.name()
     trial = out / case.name()
     source = _text(preview / "source.py")
     if source.splitlines() != _text(case.directory() / "source.py").splitlines():
         raise ValueError(f"Preview source mismatch in {preview}")
-    data = {
+    data: dict[str, object] = {
         "slug": case.name(),
         "origin": case.origin,
         "function": case.function,
@@ -89,12 +93,13 @@ def export_case(out: Path, case: Case, frozen: dict) -> dict:
     ids = {
         (
             "unaided"
-            if _load(trial / "key" / f"{key}.json")["condition"] == "unaided"
+            if cast("_Saved", _load(trial / "key" / f"{key}.json"))["condition"]
+            == "unaided"
             else "guided"
         ): key
         for key in ("1-1", "1-2")
     }
-    checks = _load(trial / "checks.json")
+    checks = cast("dict[str, dict[str, object]]", _load(trial / "checks.json"))
     for arm, key in ids.items():
         if (trial / "review" / f"{key}.py").exists():
             data[arm] = _candidate(trial, key, frozen["editor"])
@@ -119,7 +124,8 @@ def main() -> None:
     args = parser.parse_args()
     frozen = verify_inputs(args.run)
     records = tuple(export_case(args.run, case, frozen) for case in sample())
-    public = {key: frozen[key] for key in ("editor", "judge", "style")}
+    settings = cast("dict[str, object]", frozen)
+    public = {key: settings[key] for key in ("editor", "judge", "style")}
     public["cases"] = records
     args.output.write_text(
         json.dumps(public, indent=2, ensure_ascii=False) + "\n",

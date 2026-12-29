@@ -288,7 +288,7 @@ def _is_wrong(source: str, name: str, operation: Operation) -> bool:
     return any(problem.harmful for problem in problems)
 
 
-def _try_faults(case: str) -> tuple[collections.Counter, tuple[str, ...]]:
+def _try_faults(case: str) -> tuple[collections.Counter[tuple[str, str]], tuple[str, ...]]:
     """Count who notices each kind of fault in the ranges of one case.
 
     The second result lists the programs that behave differently although the
@@ -297,7 +297,7 @@ def _try_faults(case: str) -> tuple[collections.Counter, tuple[str, ...]]:
     directory = ROOT / case
     source = (directory / "source.py").read_text(encoding="utf8")
     name = check_extraction.name_entry_point(source)
-    counts = collections.Counter()
+    counts: collections.Counter[tuple[str, str]] = collections.Counter()
     candidates = []
     for start, end in json.loads((directory / "expected.json").read_text()).values():
         found = extract.find_interface(source, name, start, end)
@@ -335,7 +335,7 @@ class CaseTests(unittest.TestCase):
 
     def test_faults(self) -> None:
         """Every dropped name is noticed, and nothing slips past the static check."""
-        counts = collections.Counter()
+        counts: collections.Counter[tuple[str, str]] = collections.Counter()
         with concurrent.futures.ProcessPoolExecutor(8) as pool:
             for found, missed in pool.map(_try_faults, recovery_cases()):
                 counts.update(found)

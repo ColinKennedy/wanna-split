@@ -10,7 +10,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, replace
 from pathlib import Path
 from types import CodeType, SimpleNamespace
-from typing import Protocol, TypedDict, Unpack, cast
+from typing import TypedDict, Unpack, cast
 
 _REVISIONS = Path(__file__).parent / "results" / "colin-kennedy" / "revisions.json"
 _ELEMENT_SEPARATOR = "/"
@@ -135,7 +135,7 @@ class _Observed(TypedDict):
     same_change: tuple[bool, ...]
 
 
-def _probe(program: CodeType, case: Case, fail_at: int = 0) -> "_Observed":
+def _probe(program: CodeType, case: Case, fail_at: int = 0) -> _Observed:
     """Retain the caller's original containers as well as the layout after the call."""
     widgets = {key: (text, line) for line, (key, text) in enumerate(case.aliases, 1)}
     refs = [_PREVIOUS]

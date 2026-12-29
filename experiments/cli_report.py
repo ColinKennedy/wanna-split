@@ -3,17 +3,27 @@
 import json
 import pathlib
 import subprocess
-from typing import NotRequired, TypedDict
+from typing import Required, TypedDict
 
 
-class OperationReport(TypedDict):
+class OperationReport(TypedDict, total=False):
     """One range of lines in ``--json`` output, with the fields that are read here."""
 
-    start: int
-    end: int
+    start: Required[int]
+    end: Required[int]
     inputs: list[str]
     outputs: list[str]
-    children: NotRequired[list["OperationReport"]]
+    children: list["OperationReport"]
+    code: str
+    hidden: list[str]
+    appends_to: str
+    checks: bool
+    converts: str
+    fills: str
+    owned_closure: object
+    resolved_from: str
+    returns: str
+    reuse: int
 
 
 class Finding(TypedDict):

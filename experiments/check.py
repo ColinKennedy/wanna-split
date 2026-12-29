@@ -5,10 +5,15 @@ import itertools
 import pathlib
 import runpy
 import sys
-from collections.abc import Callable, Iterator
+from collections.abc import Iterator
+from typing import Protocol
 
 
-def _alerts() -> Iterator[tuple[dict, dict]]:
+class _Function(Protocol):
+    def __call__(self, *args: object) -> object: ...
+
+
+def _alerts() -> Iterator[tuple[dict[str, object], dict[str, object]]]:
     """Check missing routes, filtering before deduplication and batch boundaries."""
     events = tuple(
         {"id": key, "level": level, "title": f"  {key} {level}  "}
@@ -28,7 +33,9 @@ def _alerts() -> Iterator[tuple[dict, dict]]:
         )
 
 
-def _booking() -> Iterator[tuple[dict, tuple]]:
+def _booking() -> Iterator[
+    tuple[dict[str, object], tuple[dict[str, object], ...]]
+]:
     """Exercise competing validation errors, touching bookings and capacity ties."""
     rooms = (
         {"name": "C", "capacity": 4, "occupied": ()},
@@ -49,7 +56,7 @@ def _booking() -> Iterator[tuple[dict, tuple]]:
         )
 
 
-def _delivery_cases() -> Iterator[tuple[tuple, int | None]]:
+def _delivery_cases() -> Iterator[tuple[tuple[object, ...], int | None]]:
     """Check lazy limit lookup and delivery of two full batches plus a tail."""
     config = {
         "aliases": {},
@@ -67,7 +74,7 @@ def _delivery_cases() -> Iterator[tuple[tuple, int | None]]:
     yield (batch, dict(config, limit=2)), 2
 
 
-def _scenarios(case: str) -> Iterator[tuple[tuple, int | None]]:
+def _scenarios(case: str) -> Iterator[tuple[tuple[object, ...], int | None]]:
     """Run the pilot scenarios first, including failure on the first callback."""
     cases = {"alerts": _alerts, "booking": _booking}[case]
     for args in cases():
@@ -77,9 +84,13 @@ def _scenarios(case: str) -> Iterator[tuple[tuple, int | None]]:
         yield from _delivery_cases()
 
 
-def _outcome(function: Callable, arguments: tuple, fail_at: int | None) -> tuple:
+def _outcome(
+    function: "_Function",
+    arguments: tuple[object, ...],
+    fail_at: int | None,
+) -> tuple[object, ...]:
     """Include the failing call and any subsequent calls in the ordered trace."""
-    calls = []
+    calls: list[tuple[object, ...]] = []
 
     def record(*values: object) -> None:
         calls.append(values)

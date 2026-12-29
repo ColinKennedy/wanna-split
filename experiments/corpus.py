@@ -30,6 +30,7 @@ import json
 import pathlib
 import re
 import textwrap
+from typing import cast
 
 import inline
 
@@ -55,6 +56,9 @@ class Sample:
     expected: tuple[tuple[int, int], ...]
 
 
+_Member = tuple[ast.Module | ast.ClassDef, ast.FunctionDef]
+
+
 def _body(function: ast.FunctionDef) -> list[ast.stmt]:
     has_docstring = ast.get_docstring(function, clean=False) is not None
     return function.body[has_docstring:]
@@ -62,7 +66,10 @@ def _body(function: ast.FunctionDef) -> list[ast.stmt]:
 
 def _count_lines(function: ast.FunctionDef) -> int:
     body = _body(function)
-    return body[-1].end_lineno - body[0].lineno + 1 if body else 0
+    if not body:
+        return 0
+
+    return cast("int", body[-1].end_lineno) - body[0].lineno + 1
 
 
 def _reserved_names() -> frozenset[str]:
@@ -76,10 +83,12 @@ def _reserved_names() -> frozenset[str]:
     )
 
 
-def _write_reference(entry: tuple, helpers: list[tuple], notes: list[str]) -> str:
+def _write_reference(
+    entry: "_Member", helpers: list["_Member"], notes: list[str]
+) -> str:
     """Put the entry point first, along with the class that it needs."""
     owner, function = entry
-    nodes = [function]
+    nodes: list[ast.stmt] = [function]
     if isinstance(owner, ast.ClassDef):
         methods = [helper for home, helper in helpers if home is owner]
         nodes = [
@@ -155,7 +164,7 @@ def _match_arguments(
     if isinstance(call.func, ast.Attribute) and not is_static:
         formals = formals[1:]
     given = dict(zip(formals, call.args))
-    given.update((keyword.arg, keyword.value) for keyword in call.keywords)
+    given.update((cast("str", keyword.arg), keyword.value) for keyword in call.keywords)
     return {**defaults, **given}
 
 
@@ -176,7 +185,8 @@ def _returned_locals(helper: ast.FunctionDef) -> tuple[str, ...]:
 
 def _own_nodes(function: ast.FunctionDef) -> list[ast.AST]:
     """Walk a function without entering the functions inside of it."""
-    pending, found = list(function.body), []
+    pending: list[ast.AST] = list(function.body)
+    found: list[ast.AST] = []
     while pending:
         node = pending.pop()
         found.append(node)
@@ -196,7 +206,9 @@ def _find_targets(function: ast.FunctionDef, call: ast.Call) -> tuple[str, ...]:
     return ()
 
 
-def _blend(entry: tuple, helper: tuple) -> tuple[tuple, tuple, str | None] | None:
+def _blend(
+    entry: "_Member", helper: "_Member"
+) -> tuple["_Member", "_Member", str | None] | None:
     """Rewrite one helper and its call so that no line is left to connect them.
 
     Returns the new entry point, the new helper and a name for the result if
@@ -207,7 +219,7 @@ def _blend(entry: tuple, helper: tuple) -> tuple[tuple, tuple, str | None] | Non
     (call,) = (
         node for node in ast.walk(caller) if inline._called(node) == function.name
     )
-    given = _match_arguments(function, call)
+    given = _match_arguments(function, cast("ast.Call", call))
     if given is None or any(
         isinstance(node, inline._SCOPES) for node in ast.walk(ast.Module(function.body))
     ):
@@ -233,7 +245,7 @@ def _blend(entry: tuple, helper: tuple) -> tuple[tuple, tuple, str | None] | Non
         values[name] = value
 
     returned = _returned_locals(function)
-    targets = _find_targets(caller, call)
+    targets = _find_targets(caller, cast("ast.Call", call))
     result = None
     ends_in_local = set(returned) & (names.bound - set(given))
     if targets and len(targets) == len(returned) == len(ends_in_local):
@@ -255,7 +267,7 @@ def _blend(entry: tuple, helper: tuple) -> tuple[tuple, tuple, str | None] | Non
         }
     )
     _Substitute(values).visit(ast.Module(function.body))
-    receiver = function.args.args[:1] if isinstance(call.func, ast.Attribute) else []
+    receiver = function.args.args[:1] if isinstance(cast("ast.Call", call).func, ast.Attribute) else []
     is_static = any(
         ast.unparse(item) == "staticmethod" for item in function.decorator_list
     )
@@ -263,15 +275,18 @@ def _blend(entry: tuple, helper: tuple) -> tuple[tuple, tuple, str | None] | Non
     function.args = ast.arguments(
         [], [*receiver, *map(ast.arg, parameters)], None, [], [], None, []
     )
-    call.args = [ast.Name(name, ast.Load()) for name in parameters]
-    call.keywords = []
+    rewritten = cast("ast.Call", call)
+    rewritten.args = [ast.Name(name, ast.Load()) for name in parameters]
+    rewritten.keywords = []
     return (entry[0], caller), (helper[0], function), result
 
 
-def _expand(entry: tuple, helpers: list[tuple]) -> tuple[str, str, dict] | None:
+def _expand(
+    entry: "_Member", helpers: list["_Member"]
+) -> tuple[str, str, dict[str, list[int]]] | None:
     """Inline ``helpers``, naming a result whenever the inliner asks for it."""
-    notes = {}
-    blended = []
+    notes: dict[str, str] = {}
+    blended: list[_Member] = []
     for helper in helpers:
         result = _blend(entry, helper)
         if result is None:
@@ -296,7 +311,9 @@ def _expand(entry: tuple, helpers: list[tuple]) -> tuple[str, str, dict] | None:
             return None
 
 
-def _find_helpers(entry: tuple, functions: list[tuple]) -> list[tuple]:
+def _find_helpers(
+    entry: "_Member", functions: list["_Member"]
+) -> list["_Member"]:
     """List the functions that ``entry`` calls and that could be expanded."""
     owner, function = entry
     calls = collections.Counter(map(inline._called, ast.walk(function)))
@@ -326,7 +343,8 @@ def _sample_module(job: tuple[str, pathlib.Path, frozenset[str]]) -> list[Sample
         name = entry[1].name
         if name in used or len(_body(entry[1])) < _FEWEST_CALLER_STATEMENTS:
             continue
-        kept, best = [], None
+        kept: list[_Member] = []
+        best = None
         for helper in _find_helpers(entry, functions):
             result = _expand(entry, [*kept, helper])
             if result:
@@ -336,7 +354,7 @@ def _sample_module(job: tuple[str, pathlib.Path, frozenset[str]]) -> list[Sample
             continue
         reference, source, expected = best
         used.update([name, *(helper.name for _, helper in kept)])
-        ranges = tuple(sorted(map(tuple, expected.values())))
+        ranges = tuple(sorted((first, last) for first, last in expected.values()))
         samples.append(Sample(f"{module}:{name}", module, source, reference, ranges))
     return samples
 

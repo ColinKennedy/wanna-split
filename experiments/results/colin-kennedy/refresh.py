@@ -8,6 +8,7 @@ import pathlib
 import subprocess
 import sys
 import tempfile
+from typing import NotRequired, TypedDict
 
 _GALLERY = pathlib.Path(__file__).with_name("index.html")
 _RELEASE = _GALLERY.resolve().parents[3] / "target" / "release"
@@ -38,7 +39,32 @@ def _script(html: str, name: str) -> tuple[int, int]:
     return start, end
 
 
-def _module(item: dict) -> str:
+class _Source(TypedDict):
+    lines: list[str]
+    before: NotRequired[str]
+    after: NotRequired[str]
+
+
+class _Item(TypedDict):
+    id: str
+    name: str
+    sha: str
+    lo: int
+    hi: int
+    source: _Source
+
+
+class _Finding(TypedDict):
+    function: str
+    plans: list[list[object]]
+
+
+class _Report(TypedDict):
+    file: str
+    findings: list[_Finding]
+
+
+def _module(item: "_Item") -> str:
     """Recreate the dotted path and line offsets without running the snippet.
 
     wanna-split names classes and enclosing functions alike and analyzes each body
@@ -66,15 +92,18 @@ def _module(item: dict) -> str:
     return "\n" * padding + "\n".join((*shells, *lines)) + "\n"
 
 
-def _analyze(items: dict, binary: pathlib.Path) -> dict:
+def _analyze(
+    items: dict[str, "_Item"], binary: pathlib.Path
+) -> dict[str, list[list[object]]]:
     """Match each original by file and qualified name, ignoring child findings."""
-    plans = {}
+    plans: dict[str, list[list[object]]] = {}
     with tempfile.TemporaryDirectory() as folder:
         for batch in itertools.batched(items, _BATCH_SIZE):
             names = tuple(f"{i}.py" for i in range(len(batch)))
             for uid, name in zip(batch, names, strict=True):
                 path = pathlib.Path(folder) / name
                 path.write_text(_module(items[uid]), encoding="utf-8")
+            command: tuple[str | pathlib.Path, ...]
             command = (binary.resolve(), "--json", "--maximum-plans", "3", *names)
             try:
                 output = subprocess.check_output(command, cwd=folder)
@@ -83,7 +112,7 @@ def _analyze(items: dict, binary: pathlib.Path) -> dict:
                     raise
                 # The CLI signals findings to CI while still writing the report.
                 output = error.output
-            reports = json.loads(output)
+            reports: list[_Report] = json.loads(output)
             for uid, name, report in zip(batch, names, reports, strict=True):
                 if report["file"] != name:
                     raise ValueError(

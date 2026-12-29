@@ -9,6 +9,7 @@ import keyword
 import re
 import tokenize
 from pathlib import Path
+from typing import NotRequired, TypedDict, cast
 
 _HERE = Path(__file__).parent
 _ARMS = ("guided", "unaided")
@@ -16,9 +17,23 @@ _CHOICE = (*_ARMS, "tie")
 _FUNCTIONS = (ast.FunctionDef, ast.AsyncFunctionDef)
 
 
-def _highlight(lines: list[str], source: str) -> list[list]:
+class _Record(TypedDict):
+    slug: str
+    function: str
+    status: str
+    source: str
+    guidance: NotRequired[str]
+    checks: int
+    votes: list[dict[str, object]]
+
+
+class _Data(TypedDict):
+    cases: list[_Record]
+
+
+def _highlight(lines: list[str], source: str) -> list[list[tuple[int, int, str]]]:
     """Map Python tokens to UTF-16 offsets so JS can slice the unmodified lines."""
-    spans: list[list] = [[] for line in lines]
+    spans: list[list[tuple[int, int, str]]] = [[] for line in lines]
     previous = ""
     for token in tokenize.generate_tokens(io.StringIO(source).readline):
         kind = {
@@ -50,7 +65,7 @@ def _highlight(lines: list[str], source: str) -> list[list]:
     return spans
 
 
-def _module(source: str, function: str) -> dict:
+def _module(source: str, function: str) -> dict[str, object]:
     """Find the entry point and preserve full file coordinates, including decorators."""
     lines = source.replace("\r\n", "\n").rstrip("\n").split("\n")
     tree = ast.parse(source)
@@ -61,12 +76,13 @@ def _module(source: str, function: str) -> dict:
     if caller is None:
         raise ValueError(f"Could not find {function}")
     doc = caller.body[0]
+    doc_end = cast("int", doc.end_lineno)
     # Keep the signature and any statement sharing the final line visible.
     fold = (
         ast.get_docstring(caller) is not None
         and doc.lineno > caller.lineno
         and not lines[doc.lineno - 1][: doc.col_offset].strip()
-        and not lines[doc.end_lineno - 1].encode()[doc.end_col_offset :].strip()
+        and not lines[doc_end - 1].encode()[doc.end_col_offset :].strip()
     )
     return {
         "doc": (doc.lineno, doc.end_lineno) if fold else None,
@@ -80,20 +96,21 @@ def _module(source: str, function: str) -> dict:
     }
 
 
-def _case(record: dict) -> dict:
+def _case(record: "_Record") -> dict[str, object]:
     """Keep the source and findings visible even when no valid pair exists."""
     slug = record["slug"]
     if not re.fullmatch(r"[a-zA-Z0-9_.-]+", slug):
         raise ValueError(f"Invalid case slug {slug!r}")
+    values = cast("dict[str, object]", record)
     case = {
-        key: record[key] for key in ("slug", "origin", "function", "status", "note")
+        key: values[key] for key in ("slug", "origin", "function", "status", "note")
     }
     case["source"] = _module(record["source"], record["function"])
     case["guidance"] = record.get("guidance", "")
     if record["status"] != "scored":
         return case
     for arm in _ARMS:
-        case[arm] = _module(record[arm], record["function"])
+        case[arm] = _module(cast("str", values[arm]), record["function"])
     # Stable ordering independent of the grade, including across shared links.
     case["first"] = _ARMS[hashlib.sha256(slug.encode()).digest()[0] % 2]
     case["checks"] = record["checks"]
@@ -107,7 +124,7 @@ def _case(record: dict) -> dict:
     ):
         a, b = first[axis], second[axis]
         outcome = a if a == b else "disagreement"
-        if a not in _CHOICE or b not in _CHOICE or record[key] != outcome:
+        if a not in _CHOICE or b not in _CHOICE or values[key] != outcome:
             raise ValueError(f"Invalid {axis} verdict in {slug}")
         case[key] = outcome
     fields = (
@@ -124,12 +141,13 @@ def _case(record: dict) -> dict:
     return case
 
 
-def build(data: dict) -> str:
+def build(data: "_Data") -> str:
     """Embed only display data, escaping every less-than sign in the JSON payload."""
     cases = [_case(item) for item in data["cases"]]
     if not cases or len({item["slug"] for item in cases}) != len(cases):
         raise ValueError("Expected one or more unique cases")
-    report = {key: data[key] for key in ("editor", "judge", "style")}
+    settings = cast("dict[str, object]", data)
+    report = {key: settings[key] for key in ("editor", "judge", "style")}
     report["cases"] = cases
     report["license"] = (_HERE.parent / "holdout" / "stdlib" / "LICENSE.txt").read_text(
         encoding="utf8"

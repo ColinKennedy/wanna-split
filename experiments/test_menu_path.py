@@ -5,10 +5,10 @@ from __future__ import annotations
 import hashlib
 import json
 import unittest
-from types import CodeType
-from typing import Protocol, TypedDict, cast
 from dataclasses import dataclass
 from pathlib import Path
+from types import CodeType
+from typing import Protocol, TypedDict, cast
 
 _REVISIONS = Path(__file__).parent / "results" / "colin-kennedy" / "revisions.json"
 
@@ -181,7 +181,7 @@ class MenuHost:
         self.record("resolve", ref)
         return self.refs.get(ref)
 
-    def root(self, receiver: "MenuHost", ref: str | None) -> list[Item]:
+    def root(self, receiver: MenuHost, ref: str | None) -> list[Item]:
         """Record the root lookup."""
         self.record("root", receiver is self, ref)
         if ref is not None:

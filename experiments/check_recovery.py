@@ -21,10 +21,14 @@ import pathlib
 import re
 import runpy
 import sys
+import types
 import typing
 from unittest import mock
 
 import inline
+
+if typing.TYPE_CHECKING:
+    from _typeshed import TraceFunction
 
 _IDENTITY = re.compile(r" id='\d+'| at 0x[0-9A-Fa-f]+")
 _NO_LINES: frozenset[int] = frozenset()
@@ -43,9 +47,19 @@ def _show(value: object) -> str:
     return _IDENTITY.sub("", repr(value))
 
 
+class _Function(typing.Protocol):
+    def __call__(self, *args: object) -> object: ...
+
+
+class _Prepare(typing.Protocol):
+    def __call__(
+        self, events: mock.Mock, scenario: object
+    ) -> tuple[tuple[object, ...], dict[str, object]]: ...
+
+
 def _load(
-    path: pathlib.Path, environment: collections.abc.Mapping
-) -> collections.abc.Callable:
+    path: pathlib.Path, environment: collections.abc.Mapping[str, object]
+) -> "_Function":
     """Find the entry point, bound to an instance or a class if it needs one."""
     names = runpy.run_path(str(path), init_globals=dict(environment))
     first = next(
@@ -54,25 +68,31 @@ def _load(
         if isinstance(node, (ast.FunctionDef, ast.ClassDef))
     )
     if isinstance(first, ast.FunctionDef):
-        return names[first.name]
-    owner = names[first.name]
-    instance = owner.__new__(owner)
-    for key, value in environment.get("self", {}).items():
+        return typing.cast("_Function", names[first.name])
+    owner = typing.cast("type", names[first.name])
+    new = typing.cast("collections.abc.Callable[[type], object]", owner.__new__)
+    instance = new(owner)
+    state = typing.cast("dict[str, object]", environment.get("self", {}))
+    for key, value in state.items():
         setattr(instance, key, value)
     method = next(node for node in first.body if isinstance(node, ast.FunctionDef))
-    return getattr(instance, method.name)
+    return typing.cast("_Function", getattr(instance, method.name))
 
 
 def _observe(
-    path: pathlib.Path, prepare: collections.abc.Callable, scenario: object
+    path: pathlib.Path,
+    prepare: "_Prepare",
+    scenario: object,
 ) -> tuple[_Observation, frozenset[int]]:
     """Run one scenario and collect the lines of ``path`` that it reached."""
     events = mock.Mock()
     arguments, environment = prepare(events, scenario)
     function = _load(path, environment)
-    lines = set()
+    lines: set[int] = set()
 
-    def trace(frame: typing.Any, event: str, _: object) -> typing.Any:
+    def trace(
+        frame: types.FrameType, event: str, _: object
+    ) -> "TraceFunction | None":
         if frame.f_code.co_filename != str(path):
             return None
         if event == "line":

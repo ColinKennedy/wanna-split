@@ -3,6 +3,8 @@
 import ast
 import pathlib
 import unittest
+from types import SimpleNamespace
+from typing import cast
 from unittest.mock import Mock, call
 
 # mypy checks only the flat imports, see [tool.mypy].
@@ -20,17 +22,19 @@ _RELATIVE = ("x/../test.py", "/src")
 _DIRECTORY_SEPARATOR = "/"
 
 
-def _prepare(events: Mock, args: tuple, failure: str) -> tuple:
+def _prepare(
+    events: Mock, args: tuple[str, ...], failure: str
+) -> "checks._Prepared":
     """Trace path arithmetic alongside the existing fake filesystem calls."""
-    args, bindings, state = checks._expand(events, *args)
-    path = bindings["os"].path
+    prepared, bindings, state = checks._expand(events, *args)
+    path = cast("SimpleNamespace", bindings["os"]).path
     for name in ("isabs", "join", "normpath"):
         operation = getattr(events, name)
         operation.side_effect = (
             OSError(name) if name == failure else getattr(path, name)
         )
         setattr(path, name, operation)
-    return args, bindings, state
+    return prepared, bindings, state
 
 
 _CASE = checks._Case(

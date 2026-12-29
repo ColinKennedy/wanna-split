@@ -13,7 +13,9 @@ import pathlib
 import urllib.request
 import zipfile
 from collections import Counter
+from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
+from typing import cast
 
 # mypy checks only the flat imports, see [tool.mypy].
 _IN_PACKAGE = bool(__package__)
@@ -25,6 +27,9 @@ else:
 
 _WORK = pathlib.Path(__file__).resolve().parents[1] / "runs" / "fresh-python"
 _SOURCES = _WORK / "sources"
+_Plans = list[list["cli_report.OperationReport"]]
+_Findings = dict[pathlib.Path, list["cli_report.Finding"]]
+
 _SIZES = ((12, 19), (20, 34), (35, 60))
 _EXCLUDED = frozenset(("tests", "test", "_vendor", "vendor", "examples", "fixtures"))
 _SEED = "rtb-fresh-python-1"
@@ -169,7 +174,9 @@ class Example:
     rank: str
 
 
-def _definitions(tree: ast.AST, prefix: tuple[str, ...] = (), *, survey=False):
+def _definitions(
+    tree: ast.AST, prefix: tuple[str, ...] = (), *, survey: bool = False
+) -> Iterator[tuple[str, ast.FunctionDef | ast.AsyncFunctionDef]]:
     """Match wanna-split's dotted names. Only the survey includes nested and async functions."""
     for node in ast.iter_child_nodes(tree):
         scope = prefix
@@ -198,7 +205,7 @@ def _files(project: Project) -> tuple[pathlib.Path, ...]:
     return paths
 
 
-def _examples(project: Project):
+def _examples(project: Project) -> Iterator[Example]:
     """Measure nonblank, noncomment body lines outside the docstring."""
     folder = _SOURCES / project.name / project.commit
     for path in _files(project):
@@ -208,12 +215,13 @@ def _examples(project: Project):
         for name, node in _definitions(ast.parse(text, relative)):
             first = node.body[0].lineno
             if ast.get_docstring(node) is not None:
-                first = node.body[0].end_lineno + 1
+                first = cast("int", node.body[0].end_lineno) + 1
+            end = cast("int", node.end_lineno)
             size = sum(
                 bool(line.strip()) and not line.lstrip().startswith("#")
-                for line in lines[first - 1 : node.end_lineno]
+                for line in lines[first - 1 : end]
             )
-            if not 12 <= size <= 60 or node.end_lineno - node.lineno >= 120:
+            if not 12 <= size <= 60 or end - node.lineno >= 120:
                 continue
             key = f"{_SEED}:{project.name}:{project.commit}:{relative}:{name}:{node.lineno}"
             rank = hashlib.sha256(key.encode()).hexdigest()
@@ -223,7 +231,7 @@ def _examples(project: Project):
                 relative,
                 name,
                 node.lineno,
-                node.end_lineno,
+                end,
                 size,
                 rank,
             )
@@ -254,9 +262,11 @@ def _path(row: Example) -> pathlib.Path:
     return _SOURCES / row.project / row.commit / row.path
 
 
-def _findings(binary: pathlib.Path, paths: tuple[pathlib.Path, ...], maximum: int):
+def _findings(
+    binary: pathlib.Path, paths: tuple[pathlib.Path, ...], maximum: int
+) -> _Findings:
     """Run wanna-split on complete files and require one report per path in input order."""
-    findings = {}
+    findings: _Findings = {}
     for batch in itertools.batched(paths, 12):
         reports = cli_report.lint(
             (binary.resolve(), "--json", "--maximum-plans", str(maximum), *batch)
@@ -268,7 +278,9 @@ def _findings(binary: pathlib.Path, paths: tuple[pathlib.Path, ...], maximum: in
     return findings
 
 
-def _match(findings, path, function, lo, hi):
+def _match(
+    findings: _Findings, path: pathlib.Path, function: str, lo: int, hi: int
+) -> _Plans:
     """Disambiguate repeated names using the first plan's source range."""
     matches = tuple(
         item["plans"]
@@ -281,7 +293,9 @@ def _match(findings, path, function, lo, hi):
     return matches[0] if matches else []
 
 
-def _plans(binary: pathlib.Path, candidates: tuple[Example, ...]) -> dict:
+def _plans(
+    binary: pathlib.Path, candidates: tuple[Example, ...]
+) -> dict[str, _Plans]:
     """Keep up to three alternatives for each eligible review item."""
     findings = _findings(binary, tuple(sorted({_path(row) for row in candidates})), 3)
     return {
@@ -290,9 +304,14 @@ def _plans(binary: pathlib.Path, candidates: tuple[Example, ...]) -> dict:
     }
 
 
-def _review_items(candidates, chosen, plans, projects=_PROJECTS):
+def _review_items(
+    candidates: tuple[Example, ...],
+    chosen: tuple[Example, ...],
+    plans: dict[str, _Plans],
+    projects: tuple[Project, ...] = _PROJECTS,
+) -> tuple[Example, ...]:
     """Keep two extra recommendations per project out of the independent sample."""
-    extra = []
+    extra: list[Example] = []
     for project in projects:
         remaining = (
             row
@@ -303,7 +322,9 @@ def _review_items(candidates, chosen, plans, projects=_PROJECTS):
     return tuple(sorted((*chosen, *extra), key=lambda row: row.rank))
 
 
-def _blind_sources(examples: tuple[Example, ...], folder: pathlib.Path, start=1) -> int:
+def _blind_sources(
+    examples: tuple[Example, ...], folder: pathlib.Path, start: int = 1
+) -> int:
     """Give readers only anonymous IDs, line numbers and the original Python."""
     directory = folder / "blind"
     directory.mkdir(exist_ok=True)
@@ -320,13 +341,20 @@ def _blind_sources(examples: tuple[Example, ...], folder: pathlib.Path, start=1)
     return index + 1
 
 
-def _analyze(candidates, chosen, binary, previous, projects, folder):
+def _analyze(
+    candidates: tuple[Example, ...],
+    chosen: tuple[Example, ...],
+    binary: pathlib.Path,
+    previous: pathlib.Path | None,
+    projects: tuple[Project, ...],
+    folder: pathlib.Path,
+) -> None:
     """Save findings separately from the source-only selection and blind reviews."""
     current = _plans(binary, candidates)
     selected = _review_items(candidates, chosen, current, projects)
     prior = _plans(previous, candidates) if previous else None
-    comparisons = ()
-    results = {
+    comparisons: tuple[Example, ...] = ()
+    results: dict[str, object] = {
         "snapshot": hashlib.sha256(binary.read_bytes()).hexdigest(),
         "plans": current,
         "previous": prior,
@@ -356,11 +384,16 @@ def _analyze(candidates, chosen, binary, previous, projects, folder):
         )
 
 
-def _first_plans(findings, path, definitions):
+def _first_plans(
+    findings: _Findings,
+    path: pathlib.Path,
+    definitions: tuple[tuple[str, ast.FunctionDef | ast.AsyncFunctionDef], ...],
+) -> dict[tuple[str, int], list[cli_report.OperationReport]]:
     """Index by definition line so a moved split still counts as one change."""
-    plans = {}
+    plans: dict[tuple[str, int], list[cli_report.OperationReport]] = {}
     for name, node in definitions:
-        matches = _match(findings, path, name, node.lineno, node.end_lineno)
+        end = cast("int", node.end_lineno)
+        matches = _match(findings, path, name, node.lineno, end)
         if matches:
             plans[name, node.lineno] = matches[0]
     if len(plans) != len(findings[path]):
@@ -368,14 +401,16 @@ def _first_plans(findings, path, definitions):
     return plans
 
 
-def _survey_project(project: Project, previous: pathlib.Path, binary: pathlib.Path):
+def _survey_project(
+    project: Project, previous: pathlib.Path, binary: pathlib.Path
+) -> tuple[dict[str, int], tuple[dict[str, object], ...]]:
     """Count all definitions, including those with no recommendation from either build."""
     paths = _files(project)
     folder = _SOURCES / project.name / project.commit
     before = _findings(previous, paths, 1)
     after = _findings(binary, paths, 1)
     count = 0
-    changes = []
+    changes: list[dict[str, object]] = []
     for path in paths:
         tree = ast.parse(path.read_bytes(), filename=str(path))
         definitions = tuple(_definitions(tree, survey=True))
@@ -414,8 +449,8 @@ def _survey(
 ) -> None:
     """Keep the comparison of all definitions separate from the blind review files."""
     projects = {}
-    totals = Counter()
-    changes = []
+    totals: Counter[str] = Counter()
+    changes: list[dict[str, object]] = []
     for project in repositories:
         counts, changed = _survey_project(project, previous, binary)
         projects[project.name] = {"commit": project.commit, **counts}
@@ -479,7 +514,9 @@ def main(argv: tuple[str, ...] | None = None) -> None:
         parser.error("--previous requires --binary")
     if options.survey and not (options.binary and options.previous):
         parser.error("--survey requires --binary and --previous")
-    projects = _SURVEY_PROJECTS if options.survey else _PROJECTS
+    projects: tuple[Project, ...] = (
+        _SURVEY_PROJECTS if options.survey else _PROJECTS
+    )
     folder = _WORK
     if options.batch != "first":
         projects = _SECOND if options.batch == "second" else _THIRD

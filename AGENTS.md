@@ -14,3 +14,4 @@ version](documentation/designs/releases.md) and commit the updated lockfile.
 - `cargo clippy --all-targets -- -D warnings`
 - `cargo test`
 - `ruff check .`
+- `mypy`, then `MYPYPATH=. mypy -m experiments.holdout.study -m experiments.holdout.test_study -m experiments.results.holdout_export`
