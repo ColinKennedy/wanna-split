@@ -1,7 +1,8 @@
 """Compare the reviewed merge edits at constructor and callback boundaries."""
 
+from collections.abc import Callable, Sequence
 from types import CodeType, SimpleNamespace
-from typing import NamedTuple
+from typing import NamedTuple, cast
 
 
 class Case(NamedTuple):
@@ -27,18 +28,18 @@ COPYING_SETTER = Case("copying setter", 1, 2, copy_on_store=True)
 class Observation(NamedTuple):
     """Save ordered calls and state even on a partial failure."""
 
-    events: tuple
-    outcome: tuple
-    published: tuple
-    padded: tuple
-    constructed: tuple
+    events: tuple[tuple[object, ...], ...]
+    outcome: tuple[object, ...]
+    published: tuple[tuple[str, object], ...]
+    padded: tuple[object, ...]
+    constructed: tuple[object, ...]
 
 
 class _Injected(RuntimeError):
     pass
 
 
-def _freeze(value):
+def _freeze(value: object) -> object:
     if isinstance(value, SimpleNamespace):
         return tuple((key, _freeze(item)) for key, item in vars(value).items())
     if isinstance(value, (tuple, list)):
@@ -49,15 +50,18 @@ def _freeze(value):
 class _CopyingTable(SimpleNamespace):
     """A separate sensitivity check for replacing a local alias with a field read."""
 
-    def __setattr__(self, name, value):
-        super().__setattr__(name, value.copy() if name == "PairValueRecord" else value)
+    def __setattr__(self, name: str, value: object) -> None:
+        if name == "PairValueRecord":
+            value = list(cast("list[object]", value))
+
+        super().__setattr__(name, value)
 
 
 def observe(program: CodeType, case: Case, fail_at: int = 0) -> Observation:
     """Raise before event fail_at (one-based), or run through the final callback at zero."""
-    events = []
-    constructed = []
-    padded = []
+    events: list[tuple[object, ...]] = []
+    constructed: list[SimpleNamespace] = []
+    padded: list[list[object]] = []
     table = _CopyingTable if case.copy_on_store else SimpleNamespace
     output = table(_firstGlyph="Z", PairValueRecord=["old"], PairValueCount=1)
     # B falls back to an effective pair. A has no fallback. C belongs to both.
@@ -76,12 +80,14 @@ def observe(program: CodeType, case: Case, fail_at: int = 0) -> Observation:
         )
     )
 
-    def event(*args):
-        events.append(_freeze(args))
+    def event(*args: object) -> None:
+        events.append(cast("tuple[object, ...]", _freeze(args)))
         if len(events) == fail_at:
             raise _Injected(f"{fail_at} {args[0]}")
 
-    def align(font, names, records):
+    def align(
+        font: object, names: Sequence[Sequence[str]], records: Sequence[Sequence[object]]
+    ) -> tuple[list[str], list[list[object]]]:
         event("align", font, names, records)
         glyphs = sorted({glyph for row in names for glyph in row})
         for keys, row in zip(names, records, strict=True):
@@ -89,23 +95,25 @@ def observe(program: CodeType, case: Case, fail_at: int = 0) -> Observation:
             padded.append([pairs.get(glyph) for glyph in glyphs])
         return glyphs, padded
 
-    def pair():
+    def pair() -> SimpleNamespace:
         event("pair", len(constructed))
         record = SimpleNamespace(serial=len(constructed))
         constructed.append(record)
         return record
 
-    def value(fmt, src="omitted"):
+    def value(fmt: object, src: object = "omitted") -> tuple[object, object]:
         event("value", fmt, src)
         return fmt, src
 
-    def lookup(owner, subtable, first, second):
+    def lookup(
+        owner: object, subtable: str, first: str, second: str
+    ) -> SimpleNamespace | None:
         event("lookup", owner is merger, subtable, first, second)
         if subtable == "left" and second == "B":
             return SimpleNamespace(Value1=7)
         return None
 
-    def merge_lists(records, aligned):
+    def merge_lists(records: list[SimpleNamespace], aligned: object) -> None:
         event(
             "merge",
             records is output.PairValueRecord,
@@ -133,11 +141,18 @@ def observe(program: CodeType, case: Case, fail_at: int = 0) -> Observation:
     exec(program, namespace)  # noqa: S102
     tables = [SimpleNamespace(PairValueRecord=row) for row in rows]
     try:
-        result = namespace["merge"](merger, output, tables)
+        merge = cast(
+            "Callable[[object, object, object], object]", namespace["merge"]
+        )
+        result = merge(merger, output, tables)
     except _Injected as error:
-        outcome = type(error).__name__, str(error)
+        outcome: tuple[object, ...] = type(error).__name__, str(error)
     else:
         outcome = "return", _freeze(result)
     return Observation(
-        tuple(events), outcome, _freeze(output), _freeze(padded), _freeze(constructed)
+        tuple(events),
+        outcome,
+        cast("tuple[tuple[str, object], ...]", _freeze(output)),
+        cast("tuple[object, ...]", _freeze(padded)),
+        cast("tuple[object, ...]", _freeze(constructed)),
     )

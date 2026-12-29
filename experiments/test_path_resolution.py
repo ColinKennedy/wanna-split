@@ -5,7 +5,10 @@ import pathlib
 import unittest
 from unittest.mock import Mock, call
 
-if __package__:
+# mypy checks only the flat imports, see [tool.mypy].
+_IN_PACKAGE = bool(__package__)
+
+if _IN_PACKAGE:
     from .holdout.rez import checks
 else:
     from holdout.rez import checks

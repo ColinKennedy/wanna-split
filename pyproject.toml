@@ -36,3 +36,19 @@ extend-select = ["D"]
 
 [tool.ruff.lint.pydocstyle]
 convention = "google"
+
+[tool.mypy]
+strict = true
+disallow_any_explicit = true
+disallow_any_unimported = true
+explicit_package_bases = true
+# Some scripts also run as modules of the `experiments` package.
+always_false = ["_IN_PACKAGE"]
+mypy_path = ["experiments", "experiments/results", ".github/scripts"]
+files = [".github/scripts", "experiments"]
+exclude = [
+    "^experiments/cases/",
+    "^experiments/holdout/[^/]+/[^/]+/source\\.py$",
+    # These run only as package modules. CI checks them with a second command.
+    "^experiments/(holdout/study|holdout/test_study|results/holdout_export)\\.py$",
+]

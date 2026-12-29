@@ -1,8 +1,10 @@
 """Compare VersionCommand.handle traces on the inspected source and four edits."""
 
+from collections.abc import Callable
 from dataclasses import dataclass
 from itertools import product
 from types import CodeType, MappingProxyType, SimpleNamespace
+from typing import Protocol, cast
 
 _BUILTINS = MappingProxyType(
     {
@@ -54,18 +56,32 @@ CASES = (
 class Observation:
     """Save ordered calls and state even on a partial failure."""
 
-    outcome: tuple
-    events: tuple
+    outcome: tuple[object, ...]
+    events: tuple[tuple[object, ...], ...]
     messages: tuple[str, ...]
-    document: tuple
-    writes: tuple
+    document: tuple[object, ...]
+    writes: tuple[tuple[object, ...], ...]
 
 
 class Injected(Exception):
     """Fail just before the selected callback takes effect."""
 
 
-def _snapshot(table: dict) -> tuple:
+class _Record(Protocol):
+    def __call__(self, *event: object) -> None: ...
+
+
+class _Command(Protocol):
+    argument: Callable[[str], object]
+    option: Callable[[str], object]
+    increment_version: Callable[[str, str, bool], object]
+    line: Callable[[str], None]
+    poetry: SimpleNamespace
+
+    def handle(self) -> object: ...
+
+
+def _snapshot(table: dict[str, object]) -> tuple[object, ...]:
     """Keep table identities and field values at this point in the trace."""
     fields = tuple(
         (key, _snapshot(value) if isinstance(value, dict) else value)
@@ -74,23 +90,23 @@ def _snapshot(table: dict) -> tuple:
     return getattr(table, "label", "copy"), fields
 
 
-def _document(layout: str, record) -> dict:
+def _document(layout: str, record: "_Record") -> dict[str, object]:
     """Make fresh metadata with optional fields and a shared-table case."""
 
-    class Table(dict):
-        def __init__(self, label, **fields):
+    class Table(dict[str, object]):
+        def __init__(self, label: str, **fields: object) -> None:
             super().__init__(fields)
             self.label = label
 
-        def get(self, key, default=None):
+        def get(self, key: str, default: object = None) -> object:
             record("get", self.label, key)
             return super().get(key, default)
 
-        def __contains__(self, key):
+        def __contains__(self, key: object) -> bool:
             record("contains", self.label, key)
             return super().__contains__(key)
 
-        def __setitem__(self, key, value):
+        def __setitem__(self, key: str, value: object) -> None:
             record("set", self.label, key, value)
             super().__setitem__(key, value)
 
@@ -119,9 +135,11 @@ def _document(layout: str, record) -> dict:
 
 def observe(program: CodeType, case: Case, fail_at: int = 0) -> Observation:
     """Run one verified command with fresh inputs, retaining partial state on failure."""
-    events, messages, writes = [], [], []
+    events: list[tuple[object, ...]] = []
+    messages: list[str] = []
+    writes: list[tuple[object, ...]] = []
 
-    def record(*event):
+    def record(*event: object) -> None:
         events.append(event)
         if len(events) == fail_at:
             raise Injected(event[0])
@@ -133,51 +151,51 @@ def observe(program: CodeType, case: Case, fail_at: int = 0) -> Observation:
         "next-phase": case.next_phase,
     }
 
-    def write(content):
+    def write(content: dict[str, object]) -> None:
         state = _snapshot(content)
         record("write", content is document, state)
         writes.append(state)
 
-    def respond(result, *event):
+    def respond(result: object, *event: object) -> object:
         record(*event)
         return result
 
-    def line(message):
+    def line(message: str) -> None:
         record("line", message)
         messages.append(message)
 
     class Version:
-        def __init__(self, text):
+        def __init__(self, text: str) -> None:
             self.value = text
             if not case.trace_text:
                 self.text = text
 
-        def __getattr__(self, name):
+        def __getattr__(self, name: str) -> object:
             if name == "text":
                 return respond(self.value, "version.text")
             raise AttributeError(name)
 
-        def to_string(self):
+        def to_string(self) -> object:
             return respond(self.value, "version.to_string")
 
-        def __str__(self):
-            return respond(self.value, "version.__str__")
+        def __str__(self) -> str:
+            return cast("str", respond(self.value, "version.__str__"))
 
-    def increment(current, requested, phase):
+    def increment(current: str, requested: str, phase: bool) -> Version:
         record("increment", current, requested, phase)
         return Version("1.2.4rc1" if phase else "1.2.4")
 
     package = SimpleNamespace(pretty_name="demo", pretty_version="1.2.3")
 
     class Poetry(SimpleNamespace):
-        def __getattr__(self, name):
+        def __getattr__(self, name: str) -> object:
             if name == "package":
                 return respond(package, "poetry.package")
             raise AttributeError(name)
 
     namespace = {"__builtins__": _BUILTINS, "__name__": "reviewed"}
     exec(program, namespace)  # noqa: S102
-    command = namespace["VersionCommand"]()
+    command = cast("Callable[[], _Command]", namespace["VersionCommand"])()
     command.argument = lambda key: respond(case.request, "argument", key)
     command.option = lambda key: respond(options[key], "option", key)
     command.increment_version = increment
@@ -189,7 +207,7 @@ def observe(program: CodeType, case: Case, fail_at: int = 0) -> Observation:
         command.poetry.package = package
     try:
         result = command.handle()
-        outcome = ("return", type(result).__name__, result)
+        outcome: tuple[object, ...] = ("return", type(result).__name__, result)
     except Injected as error:
         outcome = ("raise", type(error).__name__, str(error))
     return Observation(

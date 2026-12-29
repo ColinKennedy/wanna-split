@@ -5,7 +5,10 @@ from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
 
-if __package__:
+# mypy checks only the flat imports, see [tool.mypy].
+_IN_PACKAGE = bool(__package__)
+
+if _IN_PACKAGE:
     from .export import _OUTPUT, _RUNS, _TRIALS
 else:
     from export import _OUTPUT, _RUNS, _TRIALS

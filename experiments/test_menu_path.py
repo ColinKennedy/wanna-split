@@ -5,14 +5,15 @@ from __future__ import annotations
 import hashlib
 import json
 import unittest
-from collections.abc import Callable
+from types import CodeType
+from typing import Protocol, TypedDict, cast
 from dataclasses import dataclass
 from pathlib import Path
 
 _REVISIONS = Path(__file__).parent / "results" / "colin-kennedy" / "revisions.json"
 
 
-def _reviewed_programs():
+def _reviewed_programs() -> tuple[CodeType, ...]:
     """Run only the three copies reviewed with the gallery, never a fresh model reply."""
     (pair,) = json.loads(_REVISIONS.read_bytes())["trials"]["ce577d"]
     source = pair["baselineRequest"].removeprefix(
@@ -76,23 +77,55 @@ class Injected(Exception):
     """Stop at a particular callback before applying its effects."""
 
 
+class _Record(Protocol):
+    def __call__(self, *event: object) -> None: ...
+
+
+class _Entry(TypedDict, total=False):
+    text: str
+    enabled: bool
+    separator: bool
+    submenu: bool
+    checked: bool
+
+
+class _Result(TypedDict):
+    checked: object
+    path: object
+
+
+class _Outcome(TypedDict, total=False):
+    error: str
+    args: tuple[object, ...]
+    result: _Result
+    calls: list[tuple[object, ...]]
+    triggers: list[str]
+    checked: list[str]
+
+
+class _MenuPath(Protocol):
+    def __call__(
+        self, quick: object, host: object, ref: str | None, path: str, action: str
+    ) -> _Result: ...
+
+
 @dataclass(frozen=True)
 class Item:
     """A fake menu item that records each access."""
     key: str
-    record: Callable[..., None]
+    record: _Record
     title: str = ""
     text: str = ""
     items: tuple[Item, ...] | None = None
     sub: Item | str | None = None
 
-    def property(self, name):
+    def property(self, name: str) -> str:
         """Record the read and return the title or text."""
         self.record("property", self.key, name)
         return {"title": self.title, "text": self.text}[name]
 
 
-def _menu_tree(record: Callable[..., None]) -> tuple[Item, Item]:
+def _menu_tree(record: _Record) -> tuple[Item, Item]:
     """Give File duplicate labels and nested menus, and leave Edit empty."""
     export = Item("export", record, "Export", items=(Item("png", record, text="PNG"),))
     file = Item(
@@ -122,9 +155,9 @@ class MenuHost:
     def __init__(self, failure: int | None):
         """Raise at the access numbered `failure`."""
         self.failure = failure
-        self.calls = []
-        self.triggers = []
-        self.checked = set()
+        self.calls: list[tuple[object, ...]] = []
+        self.triggers: list[str] = []
+        self.checked: set[str] = set()
         self.quick = object()
         self.file, self.edit = _menu_tree(self.record)
         self.refs = {
@@ -132,23 +165,23 @@ class MenuHost:
             **{key: Item(key, self.record) for key in ("bar", "empty", "popup")},
         }
 
-    def record(self, *event):
+    def record(self, *event: object) -> None:
         """Log an event and fail if it is the chosen one."""
         self.calls.append(event)
         if len(self.calls) == self.failure:
             raise Injected(self.failure)
 
-    def resolve_or_raise(self, ref):
+    def resolve_or_raise(self, ref: str) -> Item:
         """Look up a reference that must exist."""
         self.record("resolve_or_raise", ref)
         return self.refs[ref]
 
-    def resolve(self, ref):
+    def resolve(self, ref: str) -> Item | None:
         """Look up a reference that may be missing."""
         self.record("resolve", ref)
         return self.refs.get(ref)
 
-    def root(self, receiver, ref):
+    def root(self, receiver: "MenuHost", ref: str | None) -> list[Item]:
         """Record the root lookup."""
         self.record("root", receiver is self, ref)
         if ref is not None:
@@ -159,36 +192,36 @@ class MenuHost:
                 return []
         return [self.file, self.edit]
 
-    def clean(self, text):
+    def clean(self, text: str) -> str:
         """Drop mnemonic markers from a title."""
         self.record("clean", text)
         return str(text or "").replace("&", "").strip()
 
-    def is_menu(self, item):
+    def is_menu(self, item: Item) -> bool:
         """Tell whether an item has children."""
         self.record("is_menu", item.key)
         return item.items is not None
 
-    def children(self, menu):
+    def children(self, menu: Item) -> list[Item]:
         """List a menu's children."""
         self.record("children", menu.key)
-        return list(menu.items)
+        return list(cast("tuple[Item, ...]", menu.items))
 
-    def qml(self, item, name):
+    def qml(self, item: Item, name: str) -> Item | str | None:
         """Return the submenu stored on an item."""
         self.record("qml", item.key, name)
         return item.sub
 
-    def qml_object(self, item, name):
+    def qml_object(self, item: Item, name: str) -> Item | None:
         """Return the submenu as a QML object."""
         self.record("qml_object", item.key, name)
         sub = self.qml(item, name)
         return sub if isinstance(sub, Item) else None
 
-    def describe(self, item):
+    def describe(self, item: Item) -> _Entry:
         """Summarize one item."""
         self.record("describe", item.key)
-        entry = {
+        entry: _Entry = {
             "text": self.clean(item.text or item.title),
             "enabled": item.key != "disabled",
             "separator": item.key == "separator",
@@ -198,19 +231,21 @@ class MenuHost:
             entry["checked"] = item.key in self.checked
         return entry
 
-    def entries(self, menu):
+    def entries(self, menu: Item) -> list[_Entry]:
         """Summarize every child of a menu."""
         self.record("entries", menu.key)
         return [self.describe(child) for child in self.children(menu)]
 
-    def reply(self, path, entry):
+    def reply(
+        self, path: list[str], entry: dict[str, object]
+    ) -> dict[str, object]:
         """Build the reply for a path."""
         self.record("reply", tuple(path), tuple(entry.items()))
         return dict(
             ok=True, path=path, **{k: v for k, v in entry.items() if k != "submenu"}
         )
 
-    def trigger(self, receiver, item):
+    def trigger(self, receiver: object, item: Item) -> None:
         """Activate an item."""
         self.record("trigger", receiver is self.quick, item.key)
         if item.key == "separator":
@@ -222,7 +257,7 @@ class MenuHost:
         self.triggers.append(item.key)
         self.record("pump", item.key)
 
-    def load_menu_path(self, code):
+    def load_menu_path(self, code: CodeType) -> _MenuPath:
         """Bind the reviewed snippet to this host without importing the project."""
         scope = {
             "__builtins__": {
@@ -243,25 +278,25 @@ class MenuHost:
             "_entry_reply": self.reply,
         }
         exec(code, scope)  # noqa: S102
-        return scope["menu_path"]
+        return cast("_MenuPath", scope["menu_path"])
 
 
-def _probe(code, case, failure):
+def _probe(code: CodeType, case: Case, failure: int | None) -> _Outcome:
     """Capture the reply or error and all effects up to that point."""
     host = MenuHost(failure)
     menu_path = host.load_menu_path(code)
     try:
         result = menu_path(host.quick, host, case.ref, case.path, case.action)
     except (ValueError, KeyError, Injected) as error:
-        outcome = {"error": type(error).__name__, "args": error.args}
+        outcome: _Outcome = {"error": type(error).__name__, "args": error.args}
     else:
         outcome = {"result": result}
-    return dict(
+    return {
         **outcome,
-        calls=host.calls,
-        triggers=host.triggers,
-        checked=sorted(host.checked),
-    )
+        "calls": host.calls,
+        "triggers": host.triggers,
+        "checked": sorted(host.checked),
+    }
 
 
 class MenuPathTests(unittest.TestCase):

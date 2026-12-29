@@ -10,7 +10,10 @@ import textwrap
 import unittest
 from unittest import mock
 
-if __package__:
+# mypy checks only the flat imports, see [tool.mypy].
+_IN_PACKAGE = bool(__package__)
+
+if _IN_PACKAGE:
     from . import fresh_sample
 else:
     import fresh_sample

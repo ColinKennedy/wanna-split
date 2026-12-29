@@ -13,7 +13,10 @@ import types
 import unittest
 from unittest import mock
 
-if __package__:
+# mypy checks only the flat imports, see [tool.mypy].
+_IN_PACKAGE = bool(__package__)
+
+if _IN_PACKAGE:
     from . import cli_report
 else:
     import cli_report

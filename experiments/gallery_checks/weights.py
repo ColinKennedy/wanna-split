@@ -1,7 +1,8 @@
 """Compare reviewed minimal_branching edits using observable graph operations."""
 
+from collections.abc import Iterable, Iterator
 from types import CodeType, SimpleNamespace
-from typing import NamedTuple
+from typing import NamedTuple, Protocol, cast
 
 _MISSING = object()
 
@@ -10,7 +11,7 @@ class Case(NamedTuple):
     """Supply the inputs for a fresh call to the original or a rewrite."""
 
     label: str
-    weights: tuple
+    weights: tuple[object, ...]
     result: str = "distinct"
     nodes: int = 5
     attr: str = "weight"
@@ -47,77 +48,102 @@ CASES = (
 class Observation(NamedTuple):
     """Save ordered calls and state even on a partial failure."""
 
-    events: tuple
-    outcome: tuple
-    graphs: tuple
+    events: tuple[tuple[object, ...], ...]
+    outcome: tuple[str, ...]
+    graphs: tuple[tuple[object, ...], ...]
 
 
 class Injected(RuntimeError):
     """Stop at a specific operation, before applying its effects."""
 
 
+class _Branching(Protocol):
+    def __call__(
+        self,
+        graph: object,
+        *,
+        attr: str = ...,
+        default: float = ...,
+        preserve_attrs: bool = ...,
+        partition: str | None = ...,
+    ) -> object: ...
+
+
 def observe(program: CodeType, case: Case, fail_at: int = 0) -> Observation:
     """Trace one call from fresh state. Edge IDs expose shared attribute dictionaries."""
-    events, graphs = [], []
+    events: list[tuple[object, ...]] = []
 
-    def record(*event):
+    def record(*event: object) -> None:
         events.append(event)
         if len(events) == fail_at:
             raise Injected(fail_at)
 
-    class Data(dict):
-        def __init__(self, key, values):
+    class Data(dict[str, object]):
+        def __init__(self, key: object, values: dict[str, object]) -> None:
             super().__init__(values)
             self.key = key
 
-        def get(self, key, default=None):
+        def get(self, key: str, default: object = None) -> object:
             record("get", self.key, key, default)
             return super().get(key, default)
 
-        def __setitem__(self, key, value):
+        def __setitem__(self, key: str, value: object) -> None:
             record("set", self.key, key, value)
             super().__setitem__(key, value)
 
     class Edges:
-        def __init__(self, name, rows):
+        def __init__(self, name: str, rows: Iterable[Data]) -> None:
             self.name, self.rows = name, tuple(rows)
 
-        def __bool__(self):
+        def __bool__(self) -> bool:
             record("has edges", self.name)
             return bool(self.rows)
 
-        def __call__(self, *, data, default=None):
+        def __call__(
+            self, *, data: str | bool, default: object = None
+        ) -> Iterator[tuple[int, int, object]]:
             record("edges", self.name, data, default)
             return self._iterate(data, default)
 
-        def _iterate(self, data, default):
+        def _iterate(
+            self, data: str | bool, default: object
+        ) -> Iterator[tuple[int, int, object]]:
             for index, row in enumerate(self.rows):
                 record("visit", self.name, row.key)
-                yield index, index + 1, row if data is True else row.get(data, default)
+                key = cast("str", data)
+                yield index, index + 1, row if data is True else row.get(key, default)
 
     class Graph:
-        def __init__(self, name, rows):
+        def __init__(self, name: str, rows: Iterable[Data]) -> None:
             self.name, self.edges, self.clears = name, Edges(name, rows), 0
             graphs.append(self)
 
-        def __len__(self):
+        def __len__(self) -> int:
             record("nodes", self.name)
             return case.nodes
 
-        def copy(self):
+        def copy(self) -> "Graph":
             record("copy", self.name)
             rows = (Data(("copy", i), d) for i, d in enumerate(self.edges.rows))
             return Graph("copy", rows)
 
-        def state(self):
+        def state(self) -> tuple[object, ...]:
             rows = tuple((d.key, tuple(d.items())) for d in self.edges.rows)
             return self.name, self.clears, rows
 
-    def clear(graph):
+    graphs: list[Graph] = []
+
+    def clear(graph: Graph) -> None:
         record("clear", graph.state())
         graph.clears += 1
 
-    def maximum(graph, attr, default, preserve_attrs, partition):
+    def maximum(
+        graph: Graph,
+        attr: str,
+        default: float,
+        preserve_attrs: bool,
+        partition: str | None,
+    ) -> Graph:
         """Expose transformed inputs and return the selected edges in reverse order."""
         record("maximum", graph.state(), attr, default, preserve_attrs, partition)
         if case.result == "same":
@@ -137,7 +163,7 @@ def observe(program: CodeType, case: Case, fail_at: int = 0) -> Observation:
 
     rows = []
     for i, weight in enumerate(case.weights):
-        values = {"tag": i, "gate": "open"}
+        values: dict[str, object] = {"tag": i, "gate": "open"}
         if case.attr != "weight":
             values["weight"] = 100 + i
         if weight is not _MISSING:
@@ -151,7 +177,7 @@ def observe(program: CodeType, case: Case, fail_at: int = 0) -> Observation:
         "maximum_branching": maximum,
     }
     exec(program, env)  # noqa: S102
-    branch = env["minimal_branching"]
+    branch = cast("_Branching", env["minimal_branching"])
     try:
         if (case.attr, case.default, case.preserve_attrs, case.partition) == (
             "weight",
@@ -169,7 +195,7 @@ def observe(program: CodeType, case: Case, fail_at: int = 0) -> Observation:
                 partition=case.partition,
             )
     except (Injected, TypeError) as error:
-        outcome = ("error", type(error).__name__, str(error))
+        outcome: tuple[str, ...] = ("error", type(error).__name__, str(error))
     else:
         outcome = ("return", next(g.name for g in graphs if g is result))
     return Observation(tuple(events), outcome, tuple(g.state() for g in graphs))
