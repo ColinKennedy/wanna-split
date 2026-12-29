@@ -98,3 +98,12 @@ extend-exclude = [
     "experiments/cases",
     "experiments/holdout/*/*/source.py",
 ]
+
+[tool.colint]
+strict = true
+
+[tool.colint.lint.per-file-ignores]
+# Frozen experiment inputs are measured byte for byte.
+"documentation/examples/**" = ["ALL"]
+"experiments/cases/**" = ["ALL"]
+"experiments/holdout/*/*/source.py" = ["ALL"]

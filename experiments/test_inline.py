@@ -141,21 +141,6 @@ _HELPERS = types.MappingProxyType(
 _ITEMS = (None, (), (1,), (2,), (3,), (1, 2), (3, 2), (1, 3, 9), (9, 8))
 
 
-def _run(source: str, item: object) -> tuple[str, str]:
-    """Compare the result, the error and every effect in order."""
-    namespace: dict[str, object] = {}
-    exec(source, namespace)  # noqa: S102 - the sources are in this file
-    log: list[object] = []
-
-    try:
-        caller = cast("Callable[[object, list[object]], object]", namespace["caller"])
-        result = caller(item, log)
-    except Exception as error:  # noqa: BLE001 - failures have to match too
-        result = type(error), error.args
-
-    return repr(result), repr(log)
-
-
 class RewriteTests(unittest.TestCase):
     """The rewrites have to be right before a boundary means anything."""
 
@@ -264,6 +249,21 @@ class RewriteTests(unittest.TestCase):
         exec(source, namespace)  # noqa: S102 - the source is above
         names = cast("Callable[[list[str]], list[str]]", namespace["names"])
         self.assertEqual(names(["a._b", "c"]), ["c"])
+
+
+def _run(source: str, item: object) -> tuple[str, str]:
+    """Compare the result, the error and every effect in order."""
+    namespace: dict[str, object] = {}
+    exec(source, namespace)  # noqa: S102 - the sources are in this file
+    log: list[object] = []
+
+    try:
+        caller = cast("Callable[[object, list[object]], object]", namespace["caller"])
+        result = caller(item, log)
+    except Exception as error:  # noqa: BLE001 - failures have to match too
+        result = type(error), error.args
+
+    return repr(result), repr(log)
 
 
 if __name__ == "__main__":

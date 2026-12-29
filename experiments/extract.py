@@ -182,6 +182,119 @@ class _Paths(typing.NamedTuple):
 # Finding the lines
 
 
+class _Simplify(ast.NodeTransformer):
+    """Rewrite code that Python compiles in a way that hides a plain variable.
+
+    The result is only good for asking where values go. A comprehension gets
+    variables of its own, because Python 3.12 and later save and restore the
+    function's variable of that name. A generator or a sort key that is used up
+    right away becomes a comprehension too. A ``with`` becomes its own body, so
+    that Python does not expect it to hide an error.
+    """
+
+    def __init__(self) -> None:
+        self._numbers = itertools.count()
+
+    def _rename(self, node: "_Comprehension") -> ast.AST:
+        self.generic_visit(node)
+        number = next(self._numbers)
+        names = {
+            item.id: f"{item.id}@{number}"
+            for generator in node.generators
+            for item in ast.walk(generator.target)
+            if isinstance(item, ast.Name)
+        }
+        # The first iterable is evaluated before the variables exist.
+        first = node.generators[0].iter
+        node.generators[0].iter = ast.Constant(None)
+
+        for item in ast.walk(node):
+            if isinstance(item, ast.Name):
+                item.id = names.get(item.id, item.id)
+            elif isinstance(item, ast.arg):
+                item.arg = names.get(item.arg, item.arg)
+
+        node.generators[0].iter = first
+
+        return node
+
+    visit_ListComp = visit_SetComp = visit_DictComp = visit_GeneratorExp = _rename
+
+    def visit_Call(self, node: ast.Call) -> ast.AST:
+        """Treat a generator or key as done when the call that gets it is."""
+        node.args = [
+            ast.copy_location(ast.ListComp(item.elt, item.generators), item)
+            if isinstance(item, ast.GeneratorExp)
+            else item
+            for item in node.args
+        ]
+
+        if _called_name(node) in _KEY_READERS:
+            for keyword in node.keywords:
+                if isinstance(keyword.value, ast.Lambda):
+                    keyword.value = ast.copy_location(
+                        _open_lambda(keyword.value), keyword.value
+                    )
+
+        return self.generic_visit(node)
+
+    def visit_With(self, node: ast.With) -> ast.stmt:
+        """Let errors pass, unless the name of the manager says otherwise."""
+        self.generic_visit(node)
+        managers = " ".join(ast.unparse(item.context_expr) for item in node.items)
+
+        if "suppress" in managers or "raises" in managers:
+            return node
+
+        entered = [
+            ast.Assign([item.optional_vars], item.context_expr)
+            if item.optional_vars
+            else ast.Expr(item.context_expr)
+            for item in node.items
+        ]
+        body = ast.If(ast.Constant(True), entered + node.body, [])
+
+        return ast.copy_location(body, node)
+
+
+class _Mangle(ast.NodeTransformer):
+    """Spell ``__name`` the way its class does, now that the code has left it."""
+
+    def __init__(self, owner: str) -> None:
+        self._prefix = f"_{owner.lstrip('_')}" if owner.strip("_") else ""
+
+    def _spell(self, name: str) -> str:
+        is_private = name.startswith("__") and not name.endswith("__")
+
+        return self._prefix + name if is_private and "." not in name else name
+
+    def visit_Name(self, node: ast.Name) -> ast.Name:
+        """Rename a variable."""
+        node.id = self._spell(node.id)
+
+        return node
+
+    def visit_arg(self, node: ast.arg) -> ast.arg:
+        """Rename a parameter."""
+        node.arg = self._spell(node.arg)
+
+        return node
+
+    def visit_Attribute(self, node: ast.Attribute) -> ast.AST:
+        """Rename an attribute of any object, just like Python does."""
+        node.attr = self._spell(node.attr)
+
+        return self.generic_visit(node)
+
+
+class Suggestion(typing.NamedTuple):
+    """One complete plan for a function, out of several alternatives."""
+
+    path: pathlib.Path
+    function: str
+    operations: tuple[Operation, ...]
+
+
 def _blocks(node: ast.AST) -> collections.abc.Iterator[list[ast.stmt]]:
     """Find each block that belongs to ``node``, but not to a nested function."""
     for _, value in ast.iter_fields(node):
@@ -403,81 +516,6 @@ def _called_name(node: ast.Call) -> str:
 
 
 # Following every path
-
-
-class _Simplify(ast.NodeTransformer):
-    """Rewrite code that Python compiles in a way that hides a plain variable.
-
-    The result is only good for asking where values go. A comprehension gets
-    variables of its own, because Python 3.12 and later save and restore the
-    function's variable of that name. A generator or a sort key that is used up
-    right away becomes a comprehension too. A ``with`` becomes its own body, so
-    that Python does not expect it to hide an error.
-    """
-
-    def __init__(self) -> None:
-        self._numbers = itertools.count()
-
-    def _rename(self, node: "_Comprehension") -> ast.AST:
-        self.generic_visit(node)
-        number = next(self._numbers)
-        names = {
-            item.id: f"{item.id}@{number}"
-            for generator in node.generators
-            for item in ast.walk(generator.target)
-            if isinstance(item, ast.Name)
-        }
-        # The first iterable is evaluated before the variables exist.
-        first = node.generators[0].iter
-        node.generators[0].iter = ast.Constant(None)
-
-        for item in ast.walk(node):
-            if isinstance(item, ast.Name):
-                item.id = names.get(item.id, item.id)
-            elif isinstance(item, ast.arg):
-                item.arg = names.get(item.arg, item.arg)
-
-        node.generators[0].iter = first
-
-        return node
-
-    visit_ListComp = visit_SetComp = visit_DictComp = visit_GeneratorExp = _rename
-
-    def visit_Call(self, node: ast.Call) -> ast.AST:
-        """Treat a generator or key as done when the call that gets it is."""
-        node.args = [
-            ast.copy_location(ast.ListComp(item.elt, item.generators), item)
-            if isinstance(item, ast.GeneratorExp)
-            else item
-            for item in node.args
-        ]
-
-        if _called_name(node) in _KEY_READERS:
-            for keyword in node.keywords:
-                if isinstance(keyword.value, ast.Lambda):
-                    keyword.value = ast.copy_location(
-                        _open_lambda(keyword.value), keyword.value
-                    )
-
-        return self.generic_visit(node)
-
-    def visit_With(self, node: ast.With) -> ast.stmt:
-        """Let errors pass, unless the name of the manager says otherwise."""
-        self.generic_visit(node)
-        managers = " ".join(ast.unparse(item.context_expr) for item in node.items)
-
-        if "suppress" in managers or "raises" in managers:
-            return node
-
-        entered = [
-            ast.Assign([item.optional_vars], item.context_expr)
-            if item.optional_vars
-            else ast.Expr(item.context_expr)
-            for item in node.items
-        ]
-        body = ast.If(ast.Constant(True), entered + node.body, [])
-
-        return ast.copy_location(body, node)
 
 
 def _open_lambda(node: ast.Lambda) -> ast.ListComp:
@@ -962,7 +1000,7 @@ def _finishes(statements: list[ast.stmt], paths: _Paths | None) -> bool:
     if not _returns(statements):
         return False
 
-    if paths is None or not paths.falls_through or paths.is_last:
+    if not paths or not paths.falls_through or paths.is_last:
         return True
 
     raise Refused("The range returns on some paths and carries on along others")
@@ -985,8 +1023,9 @@ def _inspect(
     def add(
         names: collections.abc.Iterable[str], text: str, harmful: bool = True
     ) -> None:
-        if names:
-            problems.append(_Problem(harmful, text.format(_list(names))))
+        problems.extend(
+            [_Problem(harmful, text.format(_list(names)))] if names else []
+        )
 
     add(_find_frame_readers(place.statements), "{} depends on the calling function")
     paths = _study(function, operation, lines)
@@ -1103,36 +1142,6 @@ def _find_strays(
 
 
 # Writing the new program
-
-
-class _Mangle(ast.NodeTransformer):
-    """Spell ``__name`` the way its class does, now that the code has left it."""
-
-    def __init__(self, owner: str) -> None:
-        self._prefix = f"_{owner.lstrip('_')}" if owner.strip("_") else ""
-
-    def _spell(self, name: str) -> str:
-        is_private = name.startswith("__") and not name.endswith("__")
-
-        return self._prefix + name if is_private and "." not in name else name
-
-    def visit_Name(self, node: ast.Name) -> ast.Name:
-        """Rename a variable."""
-        node.id = self._spell(node.id)
-
-        return node
-
-    def visit_arg(self, node: ast.arg) -> ast.arg:
-        """Rename a parameter."""
-        node.arg = self._spell(node.arg)
-
-        return node
-
-    def visit_Attribute(self, node: ast.Attribute) -> ast.AST:
-        """Rename an attribute of any object, just like Python does."""
-        node.attr = self._spell(node.attr)
-
-        return self.generic_visit(node)
 
 
 def _name_helper(operation: Operation) -> str:
@@ -1254,14 +1263,6 @@ def extract(source: str, name: str, operations: tuple[Operation, ...]) -> str:
 
 
 # Asking wanna-split
-
-
-class Suggestion(typing.NamedTuple):
-    """One complete plan for a function, out of several alternatives."""
-
-    path: pathlib.Path
-    function: str
-    operations: tuple[Operation, ...]
 
 
 def suggest(

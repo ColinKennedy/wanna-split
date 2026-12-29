@@ -1,5 +1,6 @@
 """Compare VersionCommand.handle traces on the inspected source and four edits."""
 
+import functools
 from collections.abc import Callable
 from dataclasses import dataclass
 from itertools import product
@@ -7,7 +8,7 @@ from types import CodeType, MappingProxyType, SimpleNamespace
 from typing import Protocol, cast
 
 # test_rewrites reads these through whichever module a comparison names.
-__all__ = ("CASES", "observe")
+__all__ = ("all_cases", "observe")
 
 _BUILTINS = MappingProxyType(
     {
@@ -17,6 +18,20 @@ _BUILTINS = MappingProxyType(
         "dict": dict,
         "staticmethod": staticmethod,
     }
+)
+
+
+_FLAGS = (False, True)
+_LAYOUTS = (
+    "both",
+    "project-only",
+    "poetry-only",
+    "neither",
+    "no-project",
+    "no-tool",
+    "no-poetry",
+    "empty",
+    "shared",
 )
 
 
@@ -33,26 +48,6 @@ class _Case:
     trace_package: bool = False
 
 
-_FLAGS = (False, True)
-_LAYOUTS = (
-    "both",
-    "project-only",
-    "poetry-only",
-    "neither",
-    "no-project",
-    "no-tool",
-    "no-poetry",
-    "empty",
-    "shared",
-)
-CASES = (
-    *(_Case(request, short) for request, short in product((None, ""), _FLAGS)),
-    *(_Case("minor", short, True, phase) for short, phase in product(_FLAGS, repeat=2)),
-    *(
-        _Case("patch", short, False, phase, layout)
-        for short, phase, layout in product(_FLAGS, _FLAGS, _LAYOUTS)
-    ),
-)
 
 
 @dataclass(frozen=True)
@@ -84,6 +79,23 @@ class _Command(Protocol):
     def handle(self) -> object: ...
 
 
+class _MakeTable(Protocol):
+    def __call__(self, label: str, **fields: object) -> dict[str, object]: ...
+
+
+@functools.cache
+def all_cases() -> tuple[_Case, ...]:
+    """Every request, with and without the short form."""
+    return (
+        *(_Case(request, short) for request, short in product((None, ""), _FLAGS)),
+        *(_Case("minor", short, True, phase) for short, phase in product(_FLAGS, repeat=2)),
+        *(
+            _Case("patch", short, False, phase, layout)
+            for short, phase, layout in product(_FLAGS, _FLAGS, _LAYOUTS)
+        ),
+    )
+
+
 def _snapshot(table: dict[str, object]) -> tuple[object, ...]:
     """Keep table identities and field values at this point in the trace."""
     fields = tuple(
@@ -92,10 +104,6 @@ def _snapshot(table: dict[str, object]) -> tuple[object, ...]:
     )
 
     return getattr(table, "label", "copy"), fields
-
-
-class _MakeTable(Protocol):
-    def __call__(self, label: str, **fields: object) -> dict[str, object]: ...
 
 
 def _build_tables(

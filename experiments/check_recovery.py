@@ -42,11 +42,6 @@ class _Observation(typing.NamedTuple):
     events: str
 
 
-def _show(value: object) -> str:
-    """Leave out the memory addresses, which differ between two equal runs."""
-    return _IDENTITY.sub("", repr(value))
-
-
 class _Function(typing.Protocol):
     def __call__(self, *args: object) -> object: ...
 
@@ -55,6 +50,11 @@ class _Prepare(typing.Protocol):
     def __call__(
         self, events: mock.Mock, scenario: object
     ) -> tuple[tuple[object, ...], dict[str, object]]: ...
+
+
+def _show(value: object) -> str:
+    """Leave out the memory addresses, which differ between two equal runs."""
+    return _IDENTITY.sub("", repr(value))
 
 
 def _load(
@@ -98,13 +98,12 @@ def observe(
     def trace(
         frame: types.FrameType, event: str, _: object
     ) -> "TraceFunction | None":
-        if frame.f_code.co_filename != str(path):
-            return None
+        own = frame.f_code.co_filename == str(path)
 
-        if event == "line":
+        if own and event == "line":
             lines.add(frame.f_lineno)
 
-        return trace
+        return trace if own else None
 
     previous = sys.gettrace()
     sys.settrace(trace)

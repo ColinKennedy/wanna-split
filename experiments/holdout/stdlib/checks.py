@@ -30,6 +30,41 @@ class _Function(Protocol):
     def __call__(self, *args: object) -> object: ...
 
 
+class _CheckTests(unittest.TestCase):
+    """Prove the controls work without reading or executing any model output."""
+
+    def test_originals(self) -> None:
+        """Each original agrees with a fresh copy of itself."""
+        for slug in _TARGETS:
+            with self.subTest(slug=slug):
+                source = (_ROOT / slug / "source.py").read_text(encoding="utf8")
+                self.assertGreaterEqual(_check(slug, source), 6)
+
+    def test_negative_controls(self) -> None:
+        """Detect changed callback order, whitespace, score thresholds and URL rules."""
+        for slug, before, after in (
+            (
+                "common-path",
+                "map(os.fspath, paths)",
+                "map(os.fspath, reversed(tuple(paths)))",
+            ),
+            ("docstring", "expandtabs()", "expandtabs(2)"),
+            ("matches", "s.ratio() >= cutoff", "s.ratio() > cutoff"),
+            ("matches", "n must be > 0", "incorrect error"),
+            (
+                "matches",
+                "result = []",
+                "result = []\n    if isinstance(possibilities, list): possibilities.sort()",
+            ),
+            ("url-join", "query = bquery", "query = ''"),
+        ):
+            with self.subTest(slug=slug):
+                source = (_ROOT / slug / "source.py").read_text(encoding="utf8")
+
+                with self.assertRaisesRegex(AssertionError, "scenario"):
+                    _check(slug, source.replace(before, after))
+
+
 def _load(slug: str, source: str) -> "_Function":
     """Supply the module globals available to the excerpt, excluding its entry point."""
     module, name = _TARGETS[slug]
@@ -253,41 +288,6 @@ def _check(slug: str, source: str) -> int:
     count = _compare_scenarios(candidate, original, slug)
 
     return count
-
-
-class _CheckTests(unittest.TestCase):
-    """Prove the controls work without reading or executing any model output."""
-
-    def test_originals(self) -> None:
-        """Each original agrees with a fresh copy of itself."""
-        for slug in _TARGETS:
-            with self.subTest(slug=slug):
-                source = (_ROOT / slug / "source.py").read_text(encoding="utf8")
-                self.assertGreaterEqual(_check(slug, source), 6)
-
-    def test_negative_controls(self) -> None:
-        """Detect changed callback order, whitespace, score thresholds and URL rules."""
-        for slug, before, after in (
-            (
-                "common-path",
-                "map(os.fspath, paths)",
-                "map(os.fspath, reversed(tuple(paths)))",
-            ),
-            ("docstring", "expandtabs()", "expandtabs(2)"),
-            ("matches", "s.ratio() >= cutoff", "s.ratio() > cutoff"),
-            ("matches", "n must be > 0", "incorrect error"),
-            (
-                "matches",
-                "result = []",
-                "result = []\n    if isinstance(possibilities, list): possibilities.sort()",
-            ),
-            ("url-join", "query = bquery", "query = ''"),
-        ):
-            with self.subTest(slug=slug):
-                source = (_ROOT / slug / "source.py").read_text(encoding="utf8")
-
-                with self.assertRaisesRegex(AssertionError, "scenario"):
-                    _check(slug, source.replace(before, after))
 
 
 if __name__ == "__main__":

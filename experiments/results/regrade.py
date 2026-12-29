@@ -19,7 +19,69 @@ _JUDGE = "claude-sonnet-5-6"
 _AXES = ("winner", "caller", "implementation")
 
 
-def read_exact_text(path: Path) -> str:
+class Response(TypedDict):
+    """The part of a saved model reply that is audited."""
+
+    modelUsage: dict[str, object]
+    result: str
+    is_error: NotRequired[bool]
+
+
+class Saved(TypedDict):
+    """One saved judgment, editor reply or condition key."""
+
+    condition: str
+    guided_first: bool
+    prompt: str
+    response: Response
+    modelUsage: dict[str, object]
+
+
+class Row(TypedDict):
+    """The summary of one comparison."""
+
+    id: str
+    baseline: str
+    condition: str
+    votes: list[str]
+    outcome: str
+    caller_outcome: NotRequired[str]
+    implementation_outcome: NotRequired[str]
+
+
+class _Vote(TypedDict, total=False):
+    guided_first: bool
+    winner: str
+    caller: str
+    implementation: str
+    reason: str
+    risk: str
+    caller_reason: str
+    implementation_reason: str
+
+
+@dataclass(frozen=True)
+class _Pair:
+    """One comparison. Both rubrics see the same source and the same two rewrites."""
+
+    trial: str
+    style: str
+    original: tuple["_Vote", "_Vote"]
+    revised: tuple["_Vote", "_Vote"]
+
+    def votes(self, axis: str) -> tuple[str, str]:
+        """Return choices in guided-first, unaided-first order."""
+        first, second = self.original if axis == "original" else self.revised
+        key = "winner" if axis == "original" else axis
+
+        return (
+            cast("dict[str, str]", first)[key],
+            cast("dict[str, str]", second)[key],
+        )
+
+
+# Reading the file is the whole job, so the parameter has to be the path.
+def read_exact_text(path: Path) -> str:  # colint: ignore[API-002]
     """Preserve exact line endings when reconstructing prompts."""
     return path.read_bytes().decode("utf8")
 
@@ -123,67 +185,6 @@ def read_votes(folder: Path, row: "Row", revised: bool) -> tuple["_Vote", "_Vote
     first, second = votes
 
     return (first, second) if first["guided_first"] else (second, first)
-
-
-class Response(TypedDict):
-    """The part of a saved model reply that is audited."""
-
-    modelUsage: dict[str, object]
-    result: str
-    is_error: NotRequired[bool]
-
-
-class Saved(TypedDict):
-    """One saved judgment, editor reply or condition key."""
-
-    condition: str
-    guided_first: bool
-    prompt: str
-    response: Response
-    modelUsage: dict[str, object]
-
-
-class Row(TypedDict):
-    """The summary of one comparison."""
-
-    id: str
-    baseline: str
-    condition: str
-    votes: list[str]
-    outcome: str
-    caller_outcome: NotRequired[str]
-    implementation_outcome: NotRequired[str]
-
-
-class _Vote(TypedDict, total=False):
-    guided_first: bool
-    winner: str
-    caller: str
-    implementation: str
-    reason: str
-    risk: str
-    caller_reason: str
-    implementation_reason: str
-
-
-@dataclass(frozen=True)
-class _Pair:
-    """One comparison. Both rubrics see the same source and the same two rewrites."""
-
-    trial: str
-    style: str
-    original: tuple["_Vote", "_Vote"]
-    revised: tuple["_Vote", "_Vote"]
-
-    def votes(self, axis: str) -> tuple[str, str]:
-        """Return choices in guided-first, unaided-first order."""
-        first, second = self.original if axis == "original" else self.revised
-        key = "winner" if axis == "original" else axis
-
-        return (
-            cast("dict[str, str]", first)[key],
-            cast("dict[str, str]", second)[key],
-        )
 
 
 def _pairs(name: str) -> tuple[_Pair, ...]:

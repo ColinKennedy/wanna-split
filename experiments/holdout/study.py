@@ -29,6 +29,24 @@ class Frozen(TypedDict):
     sha256_lf: dict[str, str]
 
 
+@dataclass(frozen=True)
+class Case:
+    """One independently selected function, including its source location."""
+
+    cohort: str
+    slug: str
+    function: str
+    origin: str
+
+    def name(self) -> str:
+        """Give each directory and viewer link a unique identifier."""
+        return f"{self.cohort}-{self.slug}"
+
+    def directory(self) -> Path:
+        """Return the folder consumed by wanna-split-eval."""
+        return _HERE / self.cohort / self.slug
+
+
 def _read(path: Path) -> object:
     """Load one local experiment record."""
     return json.loads(path.read_bytes())
@@ -83,24 +101,6 @@ def verify_inputs(out: Path) -> Frozen:
     _check_frozen(frozen, out)
 
     return frozen
-
-
-@dataclass(frozen=True)
-class Case:
-    """One independently selected function, including its source location."""
-
-    cohort: str
-    slug: str
-    function: str
-    origin: str
-
-    def name(self) -> str:
-        """Give each directory and viewer link a unique identifier."""
-        return f"{self.cohort}-{self.slug}"
-
-    def directory(self) -> Path:
-        """Return the folder consumed by wanna-split-eval."""
-        return _HERE / self.cohort / self.slug
 
 
 def sample() -> tuple[Case, ...]:

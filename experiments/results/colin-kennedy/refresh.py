@@ -30,22 +30,6 @@ _PANELS = (
 )
 
 
-def _script(html: str, name: str) -> tuple[int, int]:
-    """Find the payload only, keeping the surrounding HTML byte-for-byte."""
-    tag = f'<script id="{name}" type="application/json">'
-
-    if html.count(tag) != 1:
-        raise ValueError(f"Expected one gallery marker {tag}")
-
-    start = html.index(tag) + len(tag)
-    end = html.find(_END, start)
-
-    if end == -1 or "<script" in html[start:end]:
-        raise ValueError(f"Missing closing script tag for {name}")
-
-    return start, end
-
-
 class _Source(TypedDict):
     lines: list[str]
     before: NotRequired[str]
@@ -69,6 +53,22 @@ class _Finding(TypedDict):
 class _Report(TypedDict):
     file: str
     findings: list[_Finding]
+
+
+def _script(html: str, name: str) -> tuple[int, int]:
+    """Find the payload only, keeping the surrounding HTML byte-for-byte."""
+    tag = f'<script id="{name}" type="application/json">'
+
+    if html.count(tag) != 1:
+        raise ValueError(f"Expected one gallery marker {tag}")
+
+    start = html.index(tag) + len(tag)
+    end = html.find(_END, start)
+
+    if end == -1 or "<script" in html[start:end]:
+        raise ValueError(f"Missing closing script tag for {name}")
+
+    return start, end
 
 
 def _module(item: "_Item") -> str:

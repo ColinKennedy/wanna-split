@@ -1,11 +1,95 @@
 """Check the observable order of GoogleStyle.draw before and after extraction."""
 
+import functools
 import hashlib
 import json
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Protocol, cast
+
+_BLOCKS = ("first", "last")
+
+
+class _Style(Protocol):
+    name: str
+    _get_block: "staticmethod[[str], SimpleNamespace]"
+    get_max_spacing: "staticmethod[[list[str]], int]"
+    _get_header: "staticmethod[[list[str]], list[str]]"
+    _get_footer: "staticmethod[[list[str]], list[str]]"
+
+    def draw(self, info: dict[str, object]) -> object: ...
+
+
+class SpacingTests(unittest.TestCase):
+    """An unused assignment can still be an observable call."""
+
+    def test_setup_runs_even_without_blocks(self) -> None:
+        """Setup runs even when there are no blocks."""
+        for source in (_reviewed_examples()[0], _reviewed_examples()[1]):
+            self.assertEqual(
+                _observe(source, ()),
+                (
+                    ["start", "end"],
+                    {"lines": []},
+                    (
+                        ("len", 0),
+                        ("enumerate", 0),
+                        ("header", ()),
+                        ("footer", ("start",)),
+                    ),
+                ),
+            )
+
+    def test_measure_once_before_iteration_and_again_for_every_block(self) -> None:
+        """Lengths are measured once up front and again per block."""
+        body = ("first", "", "", "last")
+        calls = (
+            ("len", 2),
+            ("enumerate", 2),
+            ("len", 2),
+            ("limit", ("first",)),
+            ("spacing", "first"),
+            ("range", 2),
+            ("len", 2),
+            ("header", body),
+            ("footer", ("start", *body)),
+        )
+        info = {"lines": list(_BLOCKS)}
+
+        for source in (_reviewed_examples()[0], _reviewed_examples()[1]):
+            self.assertEqual(
+                _observe(source, _BLOCKS), (["start", *body, "end"], info, calls)
+            )
+
+            for position, call in enumerate(calls, 1):
+                with self.subTest(position=position, call=call):
+                    self.assertEqual(
+                        _observe(source, _BLOCKS, position),
+                        ((RuntimeError, call), info, calls[:position]),
+                    )
+
+    def test_identical_lines_can_hide_missing_or_reordered_calls(self) -> None:
+        """Matching lines alone can hide missing or moved calls."""
+        setup = "        blocks_len = len(blocks)\n"
+        test = "is_last_block = index + 1 == len(blocks)"
+        loop = "for _ in six.moves.range(spacing):\n                lines.append('')"
+        cached = _reviewed_examples()[1].replace(test, "is_last_block = index + 1 == blocks_len")
+        relocated = _reviewed_examples()[1].replace(setup, "").replace(
+            test, setup.strip() + "\n            " + test
+        )
+        repeated = _reviewed_examples()[1].replace(loop, "lines.extend([''] * spacing)")
+        expected = _observe(_reviewed_examples()[0], _BLOCKS)
+
+        for fault, faulty in (
+            ("cached length", cached),
+            ("setup inside loop", relocated),
+            ("list repetition", repeated),
+        ):
+            with self.subTest(fault=fault):
+                actual = _observe(faulty, _BLOCKS)
+                self.assertEqual(actual[:2], expected[:2])
+                self.assertNotEqual(actual[2], expected[2])
 
 
 def _read_sources() -> tuple[str, str]:
@@ -17,6 +101,7 @@ def _read_sources() -> tuple[str, str]:
     return sources
 
 
+@functools.cache
 def _reviewed_examples() -> tuple[str, str]:
     """Allow only the two inspected, hand-written classes from the gallery."""
     sources = _read_sources()
@@ -30,18 +115,6 @@ def _reviewed_examples() -> tuple[str, str]:
     return sources
 
 
-_ORIGINAL, _EXTRACTED = _reviewed_examples()
-_BLOCKS = ("first", "last")
-
-
-class _Style(Protocol):
-    name: str
-    _get_block: "staticmethod[[str], SimpleNamespace]"
-    get_max_spacing: "staticmethod[[list[str]], int]"
-    _get_header: "staticmethod[[list[str]], list[str]]"
-    _get_footer: "staticmethod[[list[str]], list[str]]"
-
-    def draw(self, info: dict[str, object]) -> object: ...
 
 
 def _observe(
@@ -116,77 +189,6 @@ def _observe(
         result = (type(error), error.args)
 
     return result, info, tuple(calls)
-
-
-class SpacingTests(unittest.TestCase):
-    """An unused assignment can still be an observable call."""
-
-    def test_setup_runs_even_without_blocks(self) -> None:
-        """Setup runs even when there are no blocks."""
-        for source in (_ORIGINAL, _EXTRACTED):
-            self.assertEqual(
-                _observe(source, ()),
-                (
-                    ["start", "end"],
-                    {"lines": []},
-                    (
-                        ("len", 0),
-                        ("enumerate", 0),
-                        ("header", ()),
-                        ("footer", ("start",)),
-                    ),
-                ),
-            )
-
-    def test_measure_once_before_iteration_and_again_for_every_block(self) -> None:
-        """Lengths are measured once up front and again per block."""
-        body = ("first", "", "", "last")
-        calls = (
-            ("len", 2),
-            ("enumerate", 2),
-            ("len", 2),
-            ("limit", ("first",)),
-            ("spacing", "first"),
-            ("range", 2),
-            ("len", 2),
-            ("header", body),
-            ("footer", ("start", *body)),
-        )
-        info = {"lines": list(_BLOCKS)}
-
-        for source in (_ORIGINAL, _EXTRACTED):
-            self.assertEqual(
-                _observe(source, _BLOCKS), (["start", *body, "end"], info, calls)
-            )
-
-            for position, call in enumerate(calls, 1):
-                with self.subTest(position=position, call=call):
-                    self.assertEqual(
-                        _observe(source, _BLOCKS, position),
-                        ((RuntimeError, call), info, calls[:position]),
-                    )
-
-    def test_identical_lines_can_hide_missing_or_reordered_calls(self) -> None:
-        """Matching lines alone can hide missing or moved calls."""
-        setup = "        blocks_len = len(blocks)\n"
-        test = "is_last_block = index + 1 == len(blocks)"
-        loop = "for _ in six.moves.range(spacing):\n                lines.append('')"
-        cached = _EXTRACTED.replace(test, "is_last_block = index + 1 == blocks_len")
-        relocated = _EXTRACTED.replace(setup, "").replace(
-            test, setup.strip() + "\n            " + test
-        )
-        repeated = _EXTRACTED.replace(loop, "lines.extend([''] * spacing)")
-        expected = _observe(_ORIGINAL, _BLOCKS)
-
-        for fault, faulty in (
-            ("cached length", cached),
-            ("setup inside loop", relocated),
-            ("list repetition", repeated),
-        ):
-            with self.subTest(fault=fault):
-                actual = _observe(faulty, _BLOCKS)
-                self.assertEqual(actual[:2], expected[:2])
-                self.assertNotEqual(actual[2], expected[2])
 
 
 if __name__ == "__main__":

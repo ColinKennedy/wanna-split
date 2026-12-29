@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import ast
 import dataclasses
+import functools
 import hashlib
 import io
 import itertools
@@ -44,86 +45,120 @@ class _Project:
     package: str
 
 
-_PROJECTS = (
-    _Project("pallets/click", "fb0a8e1a6283e5267478120a6cc0a01909fff3b0", "src/click"),
-    _Project("encode/httpx", "e347fb5e93b91f7cf63a575f595f33db8d90fe20", "httpx"),
-    _Project(
-        "pypa/packaging", "219904a1428b96bf7031d11738dc45b42c241b2b", "src/packaging"
-    ),
-    _Project("Textualize/rich", "7d1483398facc2a90e7dd247cf5a355980fb2d97", "rich"),
-    _Project(
-        "pytest-dev/pytest", "eccdf3e55b5701fc05ac7b0361fb377b65b07695", "src/_pytest"
-    ),
-    _Project("yaml/pyyaml", "a93e028b5f193cbd80e188f983fa2ff8d30c02f2", "lib/yaml"),
-)
-_SECOND = (
-    _Project("psf/requests", "411597aec6a58dd07c89e27edfd3c092fc5a9cb8", "src/requests"),
-    _Project("pallets/flask", "49943b5a94413a530761350f04e896f76e8d620e", "src/flask"),
-    _Project(
-        "pydantic/pydantic", "9b7d695f1a77d838387f71b3051546bc5a7b918e", "pydantic"
-    ),
-    _Project(
-        "networkx/networkx", "b8ddbea92fd41f6c6086d73197922bceed6d9924", "networkx"
-    ),
-    _Project(
-        "python-poetry/poetry", "142d70d104cbec65db28619e5468496158f3584b", "src/poetry"
-    ),
-    _Project(
-        "python-attrs/attrs", "bc28ba9b990378ae74de9243aba5adcad562f9f7", "src/attr"
-    ),
-    _Project(
-        "sqlalchemy/sqlalchemy",
-        "f33348ac54a4a406ceb1031050d389d9ad0c05c6",
-        "lib/sqlalchemy",
-    ),
-    _Project(
-        "fonttools/fonttools",
-        "2191a70e03309b5ff8372a30e4f842c954edb8b7",
-        "Lib/fontTools",
-    ),
-)
-_THIRD = (
-    _Project("PyCQA/astroid", "9cf1f2d5672b4a6f52fbf283c7d367fe3ef07447", "astroid"),
-    _Project("python-babel/babel", "9406446c506924122ae8766e2ae891bb671a8e97", "babel"),
-    _Project("psf/black", "f958484d6643629abad0bed06a971d19e323ad3e", "src/black"),
-    _Project("pypa/hatch", "8ba1ac26edf0f088dc5d4efd69d8c70cd33c1737", "src/hatch"),
-    _Project("pallets/jinja", "b09c8735acaa4c2672efd24a254c417c161c0ded", "src/jinja2"),
-    _Project("mkdocs/mkdocs", "2862536793b3c67d9d83c33e0dd6d50a791928f8", "mkdocs"),
-    _Project(
-        "more-itertools/more-itertools",
-        "a49d0c5db3087f8788b0c0c9cf11769e1240850d",
-        "more_itertools",
-    ),
-    _Project(
-        "python-pillow/Pillow", "41b6b009beb5864cb0fb09611bde7618fb63657d", "src/PIL"
-    ),
-    _Project(
-        "pygments/pygments", "20a546bcd3567d637bac057203fc156a9e5823a6", "pygments"
-    ),
-    _Project(
-        "pyparsing/pyparsing", "0c614e2d8a1d0d15e7b88b577dc71d0280210b0e", "pyparsing"
-    ),
-    _Project("py-pdf/pypdf", "94bc845ca04d1cf417a27fecad2a6352a4d71d2a", "pypdf"),
-    _Project("scrapy/scrapy", "7fe6b3c90a273d1a749fbb363731e9c9361d17bc", "scrapy"),
-    _Project(
-        "sqlfluff/sqlfluff", "21d6547ddf0b1088584e4384cc12b79184a96187", "src/sqlfluff"
-    ),
-    _Project("tqdm/tqdm", "58cfdc637a73d96aa9b0869438727e6eb1e47585", "tqdm"),
-    _Project(
-        "pallets/werkzeug", "48d43973bb934b4dd918a071f88c59deea84fdf0", "src/werkzeug"
-    ),
-    _Project("pydata/xarray", "f1c1ba772c82b8568e7ab07a59c4dbd95bab60df", "xarray"),
-)
-_SURVEY_PROJECTS = _PROJECTS + (
-    _Project("django/django", "bb4be85f88aa6535bcebf2cf2f7ea5661d8b45b5", "django"),
-    _Project("sphinx-doc/sphinx", "456bf308c6fdf530a7f3e03098462470381bca93", "sphinx"),
-    _Project(
-        "scikit-learn/scikit-learn",
-        "d7914e80432c3d0ae44911ab67b4aeb0e3c2d391",
-        "sklearn",
-    ),
-    _Project("pandas-dev/pandas", "e398c4f39b69f77267604d3497d8a5d25175c459", "pandas"),
-)
+
+
+@dataclasses.dataclass(frozen=True)
+class _Example:
+    """Keep original line numbers so a plan can be checked against the full file."""
+
+    project: str
+    commit: str
+    path: str
+    function: str
+    lo: int
+    hi: int
+    size: int
+    rank: str
+
+
+@functools.cache
+def _first_batch() -> tuple[_Project, ...]:
+    """The six projects of the first batch."""
+    return (
+        _Project("pallets/click", "fb0a8e1a6283e5267478120a6cc0a01909fff3b0", "src/click"),
+        _Project("encode/httpx", "e347fb5e93b91f7cf63a575f595f33db8d90fe20", "httpx"),
+        _Project(
+            "pypa/packaging", "219904a1428b96bf7031d11738dc45b42c241b2b", "src/packaging"
+        ),
+        _Project("Textualize/rich", "7d1483398facc2a90e7dd247cf5a355980fb2d97", "rich"),
+        _Project(
+            "pytest-dev/pytest", "eccdf3e55b5701fc05ac7b0361fb377b65b07695", "src/_pytest"
+        ),
+        _Project("yaml/pyyaml", "a93e028b5f193cbd80e188f983fa2ff8d30c02f2", "lib/yaml"),
+    )
+
+
+@functools.cache
+def _second_batch() -> tuple[_Project, ...]:
+    """The eight projects of the second batch."""
+    return (
+        _Project("psf/requests", "411597aec6a58dd07c89e27edfd3c092fc5a9cb8", "src/requests"),
+        _Project("pallets/flask", "49943b5a94413a530761350f04e896f76e8d620e", "src/flask"),
+        _Project(
+            "pydantic/pydantic", "9b7d695f1a77d838387f71b3051546bc5a7b918e", "pydantic"
+        ),
+        _Project(
+            "networkx/networkx", "b8ddbea92fd41f6c6086d73197922bceed6d9924", "networkx"
+        ),
+        _Project(
+            "python-poetry/poetry", "142d70d104cbec65db28619e5468496158f3584b", "src/poetry"
+        ),
+        _Project(
+            "python-attrs/attrs", "bc28ba9b990378ae74de9243aba5adcad562f9f7", "src/attr"
+        ),
+        _Project(
+            "sqlalchemy/sqlalchemy",
+            "f33348ac54a4a406ceb1031050d389d9ad0c05c6",
+            "lib/sqlalchemy",
+        ),
+        _Project(
+            "fonttools/fonttools",
+            "2191a70e03309b5ff8372a30e4f842c954edb8b7",
+            "Lib/fontTools",
+        ),
+    )
+
+
+@functools.cache
+def _third_batch() -> tuple[_Project, ...]:
+    """The sixteen projects of the third batch."""
+    return (
+        _Project("PyCQA/astroid", "9cf1f2d5672b4a6f52fbf283c7d367fe3ef07447", "astroid"),
+        _Project("python-babel/babel", "9406446c506924122ae8766e2ae891bb671a8e97", "babel"),
+        _Project("psf/black", "f958484d6643629abad0bed06a971d19e323ad3e", "src/black"),
+        _Project("pypa/hatch", "8ba1ac26edf0f088dc5d4efd69d8c70cd33c1737", "src/hatch"),
+        _Project("pallets/jinja", "b09c8735acaa4c2672efd24a254c417c161c0ded", "src/jinja2"),
+        _Project("mkdocs/mkdocs", "2862536793b3c67d9d83c33e0dd6d50a791928f8", "mkdocs"),
+        _Project(
+            "more-itertools/more-itertools",
+            "a49d0c5db3087f8788b0c0c9cf11769e1240850d",
+            "more_itertools",
+        ),
+        _Project(
+            "python-pillow/Pillow", "41b6b009beb5864cb0fb09611bde7618fb63657d", "src/PIL"
+        ),
+        _Project(
+            "pygments/pygments", "20a546bcd3567d637bac057203fc156a9e5823a6", "pygments"
+        ),
+        _Project(
+            "pyparsing/pyparsing", "0c614e2d8a1d0d15e7b88b577dc71d0280210b0e", "pyparsing"
+        ),
+        _Project("py-pdf/pypdf", "94bc845ca04d1cf417a27fecad2a6352a4d71d2a", "pypdf"),
+        _Project("scrapy/scrapy", "7fe6b3c90a273d1a749fbb363731e9c9361d17bc", "scrapy"),
+        _Project(
+            "sqlfluff/sqlfluff", "21d6547ddf0b1088584e4384cc12b79184a96187", "src/sqlfluff"
+        ),
+        _Project("tqdm/tqdm", "58cfdc637a73d96aa9b0869438727e6eb1e47585", "tqdm"),
+        _Project(
+            "pallets/werkzeug", "48d43973bb934b4dd918a071f88c59deea84fdf0", "src/werkzeug"
+        ),
+        _Project("pydata/xarray", "f1c1ba772c82b8568e7ab07a59c4dbd95bab60df", "xarray"),
+    )
+
+
+@functools.cache
+def _survey_batch() -> tuple[_Project, ...]:
+    """The projects that the survey compares."""
+    return _first_batch() + (
+        _Project("django/django", "bb4be85f88aa6535bcebf2cf2f7ea5661d8b45b5", "django"),
+        _Project("sphinx-doc/sphinx", "456bf308c6fdf530a7f3e03098462470381bca93", "sphinx"),
+        _Project(
+            "scikit-learn/scikit-learn",
+            "d7914e80432c3d0ae44911ab67b4aeb0e3c2d391",
+            "sklearn",
+        ),
+        _Project("pandas-dev/pandas", "e398c4f39b69f77267604d3497d8a5d25175c459", "pandas"),
+    )
 
 
 def _eligible(path: pathlib.PurePosixPath, project: _Project) -> bool:
@@ -166,20 +201,6 @@ def _fetch(project: _Project) -> None:
 
             destination.parent.mkdir(parents=True, exist_ok=True)
             destination.write_bytes(snapshot.read(entry))
-
-
-@dataclasses.dataclass(frozen=True)
-class _Example:
-    """Keep original line numbers so a plan can be checked against the full file."""
-
-    project: str
-    commit: str
-    path: str
-    function: str
-    lo: int
-    hi: int
-    size: int
-    rank: str
 
 
 def _definitions(
@@ -259,7 +280,7 @@ def _examples(project: _Project) -> Iterator[_Example]:
 
 
 def _sample(
-    candidates: tuple[_Example, ...], projects: tuple[_Project, ...] = _PROJECTS
+    candidates: tuple[_Example, ...], projects: tuple[_Project, ...] = _first_batch()
 ) -> tuple[_Example, ...]:
     """Take two per project and size band before asking wanna-split for any plans."""
     selected = []
@@ -340,7 +361,7 @@ def _review_items(
     candidates: tuple[_Example, ...],
     chosen: tuple[_Example, ...],
     plans: dict[str, _Plans],
-    projects: tuple[_Project, ...] = _PROJECTS,
+    projects: tuple[_Project, ...] = _first_batch(),
 ) -> tuple[_Example, ...]:
     """Keep two extra recommendations per project out of the independent sample."""
     extra: list[_Example] = []
@@ -399,7 +420,7 @@ def _analyze(
         "review": tuple(row.rank for row in selected),
     }
 
-    if projects in (_SECOND, _THIRD) and prior is not None:
+    if projects in (_second_batch(), _third_batch()) and prior is not None:
         # Keep the difference sample separate even when a changed function
         # already earned a place in the independent or extra set.
         comparisons = tuple(
@@ -610,12 +631,12 @@ def _main(argv: tuple[str, ...] | None = None) -> None:
     options = _parse_options(argv)
 
     projects: tuple[_Project, ...] = (
-        _SURVEY_PROJECTS if options.survey else _PROJECTS
+        _survey_batch() if options.survey else _first_batch()
     )
     folder = _WORK
 
     if options.batch != "first":
-        projects = _SECOND if options.batch == "second" else _THIRD
+        projects = _second_batch() if options.batch == "second" else _third_batch()
         folder = _WORK / options.batch
 
     folder.mkdir(parents=True, exist_ok=True)

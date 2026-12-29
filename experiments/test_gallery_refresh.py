@@ -42,34 +42,6 @@ _DIFFERENCES = types.MappingProxyType(
 )
 
 
-def _ranges(plans: list[list[cli_report.OperationReport]]) -> tuple[tuple[int, int], ...]:
-    """List the lines of each operation in the first plan."""
-    return tuple((op["start"], op["end"]) for op in plans[0]) if plans else ()
-
-
-def _reviewed_interface(
-    operations: list[cli_report.OperationReport],
-) -> list[dict[str, object]]:
-    """Compare every field recorded at review time, before split codes existed."""
-    result = []
-
-    for operation in operations:
-        original: dict[str, object] = dict(operation)
-        original.pop("code")
-        original["children"] = _reviewed_interface(operation["children"])
-        result.append(original)
-
-    return result
-
-
-def _lint(*paths: pathlib.Path) -> list[cli_report.FileReport]:
-    """Build the current checkout and request the same alternatives as the viewer."""
-    command = ("cargo", "run", "--quiet", "-p", "wanna-split", "--")
-    options = ("--json", "--maximum-plans", "3")
-
-    return cli_report.lint((*command, *options, *paths), cwd=_FOLDER.parents[2])
-
-
 class _Reader(TypedDict):
     id: str
     start: int
@@ -1169,3 +1141,31 @@ class GalleryRefreshTests(unittest.TestCase):
         self.assertEqual(error.exception.code, 2)
         self.assertIn("second-current", self.errors.getvalue())
         self.assertEqual(self.gallery.read_text(encoding="utf-8"), incomplete)
+
+
+def _ranges(plans: list[list[cli_report.OperationReport]]) -> tuple[tuple[int, int], ...]:
+    """List the lines of each operation in the first plan."""
+    return tuple((op["start"], op["end"]) for op in plans[0]) if plans else ()
+
+
+def _reviewed_interface(
+    operations: list[cli_report.OperationReport],
+) -> list[dict[str, object]]:
+    """Compare every field recorded at review time, before split codes existed."""
+    result = []
+
+    for operation in operations:
+        original: dict[str, object] = dict(operation)
+        original.pop("code")
+        original["children"] = _reviewed_interface(operation["children"])
+        result.append(original)
+
+    return result
+
+
+def _lint(*paths: pathlib.Path) -> list[cli_report.FileReport]:
+    """Build the current checkout and request the same alternatives as the viewer."""
+    command = ("cargo", "run", "--quiet", "-p", "wanna-split", "--")
+    options = ("--json", "--maximum-plans", "3")
+
+    return cli_report.lint((*command, *options, *paths), cwd=_FOLDER.parents[2])
