@@ -17,7 +17,7 @@ from inline import CASES, ROOT, inline, recovery_cases
 from structure import compare
 
 
-def _analyze(sources: tuple[str, ...]) -> tuple[list, ...]:
+def _analyze(sources: tuple[str, ...]) -> tuple[list[cli_report.Finding], ...]:
     """Lint exactly the bytes produced by the inliner, with one start of Cargo."""
     with tempfile.TemporaryDirectory() as folder:
         paths = tuple(

@@ -8,6 +8,7 @@ import subprocess
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
+from typing import TypedDict, cast
 
 from .rez import checks as rez
 from .stdlib import checks as stdlib
@@ -18,7 +19,15 @@ _LOCK = _HERE / "frozen.json"
 _BIN = _ROOT / "target" / "debug"
 
 
-def _read(path: Path) -> dict:
+class _Frozen(TypedDict):
+    editor: str
+    judge: str
+    style: str
+    rubric: str
+    sha256_lf: dict[str, str]
+
+
+def _read(path: Path) -> object:
     """Load one local experiment record."""
     return json.loads(path.read_bytes())
 
@@ -36,7 +45,7 @@ def _request_digest(out: Path) -> str:
             sorted(
                 (key["condition"], key["prompt"].replace("\r\n", "\n"))
                 for key in (
-                    _read(path)
+                    cast("dict[str, str]", _read(path))
                     for path in (out / "preview" / case.name() / "key").glob("1-?.json")
                 )
             ),
@@ -46,9 +55,9 @@ def _request_digest(out: Path) -> str:
     return hashlib.sha256(json.dumps(prompts).encode()).hexdigest()
 
 
-def verify_inputs(out: Path) -> dict:
+def verify_inputs(out: Path) -> _Frozen:
     """Require the same prompts even when replaying with a later linter build."""
-    frozen = _read(_LOCK)
+    frozen = cast("_Frozen", _read(_LOCK))
     if _read(out / _LOCK.name) != frozen:
         raise ValueError("Run uses different settings")
     for relative, expected in frozen["sha256_lf"].items():
@@ -117,14 +126,14 @@ def check_reviewed(case: Case, trial: Path) -> None:
         raise ValueError(f"Wrong input for {case.name()}")
     signature = _signature(original, case.function)
     checks = rez if case.cohort == "rez" else stdlib
-    result = {}
+    result: dict[str, dict[str, object]] = {}
     for key in ("1-1", "1-2"):
         path = trial / "review" / f"{key}.py"
         if not path.exists():
             result[key] = {"error": "No module returned"}
             continue
         text = path.read_text(encoding="utf8")
-        record = {"sha256": _digest(path)}
+        record: dict[str, object] = {"sha256": _digest(path)}
         try:
             if _signature(text, case.function) != signature:
                 raise ValueError(f"Changed parameter list for {case.function}")
@@ -141,7 +150,7 @@ def check_reviewed(case: Case, trial: Path) -> None:
 
 def passed(trial: Path) -> bool:
     """Only the exact two reviewed, passing candidates may enter a comparison."""
-    checks = _read(trial / "checks.json")
+    checks = cast("dict[str, dict[str, object]]", _read(trial / "checks.json"))
     if set(checks) != {"1-1", "1-2"}:
         raise ValueError("Missing behavior check")
     for key, result in checks.items():
@@ -149,7 +158,7 @@ def passed(trial: Path) -> bool:
         if result.get("sha256") != (_digest(path) if path.exists() else None):
             raise ValueError(f"Candidate changed after review: {path}")
     return all(
-        row.get("checks", 0) > 0 and "error" not in row for row in checks.values()
+        cast("int", row.get("checks", 0)) > 0 and "error" not in row for row in checks.values()
     )
 
 
@@ -186,7 +195,7 @@ def _judge(trial: Path) -> bool:
         "sonnet",
         "--reverse",
         "--rubric",
-        str(_ROOT / _read(_LOCK)["rubric"]),
+        str(_ROOT / cast("_Frozen", _read(_LOCK))["rubric"]),
     )
     for folder in ("judgments", "judgments-retry"):
         directory = trial / folder

@@ -4,6 +4,7 @@ import itertools
 import pathlib
 import runpy
 import unittest
+from typing import cast
 
 import check
 
@@ -14,6 +15,9 @@ _CALLS = (
     ("office", "c: C\nd: D"),
     ("office", "e: E"),
 )
+
+
+_Arguments = tuple[dict[str, list[object]], dict[str, object], object]
 
 
 class DeliveryTests(unittest.TestCase):
@@ -70,14 +74,17 @@ class DeliveryTests(unittest.TestCase):
     def test_negative_controls(self) -> None:
         """The expanded cases reject premature lookup, reordered calls and retries."""
 
-        def eager(batch, config, send):
+        def eager(*args: object) -> object:
+            batch, config, send = cast("_Arguments", args)
             config["limit"]
             return _SEND_ALERTS(batch, config, send)
 
-        def reverse(batch, config, send):
+        def reverse(*args: object) -> object:
+            batch, config, send = cast("_Arguments", args)
             return _SEND_ALERTS(dict(batch, events=batch["events"][::-1]), config, send)
 
-        def retry(batch, config, send):
+        def retry(*args: object) -> object:
+            batch, config, send = cast("_Arguments", args)
             try:
                 return _SEND_ALERTS(batch, config, send)
             except RuntimeError:

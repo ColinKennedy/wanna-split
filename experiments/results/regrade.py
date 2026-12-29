@@ -4,8 +4,12 @@ import json
 from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
+from typing import NotRequired, TypedDict, cast
 
-if __package__:
+# mypy checks only the flat imports, see [tool.mypy].
+_IN_PACKAGE = bool(__package__)
+
+if _IN_PACKAGE:
     from .export import _OUTPUT, _RUNS, _TRIALS
 else:
     from export import _OUTPUT, _RUNS, _TRIALS
@@ -20,7 +24,7 @@ def _text(path: Path) -> str:
     return path.read_bytes().decode("utf8")
 
 
-def _load(path: Path) -> dict:
+def _load(path: Path) -> object:
     """Read a saved response or condition key."""
     return json.loads(_text(path))
 
@@ -32,15 +36,15 @@ def _consensus(first: str, second: str) -> str:
 
 def _vote(
     path: Path,
-    row: dict,
+    row: "_Row",
     rubric: str,
     original: str,
     guided: str,
     unaided: str,
     axes: tuple[str, ...],
-) -> dict:
+) -> "_Vote":
     """Rebuild the exact prompt and decode the anonymous letters from this order."""
-    record = _load(path)
+    record = cast("_Saved", _load(path))
     first = record["guided_first"]
     if not isinstance(first, bool) or record["condition"] != row["condition"]:
         raise ValueError(f"Bad presentation metadata in {path}")
@@ -65,22 +69,22 @@ def _vote(
     for key in reasons:
         if not isinstance(detail.get(key), str) or not detail[key].strip():
             raise ValueError(f"Missing {key} in {path}")
-    return {
-        "guided_first": first,
-        **{axis: labels[detail[axis]] for axis in axes},
-        **{key: detail[key] for key in reasons},
-    }
+    vote: _Vote = {"guided_first": first}
+    decoded = cast("dict[str, str]", vote)
+    decoded.update((axis, labels[detail[axis]]) for axis in axes)
+    decoded.update((key, detail[key]) for key in reasons)
+    return vote
 
 
-def _votes(folder: Path, row: dict, revised: bool) -> tuple[dict, dict]:
+def _votes(folder: Path, row: "_Row", revised: bool) -> tuple["_Vote", "_Vote"]:
     """Validate both orders and the saved aggregate, then put guided-first first."""
     run = folder.parent
     rubric = _text(_OUTPUT.parent / ("judge-v2.md" if revised else "judge.md"))
     if _text(folder / "rubric.md") != rubric:
         raise ValueError(f"Rubric changed in {folder}")
     source = _text(run / "source.py")
-    candidates = tuple(
-        _text(run / "review" / f"{row[key]}.py") for key in ("id", "baseline")
+    guided, unaided = (
+        _text(run / "review" / f"{name}.py") for name in (row["id"], row["baseline"])
     )
     votes = tuple(
         _vote(
@@ -88,7 +92,8 @@ def _votes(folder: Path, row: dict, revised: bool) -> tuple[dict, dict]:
             row,
             rubric,
             source,
-            *candidates,
+            guided,
+            unaided,
             _AXES if revised else ("winner",),
         )
         for index in range(2)
@@ -100,7 +105,43 @@ def _votes(folder: Path, row: dict, revised: bool) -> tuple[dict, dict]:
         or _consensus(*winners) != row["outcome"]
     ):
         raise ValueError(f"Invalid orders or summary for {folder} {row['id']}")
-    return votes if votes[0]["guided_first"] else votes[::-1]
+    first, second = votes
+    return (first, second) if first["guided_first"] else (second, first)
+
+
+class _Response(TypedDict):
+    modelUsage: dict[str, object]
+    result: str
+    is_error: NotRequired[bool]
+
+
+class _Saved(TypedDict):
+    condition: str
+    guided_first: bool
+    prompt: str
+    response: _Response
+    modelUsage: dict[str, object]
+
+
+class _Row(TypedDict):
+    id: str
+    baseline: str
+    condition: str
+    votes: list[str]
+    outcome: str
+    caller_outcome: NotRequired[str]
+    implementation_outcome: NotRequired[str]
+
+
+class _Vote(TypedDict, total=False):
+    guided_first: bool
+    winner: str
+    caller: str
+    implementation: str
+    reason: str
+    risk: str
+    caller_reason: str
+    implementation_reason: str
 
 
 @dataclass(frozen=True)
@@ -109,33 +150,37 @@ class Pair:
 
     trial: str
     style: str
-    original: tuple[dict, dict]
-    revised: tuple[dict, dict]
+    original: tuple["_Vote", "_Vote"]
+    revised: tuple["_Vote", "_Vote"]
 
     def votes(self, axis: str) -> tuple[str, str]:
         """Return choices in guided-first, unaided-first order."""
         first, second = self.original if axis == "original" else self.revised
         key = "winner" if axis == "original" else axis
-        return first[key], second[key]
+        return (
+            cast("dict[str, str]", first)[key],
+            cast("dict[str, str]", second)[key],
+        )
 
 
 def _pairs(name: str) -> tuple[Pair, ...]:
     """Require one complete pair per guided condition in the trial key."""
     run = _RUNS / name
     keys = {
-        p.stem: _load(p)["condition"]
+        p.stem: cast("_Saved", _load(p))["condition"]
         for p in (run / "key").glob("*.json")
         if "." not in p.stem
     }
     (base,) = (key for key, condition in keys.items() if condition == "unaided")
     for key in keys:
-        if tuple(_load(run / "key" / f"{key}.response.json")["modelUsage"]) != (
-            _EDITOR,
-        ):
+        response = cast("_Saved", _load(run / "key" / f"{key}.response.json"))
+        if tuple(response["modelUsage"]) != (_EDITOR,):
             raise ValueError(f"Unexpected editor in {name} {key}")
     expected = sorted((key, base, value) for key, value in keys.items() if key != base)
     folders = (run / "judgments", run / "judgments-v2")
-    summaries = tuple(json.loads(_text(folder / "results.json")) for folder in folders)
+    summaries: tuple[list[_Row], ...] = tuple(
+        json.loads(_text(folder / "results.json")) for folder in folders
+    )
     for rows in summaries:
         if sorted((r["id"], r["baseline"], r["condition"]) for r in rows) != expected:
             raise ValueError(f"Incomplete or mismatched trial {name}")

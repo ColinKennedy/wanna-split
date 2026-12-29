@@ -26,7 +26,7 @@ def _read(path: Path) -> str:
     return path.read_text(encoding="utf8")
 
 
-def _rewrite(run: Path, identifier: str, structure: dict, baseline: str) -> str:
+def _rewrite(run: Path, identifier: str, structure: dict[str, dict[str, object]], baseline: str) -> str:
     """Keep only the wanna-split suffix, resolved editor, code and reference measurements."""
     key = run / "key"
     (model,) = json.loads(_read(key / f"{identifier}.response.json"))["modelUsage"]

@@ -24,6 +24,8 @@ import dataclasses
 import json
 import pathlib
 import re
+import typing
+from collections.abc import Callable
 
 # These run through the live Claude evaluation by default. Every other case
 # with an ``expected.json`` only takes part in the offline tests.
@@ -35,6 +37,8 @@ _COMPREHENSIONS = (ast.ListComp, ast.SetComp, ast.DictComp, ast.GeneratorExp)
 _LOOPS = (ast.For, ast.While)
 _SCOPES = (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.Lambda)
 _TERMINATORS = (ast.Return, ast.Raise, ast.Break, ast.Continue)
+# Each rewrite takes its own kind of statement, so the node type is left open.
+_Rewrite = Callable[[typing.Never, list[ast.stmt]], list[ast.stmt]]
 
 
 class Unsupported(ValueError):
@@ -87,7 +91,7 @@ def _inspect(function: ast.FunctionDef) -> _Names:
     themselves. Those can neither clash with the caller nor count as globals.
     """
     bound = {node.arg for node in ast.walk(function.args) if isinstance(node, ast.arg)}
-    loaded = set()
+    loaded: set[str] = set()
 
     def visit(node: ast.AST, hidden: frozenset[str]) -> None:
         if isinstance(node, _COMPREHENSIONS):
@@ -231,7 +235,7 @@ class _Returns:
             has_effect = value and any(
                 isinstance(node, ast.Call) for node in ast.walk(value)
             )
-            return [ast.Expr(value)] if has_effect else []
+            return [ast.Expr(value)] if value and has_effect else []
         value = value or ast.Constant(None)
         if ast.unparse(value) == ast.unparse(self._target):
             return []
@@ -245,17 +249,18 @@ class _Returns:
             before, rest = body[:index], body[index + 1 :]
             if isinstance(statement, ast.Return):
                 return before + self._give(statement.value)
-            rewrite = {
+            rewrites: dict[type[ast.stmt], _Rewrite] = {
                 ast.If: self._if,
                 ast.For: self._loop,
                 ast.While: self._loop,
                 ast.Try: self._try,
                 ast.With: self._with,
                 ast.Match: self._match,
-            }.get(type(statement))
+            }
+            rewrite = rewrites.get(type(statement))
             if rewrite is None:
                 raise Unsupported(ast.unparse(statement))
-            return before + rewrite(statement, rest)
+            return before + rewrite(typing.cast("typing.Never", statement), rest)
         return body if _ends(body) or self._target is None else body + self._give(None)
 
     def _if(self, node: ast.If, rest: list[ast.stmt]) -> list[ast.stmt]:
@@ -280,7 +285,7 @@ class _Returns:
             else [ast.Expr(node.test)]
         )
 
-    def _loop(self, node: ast.stmt, rest: list[ast.stmt]) -> list[ast.stmt]:
+    def _loop(self, node: ast.For | ast.While, rest: list[ast.stmt]) -> list[ast.stmt]:
         """Leave with ``break``. The loop's ``else`` holds what came after it."""
         endless = _is_endless(node)
         if node.orelse or any(map(_breaks, node.body)):
@@ -291,7 +296,7 @@ class _Returns:
 
     def _leave(self, body: list[ast.stmt]) -> list[ast.stmt]:
         """Replace each ``return`` directly within a loop body."""
-        output = []
+        output: list[ast.stmt] = []
         for index, statement in enumerate(body):
             if isinstance(statement, _LOOPS) and _returns(statement):
                 if statement.orelse or any(map(_breaks, statement.body)):
@@ -417,7 +422,7 @@ def _first_call(
         if node is None or isinstance(node, (ast.Name, ast.Constant)):
             return None, False
         if _called(node) in helpers:
-            return node, False
+            return typing.cast("ast.Call", node), False
         if isinstance(node, (*_COMPREHENSIONS, ast.Lambda)):
             return None, True
         ordered = _children(node)
@@ -443,13 +448,18 @@ class _Replace(ast.NodeTransformer):
         """Replace the exact node. An equal call elsewhere stays."""
         if node is self._call:
             return ast.Name(self._name, ast.Load())
-        return super().visit(node)
+        return typing.cast("ast.AST", super().visit(node))
 
 
 class _Inliner:
     """Expand calls in one entry point and remember which statements are new."""
 
-    def __init__(self, reference: str, caller: ast.FunctionDef, helpers: list) -> None:
+    def __init__(
+        self,
+        reference: str,
+        caller: ast.FunctionDef,
+        helpers: list[ast.FunctionDef],
+    ) -> None:
         self._reference = reference
         self._helpers = {helper.name: helper for helper in helpers}
         self._caller = _inspect(caller)
@@ -462,7 +472,7 @@ class _Inliner:
 
     def expand(self, body: list[ast.stmt]) -> list[ast.stmt]:
         """Expand every statement of a block, then the blocks inside of it."""
-        output = []
+        output: list[ast.stmt] = []
         for statement in body:
             call = _first_call(statement, self._helpers)
             if call is None:
@@ -471,7 +481,7 @@ class _Inliner:
                 output.append(statement)
                 continue
             group, remaining = self._inline(statement, call)
-            name = _called(call)
+            name = typing.cast("str", _called(call))
             count = sum(key.split(" ")[0] == name for key in self.groups)
             self.groups[f"{name} {count + 1}" if count else name] = group
             output.extend(group)
@@ -496,18 +506,20 @@ class _Inliner:
 
     def _inline(
         self, statement: ast.stmt, call: ast.Call
-    ) -> tuple[list, ast.stmt | None]:
+    ) -> tuple[list[ast.stmt], ast.stmt | None]:
         """Return the new statements and whatever is left of the old one."""
-        name = _called(call)
+        name = typing.cast("str", _called(call))
         choices = _read_choices(self._reference, name)
         helper = copy.deepcopy(self._helpers[name])
         remaining = None
         whole = getattr(statement, "value", None) is call
+        target: ast.expr | None
         if choices.result:
             target = ast.Name(choices.result, ast.Store())
             if choices.result in self._mentions:
                 raise Unsupported(f"The caller already uses {choices.result}")
-            remaining = _Replace(call, choices.result).visit(statement)
+            replaced = _Replace(call, choices.result).visit(statement)
+            remaining = typing.cast("ast.stmt", replaced)
         elif (
             whole and isinstance(statement, ast.Assign) and len(statement.targets) == 1
         ):
@@ -557,7 +569,8 @@ class _Inliner:
             formals = formals[1:]
         given = dict(zip(formals, call.args))
         for keyword in call.keywords:
-            given[choices.locals.get(keyword.arg, keyword.arg)] = keyword.value
+            argument = typing.cast("str", keyword.arg)
+            given[choices.locals.get(argument, argument)] = keyword.value
         defaults = dict(zip(reversed(formals), reversed(arguments.defaults)))
         defaults.update(
             (item.arg, default)
@@ -603,7 +616,7 @@ def _functions(
     module: ast.Module,
 ) -> list[tuple[ast.Module | ast.ClassDef, ast.FunctionDef]]:
     """List functions and methods in order, along with what contains them."""
-    output = []
+    output: list[tuple[ast.Module | ast.ClassDef, ast.FunctionDef]] = []
     for node in module.body:
         if isinstance(node, ast.FunctionDef):
             output.append((module, node))
@@ -644,8 +657,11 @@ def inline(reference: str) -> tuple[str, dict[str, list[int]]]:
     before, after = _statements(module), _statements(printed)
     if list(map(type, before)) != list(map(type, after)):
         raise AssertionError("Printing the module changed its statements")
-    lines = {id(old): (new.lineno, new.end_lineno) for old, new in zip(before, after)}
-    expected = {}
+    lines = {
+        id(old): (new.lineno, typing.cast("int", new.end_lineno))
+        for old, new in zip(before, after)
+    }
+    expected: dict[str, list[int]] = {}
     for name, group in inliner.groups.items():
         start, end = lines[id(group[0])][0], lines[id(group[-1])][1]
         if source.splitlines()[start - 1].lstrip().startswith("elif "):

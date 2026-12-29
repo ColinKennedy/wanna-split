@@ -24,6 +24,7 @@ import hashlib
 import json
 import pathlib
 import subprocess
+import typing
 
 import numpy
 
@@ -45,6 +46,27 @@ _MOST_LINES = 60
 _BAR = -0.7
 
 
+_Floats = numpy.ndarray[tuple[int, ...], numpy.dtype[numpy.float64]]
+_Flags = numpy.ndarray[tuple[int, ...], numpy.dtype[numpy.bool_]]
+
+
+class _Candidate(typing.TypedDict):
+    start: int
+    end: int
+    bonus: float
+    facts: list[float]
+
+
+class _Survey(typing.TypedDict):
+    lines: int
+    ranges: list[_Candidate]
+
+
+class _Entry(typing.TypedDict):
+    name: str
+    expected: list[list[int]]
+
+
 @dataclasses.dataclass(frozen=True)
 class Function:
     """The ranges that the planner allows in one function."""
@@ -52,15 +74,16 @@ class Function:
     name: str
     lines: int
     ranges: tuple[tuple[int, int], ...]
-    bonus: numpy.ndarray
-    facts: numpy.ndarray
-    is_author: numpy.ndarray
+    bonus: _Floats
+    facts: _Floats
+    is_author: _Flags
     is_caller: bool
 
 
-def _list_facts(paths: list[pathlib.Path]) -> tuple[list[str], list[dict]]:
+def _list_facts(paths: list[pathlib.Path]) -> tuple[list[str], list[_Survey]]:
     """Ask the planner about the first function of each file."""
-    names, rows = [], []
+    names: list[str] = []
+    rows: list[_Survey] = []
     for start in range(0, len(paths), _FILES_PER_RUN):
         command = ("cargo", "run", "--quiet", "--release", "-p", "wanna-split")
         files = map(str, paths[start : start + _FILES_PER_RUN])
@@ -75,14 +98,15 @@ def _list_facts(paths: list[pathlib.Path]) -> tuple[list[str], list[dict]]:
 
 def read(folders: list[pathlib.Path]) -> tuple[list[str], list[Function]]:
     """Read each function twice: with its helpers inlined and as it was."""
-    entries: dict[str, tuple[pathlib.Path, dict]] = {}
+    entries: dict[str, tuple[pathlib.Path, _Entry]] = {}
     for folder in folders:
         index = json.loads((folder / "index.json").read_text(encoding="utf8"))
         for number, entry in enumerate(index):
             # Two environments can hold the same package.
             path = folder.resolve() / f"{number:04}"
             entries.setdefault(entry["name"], (path, entry))
-    names, functions = [], []
+    names: list[str] = []
+    functions: list[Function] = []
     for suffix in ("source", "caller"):
         paths = [
             path.with_name(f"{path.name}_{suffix}.py") for path, _ in entries.values()
@@ -108,7 +132,7 @@ def read(folders: list[pathlib.Path]) -> tuple[list[str], list[Function]]:
     return names, functions
 
 
-def fit(functions: list[Function]) -> numpy.ndarray:
+def fit(functions: list[Function]) -> _Floats:
     """Find the weights that put the author's ranges first in their function."""
     facts = numpy.concatenate([one.facts for one in functions])
     is_author = numpy.concatenate([one.is_author for one in functions])
@@ -145,7 +169,7 @@ def _fold(function: Function) -> int:
     return hashlib.sha256(module.encode()).digest()[1] % _FOLDS
 
 
-def choose(function: Function, scores: numpy.ndarray) -> list[tuple[int, int]]:
+def choose(function: Function, scores: _Floats) -> list[tuple[int, int]]:
     """Pick the disjoint ranges with the highest total, as the planner does."""
     order = sorted(
         (at for at, score in enumerate(scores) if score > 0),
@@ -161,7 +185,7 @@ def choose(function: Function, scores: numpy.ndarray) -> list[tuple[int, int]]:
 
 
 def _report(
-    functions: list[Function], weights: list[numpy.ndarray], bar: float
+    functions: list[Function], weights: list[_Floats], bar: float
 ) -> None:
     """Score each module with weights fitted on the other modules."""
     found = wrong = noisy = 0
@@ -176,7 +200,7 @@ def _report(
     )
 
 
-def _write(names: list[str], weights: numpy.ndarray) -> None:
+def _write(names: list[str], weights: _Floats) -> None:
     # The first fact is always one, so its weight can hold the bar.
     weights = weights - _BAR * numpy.eye(len(weights))[0]
     lines = [f"    {weight:.2f}, // {name}" for name, weight in zip(names, weights)]

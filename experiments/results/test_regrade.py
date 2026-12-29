@@ -5,7 +5,9 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from regrade import _JUDGE, _OUTPUT, _consensus, _text, _votes
+import regrade
+from export import _OUTPUT
+from regrade import _JUDGE, _consensus, _text, _votes
 
 
 class RegradeTests(unittest.TestCase):
@@ -24,7 +26,7 @@ class RegradeTests(unittest.TestCase):
         (run / "review").mkdir()
         (run / "review" / "1-1.py").write_bytes(b"baseline")
         (run / "review" / "1-2.py").write_bytes(b"guided")
-        self.row = {
+        self.row: regrade._Row = {
             "id": "1-2",
             "baseline": "1-1",
             "condition": "Review",

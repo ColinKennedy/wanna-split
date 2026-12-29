@@ -1,6 +1,7 @@
 """Offline regression tests for the fresh-function comparison."""
 
 import json
+import subprocess
 import tempfile
 import unittest
 from collections import Counter
@@ -84,7 +85,7 @@ class ReviewTests(unittest.TestCase):
             first.write_bytes(original)
             second.write_text("    return []", encoding="utf8")
             study.check_reviewed(case, trial)
-            with patch.object(study.subprocess, "run") as request:
+            with patch.object(subprocess, "run") as request:
                 self.assertFalse(study._judge(trial))
                 request.assert_not_called()
             second.write_bytes(original)

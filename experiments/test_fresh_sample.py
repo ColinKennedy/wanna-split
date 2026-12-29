@@ -8,11 +8,16 @@ import subprocess
 import tempfile
 import textwrap
 import unittest
+from typing import cast
 from unittest import mock
 
-if __package__:
-    from . import fresh_sample
+# mypy checks only the flat imports, see [tool.mypy].
+_IN_PACKAGE = bool(__package__)
+
+if _IN_PACKAGE:
+    from . import cli_report, fresh_sample
 else:
+    import cli_report
     import fresh_sample
 
 
@@ -25,7 +30,7 @@ def _function(size: int) -> str:
     )
 
 
-def _finding(name: str, *lines: int) -> dict:
+def _finding(name: str, *lines: int) -> cli_report.Finding:
     """Represent each alternative as one single-line extraction."""
     return {
         "function": name,
@@ -46,7 +51,7 @@ class FreshSampleTests(unittest.TestCase):
         )
         self.enterContext(contextlib.redirect_stdout(io.StringIO()))
 
-    def _source(self, project, text: str) -> pathlib.Path:
+    def _source(self, project: "fresh_sample.Project", text: str) -> pathlib.Path:
         """Use the same source tree layout as the pinned archives."""
         root = fresh_sample._SOURCES / project.name / project.commit
         path = root / project.package / "reader.py"
@@ -107,7 +112,7 @@ class FreshSampleTests(unittest.TestCase):
         self.assertEqual(chosen[0].rank[:6], "04ec96")
         self.assertEqual(fresh_sample._sample(candidates[::-1]), chosen)
         self.assertFalse((self.work / "analysis.json").exists())
-        plans = {row.rank: [] for row in candidates}
+        plans: dict[str, list[list[cli_report.OperationReport]]] = {row.rank: [] for row in candidates}
         expected = frozenset(chosen)
         for project in fresh_sample._PROJECTS:
             rows = tuple(row for row in candidates if row.project == project.name)
@@ -136,7 +141,7 @@ class FreshSampleTests(unittest.TestCase):
             (r for r in candidates if r not in chosen), key=lambda r: r.rank
         )
         extra_a, extra_b, added, withdrawn = remaining
-        before = dict.fromkeys((row.rank for row in candidates), ())
+        before: dict[str, object] = dict.fromkeys((row.rank for row in candidates), ())
         for row in (extra_a, extra_b, withdrawn):
             before[row.rank] = _finding(row.function, row.hi)["plans"]
         after = before.copy()
@@ -244,11 +249,11 @@ class FreshSampleTests(unittest.TestCase):
         previous.write_bytes(b"old")
         current.write_bytes(b"new")
 
-        def reports(command, *, cwd):
+        def reports(command: tuple[object, ...], *, cwd: None) -> str:
             self.assertIsNone(cwd)
             binary, *options, file = command
             self.assertEqual(options, ["--json", "--maximum-plans", "1"])
-            items = {previous: old, current: new}[binary]
+            items = {previous: old, current: new}[cast("pathlib.Path", binary)]
             return json.dumps(
                 [{"file": str(file), "findings": items if file == path else []}]
             )

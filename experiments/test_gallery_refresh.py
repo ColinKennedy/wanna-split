@@ -11,9 +11,13 @@ import subprocess
 import tempfile
 import types
 import unittest
+from typing import TypedDict, cast
 from unittest import mock
 
-if __package__:
+# mypy checks only the flat imports, see [tool.mypy].
+_IN_PACKAGE = bool(__package__)
+
+if _IN_PACKAGE:
     from . import cli_report
 else:
     import cli_report
@@ -37,16 +41,18 @@ _DIFFERENCES = types.MappingProxyType(
 )
 
 
-def _ranges(plans: list[list[dict]]) -> tuple[tuple[int, int], ...]:
+def _ranges(plans: list[list[cli_report.OperationReport]]) -> tuple[tuple[int, int], ...]:
     """List the lines of each operation in the first plan."""
     return tuple((op["start"], op["end"]) for op in plans[0]) if plans else ()
 
 
-def _reviewed_interface(operations: list[dict]) -> list[dict]:
+def _reviewed_interface(
+    operations: list[cli_report.OperationReport],
+) -> list[dict[str, object]]:
     """Compare every field recorded at review time, before split codes existed."""
     result = []
     for operation in operations:
-        original = operation.copy()
+        original: dict[str, object] = dict(operation)
         original.pop("code")
         original["children"] = _reviewed_interface(operation["children"])
         result.append(original)
@@ -54,11 +60,71 @@ def _reviewed_interface(operations: list[dict]) -> list[dict]:
     return result
 
 
-def _lint(*paths: pathlib.Path) -> list[dict]:
+def _lint(*paths: pathlib.Path) -> list[cli_report.FileReport]:
     """Build the current checkout and request the same alternatives as the viewer."""
     command = ("cargo", "run", "--quiet", "-p", "wanna-split", "--")
     options = ("--json", "--maximum-plans", "3")
     return cli_report.lint((*command, *options, *paths), cwd=_FOLDER.parents[2])
+
+
+class _Reader(TypedDict):
+    id: str
+    start: int
+    end: int
+    verdict: str
+
+
+class _Proposal(TypedDict):
+    id: str
+    verdict: str
+
+
+class _Region(TypedDict):
+    name: str
+    start: int
+    end: int
+
+
+class _Entry(TypedDict, total=False):
+    id: str
+    name: str
+    project: str
+    path: str
+    lo: int
+    hi: int
+    size: int
+    url: str
+    readers: list[_Reader]
+    plan: list[cli_report.OperationReport]
+    proposal: _Proposal
+    previous: list[cli_report.OperationReport]
+    previousProposal: _Proposal
+    cohort: str
+    category: str
+    match: str
+    recent: bool
+    history: list[bool]
+    target: str
+    targets: list[_Region]
+    pair: str
+    sha: str
+
+
+class _Project(TypedDict, total=False):
+    sha: str
+    files: int
+    functions: int
+    before: int
+    flagged: int
+
+
+class _Dataset(TypedDict, total=False):
+    items: dict[str, _Entry]
+    order: list[str]
+    tour: list[str]
+    licenses: dict[str, str]
+    projects: dict[str, _Project]
+    calibration: list[_Entry]
 
 
 class GalleryRefreshTests(unittest.TestCase):
@@ -70,7 +136,12 @@ class GalleryRefreshTests(unittest.TestCase):
         self.errors = self.enterContext(contextlib.redirect_stderr(io.StringIO()))
         self.enterContext(contextlib.redirect_stdout(io.StringIO()))
 
-    def _check_ranges(self, uid: str, plans: list, reviewed: tuple) -> None:
+    def _check_ranges(
+        self,
+        uid: str,
+        plans: list[list[cli_report.OperationReport]],
+        reviewed: tuple[tuple[int, int], ...],
+    ) -> None:
         """Expect the reviewed lines, or the recorded ones if they differ."""
         self.assertNotEqual(_DIFFERENCES.get(uid), reviewed, "No longer a difference")
         self.assertEqual(_ranges(plans), _DIFFERENCES.get(uid, reviewed))
@@ -79,9 +150,10 @@ class GalleryRefreshTests(unittest.TestCase):
         """Independently check membership, votes, links and complete statement spans."""
         page = (_FOLDER / "index.html").read_text(encoding="utf-8")
 
-        def read(name):
+        def read(name: str) -> _Dataset:
             start, end = _SCRIPT(page, name)
-            return json.loads(page[start:end])
+            dataset: _Dataset = json.loads(page[start:end])
+            return dataset
 
         known = set(read("records")["items"])
         for panel, count in (
@@ -175,14 +247,14 @@ class GalleryRefreshTests(unittest.TestCase):
                 "mixed": 3,
             },
         )
-        for panel, votes in (
+        for reviewed_panel, votes in (
             (fresh, {"use": 7, "revise": 3, "skip": 6}),
             (second, {"use": 10, "revise": 5, "skip": 6}),
         ):
             self.assertEqual(
                 collections.Counter(
                     r["proposal"]["verdict"]
-                    for r in panel["items"].values()
+                    for r in reviewed_panel["items"].values()
                     if r["plan"]
                 ),
                 votes,
@@ -215,9 +287,10 @@ class GalleryRefreshTests(unittest.TestCase):
         """Extra recommendations and prior decisions never enter the score."""
         page = (_FOLDER / "index.html").read_text(encoding="utf-8")
 
-        def read(name):
+        def read(name: str) -> _Dataset:
             start, end = _SCRIPT(page, name)
-            return json.loads(page[start:end])
+            dataset: _Dataset = json.loads(page[start:end])
+            return dataset
 
         third = read("third")
         rows = tuple(third["items"].values())
@@ -261,7 +334,7 @@ class GalleryRefreshTests(unittest.TestCase):
         )
         controls = third["calibration"]
         self.assertEqual(len({x["id"] for x in controls}), 24)
-        decisions = read("batch-actions")
+        decisions = cast("dict[str, dict[str, str]]", read("batch-actions"))
         for item in controls:
             self.assertNotIn(item["id"], third["items"])
             action = decisions[item["id"]]["action"]
@@ -329,7 +402,9 @@ class GalleryRefreshTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             _MODULE(dict(item, lo=1, hi=2))
 
-    def _check_sample(self, fresh, categories, expected_flags=4) -> None:
+    def _check_sample(
+        self, fresh: "_Dataset", categories: dict[str, int], expected_flags: int = 4
+    ) -> None:
         """Keep eligibility and agreement independent of the extra recommendations."""
         rows = tuple(fresh["items"].values())
         primary = tuple(r for r in rows if r["cohort"] == "primary")
@@ -448,7 +523,7 @@ class GalleryRefreshTests(unittest.TestCase):
                 uid = path.stem
                 with self.subTest(panel=panel, uid=uid):
                     self.assertEqual(pathlib.Path(report["file"]), path)
-                    plans = next(
+                    plans: list[list[cli_report.OperationReport]] = next(
                         (
                             f["plans"]
                             for f in report["findings"]
@@ -560,7 +635,7 @@ class GalleryRefreshTests(unittest.TestCase):
                     self.assertFalse(item["plan"])
                     self.assertFalse(plans)
                 elif uid in revised:
-                    first = plans[0] if plans else ()
+                    first = plans[0] if plans else []
                     self.assertEqual(
                         tuple((op["start"], op["end"]) for op in first), revised[uid]
                     )
@@ -660,14 +735,14 @@ class GalleryRefreshTests(unittest.TestCase):
             name = items[uid]["name"]
             with self.subTest(uid=uid, name=name):
                 self.assertEqual(pathlib.Path(report["file"]), path)
-                plans = next(
+                plans: list[list[cli_report.OperationReport]] = next(
                     (f["plans"] for f in report["findings"] if f["function"] == name),
                     [],
                 )
                 self.assertEqual(plans, current[uid])
                 if uid not in expected:
                     continue
-                first = plans[0] if plans else ()
+                first = plans[0] if plans else []
                 self._check_ranges(uid, plans, expected[uid])
                 if uid == "8df51c":
                     validate, resolve = first
@@ -860,11 +935,11 @@ class GalleryRefreshTests(unittest.TestCase):
             f"{_RECORDS}{records}{_END}{_CURRENT}{{}}{_END}", encoding="utf-8"
         )
 
-        def inspect(command, *, cwd):
+        def inspect(command: tuple[object, ...], *, cwd: str) -> str:
             binary, *options = command[:4]
             self.assertEqual(binary, pathlib.Path("my-linter").resolve())
             self.assertEqual(options, ["--json", "--maximum-plans", "3"])
-            for name in command[4:]:
+            for name in cast("tuple[str, ...]", command[4:]):
                 item = next(remaining)
                 text = (pathlib.Path(cwd) / name).read_text(encoding="utf-8")
                 lines = text.splitlines()

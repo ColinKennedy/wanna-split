@@ -7,12 +7,19 @@ import posixpath
 import runpy
 import sys
 from types import SimpleNamespace as Object
+from typing import Protocol, cast
 from unittest.mock import Mock
 
 from inline import ROOT
 
 
-def _inputs(case: str, flags: tuple[bool, ...], events: Mock) -> tuple:
+class _Function(Protocol):
+    def __call__(self, *args: object) -> object: ...
+
+
+def _inputs(
+    case: str, flags: tuple[bool, ...], events: Mock
+) -> tuple[str, tuple[object, ...], dict[str, object]]:
     """Create a separate set of dependencies and logs for each invocation."""
     first, second, third = flags
     if case == "levels":
@@ -130,14 +137,18 @@ class _Package:
         return "Package(x)"
 
 
-def _observe(path: pathlib.Path, case: str, flags: tuple[bool, ...]) -> tuple:
+def _observe(
+    path: pathlib.Path, case: str, flags: tuple[bool, ...]
+) -> tuple[object, ...]:
     """Compare result, exception details and ordered external calls."""
     events = Mock()
     name, args, environment = _inputs(case, flags, events)
     tree = ast.parse(path.read_text(encoding="utf8"))
     if any(isinstance(node, (ast.Import, ast.ImportFrom)) for node in ast.walk(tree)):
         raise ValueError(f"Unexpected import in {path}")
-    function = runpy.run_path(str(path), init_globals=environment)[name]
+    function = cast(
+        "_Function", runpy.run_path(str(path), init_globals=environment)[name]
+    )
     try:
         result = function(*args)
     except (OSError, ValueError, RuntimeError) as error:

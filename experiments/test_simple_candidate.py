@@ -5,7 +5,8 @@ import json
 import re
 import unittest
 from pathlib import Path
-from types import SimpleNamespace
+from types import CodeType, SimpleNamespace
+from typing import Protocol, TypedDict, cast
 
 _REVISIONS = Path(__file__).parent / "results" / "colin-kennedy" / "revisions.json"
 _CASES = (
@@ -22,7 +23,18 @@ _CASES = (
 )
 
 
-def _reviewed_programs(pair: dict) -> tuple:
+class _Trial(TypedDict):
+    baselineRequest: str
+    versions: dict[str, str]
+
+
+class _Candidate(Protocol):
+    def __call__(
+        self, widget: object, strategy: str
+    ) -> tuple[dict[str, object] | None, object]: ...
+
+
+def _reviewed_programs(pair: "_Trial") -> tuple[CodeType, ...]:
     """Only compile the exact source and two edits reviewed for this comparison."""
     prompt = pair["baselineRequest"]
     source = prompt[prompt.index("def _simple_candidate(") :]
@@ -36,11 +48,13 @@ def _reviewed_programs(pair: dict) -> tuple:
     return tuple(compile(text, "locators.py", "exec") for text in versions)
 
 
-def _observe(program, strategy: str, value: str, fail_at: int = 0) -> tuple:
+def _observe(
+    program: CodeType, strategy: str, value: str, fail_at: int = 0
+) -> tuple[tuple[str, ...], object, object]:
     """Record the field order, rejection message and calls up to a failure."""
-    calls = []
+    calls: list[str] = []
 
-    def read(operation, result):
+    def read(operation: str, result: str) -> str:
         calls.append(operation)
         if fail_at == len(calls):
             raise RuntimeError(operation)
@@ -63,7 +77,8 @@ def _observe(program, strategy: str, value: str, fail_at: int = 0) -> tuple:
     }
     exec(program, namespace)  # noqa: S102
     try:
-        locator, why = namespace["_simple_candidate"](widget, strategy)
+        candidate = cast("_Candidate", namespace["_simple_candidate"])
+        locator, why = candidate(widget, strategy)
     except RuntimeError as exc:
         return tuple(calls), RuntimeError, exc.args
     fields = None if locator is None else tuple(locator.items())

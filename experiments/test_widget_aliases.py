@@ -6,9 +6,11 @@ import hashlib
 import json
 import re
 import unittest
+from collections.abc import Callable
 from dataclasses import dataclass, replace
 from pathlib import Path
 from types import CodeType, SimpleNamespace
+from typing import TypedDict, Unpack, cast
 
 _REVISIONS = Path(__file__).parent / "results" / "colin-kennedy" / "revisions.json"
 _ELEMENT_SEPARATOR = "/"
@@ -22,7 +24,14 @@ def _reviewed_program(text: str, digest: str) -> CodeType:
     return compile(text, "loader.py", "exec")
 
 
-def _trials() -> tuple[dict, ...]:
+class _Trial(TypedDict):
+    baselineRequest: str
+    guidance: str
+    versions: dict[str, str]
+    checks: int
+
+
+def _trials() -> tuple[_Trial, ...]:
     """Read the archived pairs in display order."""
     return tuple(json.loads(_REVISIONS.read_bytes())["trials"]["8df51c"])
 
@@ -106,7 +115,27 @@ class Injected(RuntimeError):
     """Fail one external operation before applying its effects."""
 
 
-def _probe(program: CodeType, case: Case, fail_at: int = 0) -> dict:
+class _Fields(TypedDict, total=False):
+    widget: str
+    next_to: str | None
+    keep: int
+
+
+class _Observed(TypedDict):
+    result: object
+    calls: tuple[tuple[object, ...], ...]
+    layout: SimpleNamespace
+    originals: tuple[object, ...]
+    same_widgets: bool
+    same_refs: bool
+    same_start: bool
+    same_steps: bool
+    same_step: tuple[bool, ...]
+    same_changes: tuple[bool, ...]
+    same_change: tuple[bool, ...]
+
+
+def _probe(program: CodeType, case: Case, fail_at: int = 0) -> _Observed:
     """Retain the caller's original containers as well as the layout after the call."""
     widgets = {key: (text, line) for line, (key, text) in enumerate(case.aliases, 1)}
     refs = [_PREVIOUS]
@@ -118,17 +147,17 @@ def _probe(program: CodeType, case: Case, fail_at: int = 0) -> dict:
     original_steps = tuple(SimpleNamespace(changes=group) for group in changes)
     steps = dict(enumerate(original_steps))
     layout = SimpleNamespace(widgets=widgets, refs=refs, start=start, steps=steps)
-    calls = []
+    calls: list[tuple[object, ...]] = []
 
-    def record(*event):
+    def record(*event: object) -> None:
         calls.append(event)
         if len(calls) == fail_at:
             raise Injected(fail_at)
 
-    def error(path, line, message):
+    def error(path: Path, line: int, message: str) -> None:
         record("error", path, line, message, tuple(widgets))
 
-    def parse_reference(text):
+    def parse_reference(text: str) -> SimpleNamespace:
         record("parse", text)
         if text in ("bad!", "empty!"):
             raise ValueError("invalid reference" if text == "bad!" else "")
@@ -139,7 +168,9 @@ def _probe(program: CodeType, case: Case, fail_at: int = 0) -> dict:
             widget=re.split(r"[.:]", name)[-1],
         )
 
-    def widget_id(text, aliases):
+    def widget_id(
+        text: str, aliases: dict[str, tuple[str, int]]
+    ) -> tuple[str, object]:
         record("resolve", text, aliases is widgets, tuple(aliases.items()))
         if text in aliases:
             return text, aliases[text][0]
@@ -149,7 +180,7 @@ def _probe(program: CodeType, case: Case, fail_at: int = 0) -> dict:
             return text, None
         return ref.widget, ref.source
 
-    def replace_change(change, **fields):
+    def replace_change(change: Change, **fields: Unpack[_Fields]) -> Change:
         record("replace", change, fields)
         return replace(change, **fields)
 
@@ -162,7 +193,11 @@ def _probe(program: CodeType, case: Case, fail_at: int = 0) -> dict:
     }
     exec(program, namespace)  # noqa: S102
     try:
-        result = namespace["_canonicalize"](
+        canonicalize = cast(
+            "Callable[[object, Path, SimpleNamespace], object]",
+            namespace["_canonicalize"],
+        )
+        result = canonicalize(
             layout, Path("layout.yml"), SimpleNamespace(error=error)
         )
     except Injected as exc:

@@ -39,7 +39,7 @@ def _observe_flags(
         return type(error), error.args
 
 
-def _observe(case: str, path: pathlib.Path) -> tuple:
+def _observe(case: str, path: pathlib.Path) -> tuple[object, ...]:
     """Collect everything a caller could notice in every scenario of a case."""
     if case in CASES:
         return tuple(_observe_flags(case, path, flags) for flags in _FLAGS)

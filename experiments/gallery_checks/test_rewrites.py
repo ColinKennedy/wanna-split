@@ -6,6 +6,7 @@ import unittest
 from dataclasses import dataclass
 from pathlib import Path
 from types import CodeType, ModuleType
+from typing import cast
 
 from . import merge, version, weights
 
@@ -112,7 +113,7 @@ class BatchRewriteTests(unittest.TestCase):
         self.assertNotIn("_firstGlyph", dict(ordinary.published))
 
         # Reading a field back changes the result if the setter copied the list.
-        def published_count(code):
+        def published_count(code: CodeType) -> object:
             result = merge.observe(code, merge.COPYING_SETTER)
             return dict(result.published)["PairValueCount"]
 
@@ -128,7 +129,9 @@ class BatchRewriteTests(unittest.TestCase):
         result = weights.observe(source, case)
         self.assertEqual(result.outcome, ("return", "B"))
         cleared = tuple(
-            state[0] for event, state, *_ in result.events if event == "clear"
+            cast("tuple[object, ...]", state)[0]
+            for event, state, *_ in result.events
+            if event == "clear"
         )
         self.assertEqual(cleared, ("G", "G", "B"))
 

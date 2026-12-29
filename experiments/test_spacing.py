@@ -5,6 +5,7 @@ import json
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Protocol, cast
 
 
 def _reviewed_examples() -> tuple[str, str]:
@@ -24,43 +25,55 @@ _ORIGINAL, _EXTRACTED = _reviewed_examples()
 _BLOCKS = ("first", "last")
 
 
-def _observe(source: str, order: tuple[str, ...], fail_at: int = 0) -> tuple:
-    """Observe setup, iteration, spacing and the mutated input even on failure."""
-    calls = []
+class _Style(Protocol):
+    name: str
+    _get_block: "staticmethod[[str], SimpleNamespace]"
+    get_max_spacing: "staticmethod[[list[str]], int]"
+    _get_header: "staticmethod[[list[str]], list[str]]"
+    _get_footer: "staticmethod[[list[str]], list[str]]"
 
-    def record(operation, argument):
+    def draw(self, info: dict[str, object]) -> object: ...
+
+
+def _observe(
+    source: str, order: tuple[str, ...], fail_at: int = 0
+) -> tuple[object, dict[str, object], tuple[tuple[str, object], ...]]:
+    """Observe setup, iteration, spacing and the mutated input even on failure."""
+    calls: list[tuple[str, object]] = []
+
+    def record(operation: str, argument: object) -> None:
         calls.append((operation, argument))
         if len(calls) == fail_at:
             raise RuntimeError(operation, argument)
 
-    def length(blocks):
+    def length(blocks: list[str]) -> int:
         record("len", len(blocks))
         return len(blocks)
 
-    def iterate(blocks):
+    def iterate(blocks: list[str]) -> "enumerate[str]":
         record("enumerate", len(blocks))
         return enumerate(blocks)
 
-    def spaces(count):
+    def spaces(count: int) -> range:
         record("range", count)
         return range(count)
 
-    def lookup(name):
-        def spacing():
+    def lookup(name: str) -> SimpleNamespace:
+        def spacing() -> int:
             record("spacing", name)
             return 3
 
         return SimpleNamespace(draw=lambda info: [name], get_spacing=spacing)
 
-    def limit(lines):
+    def limit(lines: list[str]) -> int:
         record("limit", tuple(lines))
         return 2
 
-    def header(lines):
+    def header(lines: list[str]) -> list[str]:
         record("header", tuple(lines))
         return ["start"]
 
-    def footer(lines):
+    def footer(lines: list[str]) -> list[str]:
         record("footer", tuple(lines))
         return ["end"]
 
@@ -72,13 +85,13 @@ def _observe(source: str, order: tuple[str, ...], fail_at: int = 0) -> tuple:
     }
     # Only the pinned hand-written fixtures and explicit negative controls run.
     exec(source, namespace)  # noqa: S102
-    style = namespace["GoogleStyle"]
+    style = cast("_Style", namespace["GoogleStyle"])
     style.name = "google"
     style._get_block = staticmethod(lookup)
     style.get_max_spacing = staticmethod(limit)
     style._get_header = staticmethod(header)
     style._get_footer = staticmethod(footer)
-    info = {}
+    info: dict[str, object] = {}
     try:
         result = style.draw(info)
     except RuntimeError as error:

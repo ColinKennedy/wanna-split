@@ -30,13 +30,19 @@ import symtable
 import types
 import typing
 
-if __package__:
+# mypy checks only the flat imports, see [tool.mypy].
+_IN_PACKAGE = bool(__package__)
+
+if _IN_PACKAGE:
     from . import cli_report
 else:
     import cli_report
 
 _Function = ast.FunctionDef | ast.AsyncFunctionDef
 _Names = frozenset[str]
+_Events = frozenset[tuple[str, str]]
+_Item = typing.TypeVar("_Item")
+_Comprehension = ast.ListComp | ast.SetComp | ast.DictComp | ast.GeneratorExp
 
 _BATCH = 60
 _FUNCTIONS = (ast.FunctionDef, ast.AsyncFunctionDef)
@@ -94,7 +100,7 @@ class Operation(typing.NamedTuple):
     children: tuple["Operation", ...] = ()
 
     @classmethod
-    def parse(cls, report: collections.abc.Mapping) -> "Operation":
+    def parse(cls, report: cli_report.OperationReport) -> "Operation":
         """Read one operation of ``--json`` and ignore the fields it adds."""
         return cls(
             report["start"],
@@ -192,11 +198,17 @@ def _first_line(node: ast.stmt) -> int:
     return min((node.lineno, *(item.lineno for item in decorators)))
 
 
+def _end_line(node: ast.stmt | ast.expr) -> int:
+    """Read the last line, which every parsed statement and expression has."""
+    return typing.cast("int", node.end_lineno)
+
+
 def _has_own_lines(statements: list[ast.stmt], lines: tuple[str, ...]) -> bool:
     """Check that no other code shares the first or the last line."""
     first, last = statements[0], statements[-1]
     start = lines[_first_line(first) - 1].encode()
-    after = lines[last.end_lineno - 1].encode()[last.end_col_offset :].strip()
+    end_line = _end_line(last)
+    after = lines[end_line - 1].encode()[last.end_col_offset :].strip()
     is_indented = _first_line(first) != first.lineno or not (
         start[: first.col_offset].strip()
     )
@@ -210,7 +222,7 @@ def _find_place(
     """Match a range of lines to statements, or say that it cuts one in half."""
     for block in _blocks(function):
         starts = tuple(map(_first_line, block))
-        ends = tuple(node.end_lineno for node in block)
+        ends = tuple(map(_end_line, block))
         if operation.start in starts and operation.end in ends:
             place = _Place(
                 block,
@@ -239,8 +251,10 @@ def _find_function(
             if not isinstance(child, (*_FUNCTIONS, ast.ClassDef)):
                 yield from search(child, parents)
                 continue
-            path = ".".join(item.name for item in (*parents[1:], child))
-            is_match = path == name and child.lineno <= line <= child.end_lineno
+            path = ".".join(
+                typing.cast("ast.ClassDef", item).name for item in (*parents[1:], child)
+            )
+            is_match = path == name and child.lineno <= line <= _end_line(child)
             if is_match and isinstance(child, _FUNCTIONS):
                 yield child, parents
             yield from search(child, (*parents, child))
@@ -317,7 +331,7 @@ def _check_movable(function: _Function, statements: list[ast.stmt]) -> None:
 
 def _find_bound(nodes: collections.abc.Iterable[ast.AST]) -> _Names:
     """Collect the names that these nodes set or delete, in any of the ways."""
-    bound = set()
+    bound: set[str | None] = set()
     for node in nodes:
         if isinstance(node, ast.Name) and not isinstance(node.ctx, ast.Load):
             bound.add(node.id)
@@ -372,7 +386,7 @@ class _Simplify(ast.NodeTransformer):
     def __init__(self) -> None:
         self._numbers = itertools.count()
 
-    def _rename(self, node: ast.expr) -> ast.expr:
+    def _rename(self, node: "_Comprehension") -> ast.AST:
         self.generic_visit(node)
         number = next(self._numbers)
         names = {
@@ -394,7 +408,7 @@ class _Simplify(ast.NodeTransformer):
 
     visit_ListComp = visit_SetComp = visit_DictComp = visit_GeneratorExp = _rename
 
-    def visit_Call(self, node: ast.Call) -> ast.expr:
+    def visit_Call(self, node: ast.Call) -> ast.AST:
         """Treat a generator or key as done when the call that gets it is."""
         node.args = [
             ast.copy_location(ast.ListComp(item.elt, item.generators), item)
@@ -489,22 +503,24 @@ def _isolate(function: _Function) -> _Function:
 
 def _set_line(node: ast.AST, line: int) -> None:
     if "lineno" in node._attributes:
-        node.lineno = node.end_lineno = line
-        node.col_offset = node.end_col_offset = 0
+        located = typing.cast("ast.stmt", node)
+        located.lineno = located.end_lineno = line
+        located.col_offset = located.end_col_offset = 0
 
 
 def _read_events(
-    instruction: dis.Instruction, code: types.CodeType
+    operation: str, argument: object, code: types.CodeType
 ) -> tuple[tuple[str, str], ...]:
     """Split e.g. ``STORE_FAST_LOAD_FAST`` into a write and a read, in order."""
-    operation, name = instruction.opname, instruction.argval
-    if operation == "LOAD_GLOBAL" and name in (_ENTER, _EXIT):
-        return ((name, ""),)
+    if operation == "LOAD_GLOBAL" and argument in (_ENTER, _EXIT):
+        return ((str(argument), ""),)
     if "_FAST" not in operation and "_DEREF" not in operation:
         return (("", ""),)
-    names = name if isinstance(name, tuple) else (name,)
+    names = typing.cast(
+        "tuple[str, ...]", argument if isinstance(argument, tuple) else (argument,)
+    )
     verbs = tuple(word for word in operation.split("_") if word in _EVENTS)
-    events = []
+    events: list[tuple[str, str]] = []
     for verb, local in zip(verbs, names, strict=True):
         if "@" in local or local in code.co_freevars:
             continue
@@ -519,13 +535,15 @@ def _trace(code: types.CodeType) -> tuple[_Step, ...]:
     """List what happens to each local, with the ways to go on from there."""
     bytecode = dis.Bytecode(code)
     instructions = tuple(bytecode)
-    events = tuple(_read_events(item, code) for item in instructions)
+    events = tuple(
+        _read_events(item.opname, item.argval, code) for item in instructions
+    )
     positions = tuple(itertools.accumulate(map(len, events), initial=0))
     starts = {
         item.offset: position
         for item, position in zip(instructions, positions, strict=False)
     }
-    steps = []
+    steps: list[_Step] = []
     for index, (item, group) in enumerate(zip(instructions, events, strict=True)):
         following = []
         if not item.opname.startswith(_NO_FALLTHROUGH):
@@ -536,7 +554,8 @@ def _trace(code: types.CodeType) -> tuple[_Step, ...]:
         is_quiet = is_quiet or group[0][0] in (_ENTER, _EXIT)
         handlers = tuple(
             starts[entry.target]
-            for entry in bytecode.exception_entries
+            # The attribute exists since Python 3.11 but typeshed omits it.
+            for entry in getattr(bytecode, "exception_entries")  # noqa: B009
             if entry.start <= item.offset < entry.end and not is_quiet
         )
         line = item.positions.lineno if item.positions else None
@@ -550,8 +569,8 @@ def _trace(code: types.CodeType) -> tuple[_Step, ...]:
 
 def _join_copies(steps: tuple[_Step, ...]) -> tuple[_Step, ...]:
     """Lead every path to one marker. Python repeats a short end of a function."""
-    first = {}
-    copies = {}
+    first: dict[str, int] = {}
+    copies: dict[int, int] = {}
     for index, step in enumerate(steps):
         if step.event in (_ENTER, _EXIT):
             copies[index] = first.setdefault(step.event, index)
@@ -589,7 +608,7 @@ def _bind(names: _Names, step: _Step) -> _Names:
     return names - {step.name} if step.event == "delete" else names
 
 
-def _record(events: frozenset, step: _Step) -> frozenset:
+def _record(events: _Events, step: _Step) -> _Events:
     """Remember the last thing that happened to each local."""
     if step.event not in ("write", "delete"):
         return events
@@ -600,11 +619,13 @@ def _record(events: frozenset, step: _Step) -> frozenset:
 def _follow(
     steps: tuple[_Step, ...],
     start: int,
-    initial: frozenset,
-    update: collections.abc.Callable[[frozenset, _Step], frozenset],
-    merge: collections.abc.Callable[[frozenset, frozenset], frozenset],
+    initial: frozenset[_Item],
+    update: collections.abc.Callable[[frozenset[_Item], _Step], frozenset[_Item]],
+    merge: collections.abc.Callable[
+        [frozenset[_Item], frozenset[_Item]], frozenset[_Item]
+    ],
     within: collections.abc.Callable[[int], bool] = lambda _: True,
-) -> dict[int, frozenset]:
+) -> dict[int, frozenset[_Item]]:
     """Carry a set along every path. Paths that meet are combined by ``merge``.
 
     An error interrupts a step, so a handler sees the set from before it. The
@@ -677,7 +698,7 @@ def _find_shared(steps: tuple[_Step, ...]) -> _Names:
     A nested function sees every later change. After the split there are two
     variables, one in the caller and one in the helper, and it only sees one.
     """
-    shared = set()
+    shared: set[str] = set()
     for index, step in enumerate(steps):
         if step.event != "capture":
             continue
@@ -736,9 +757,10 @@ def _study(
     union, both = frozenset.union, frozenset.intersection
 
     def is_moved(index: int) -> bool:
-        return steps[index].inside
+        return bool(steps[index].inside)
 
-    changes = _follow(steps, enter, _NOTHING, _record, union, is_moved)
+    nothing: _Events = frozenset()
+    changes = _follow(steps, enter, nothing, _record, frozenset.union, is_moved)
     wanted = _find_wanted(steps)
     lost = {
         name
@@ -750,8 +772,8 @@ def _study(
     at_end = {
         event: frozenset(
             name
-            for kind, name in changes.get(leave, _NOTHING)
-            if kind == event and name in wanted[leave]
+            for kind, name in changes.get(typing.cast("int", leave), nothing)
+            if kind == event and name in wanted[typing.cast("int", leave)]
         )
         for event in ("write", "delete")
     }
@@ -779,14 +801,14 @@ def _find_unset(paths: _Paths, inputs: _Names, outputs: _Names) -> _Names:
     enter = _find_event(paths.steps, _ENTER)
     states = _follow(
         paths.steps,
-        enter,
+        typing.cast("int", enter),
         inputs,
         _bind,
         frozenset.intersection,
-        lambda index: paths.steps[index].inside,
+        lambda index: bool(paths.steps[index].inside),
     )
     leave = _find_event(paths.steps, _EXIT)
-    return outputs - states.get(leave, outputs)
+    return outputs - states.get(typing.cast("int", leave), outputs)
 
 
 def _finishes(statements: list[ast.stmt], paths: _Paths | None) -> bool:
@@ -816,7 +838,9 @@ def _inspect(
     _check_movable(function, place.statements)
     problems = []
 
-    def add(names: collections.abc.Iterable[str], text: str, harmful=True) -> None:
+    def add(
+        names: collections.abc.Iterable[str], text: str, harmful: bool = True
+    ) -> None:
         if names:
             problems.append(Problem(harmful, text.format(_list(names))))
 
@@ -956,8 +980,11 @@ def _write_call(
     operation: Operation, statements: list[ast.stmt], finishes: bool
 ) -> ast.stmt:
     """Write the line that takes the place of the range, at the same position."""
-    arguments = [ast.Name(name, ast.Load()) for name in operation.inputs]
+    arguments: list[ast.expr] = [
+        ast.Name(name, ast.Load()) for name in operation.inputs
+    ]
     call = ast.Call(ast.Name(_name_helper(operation), ast.Load()), arguments, [])
+    statement: ast.stmt
     if finishes:
         statement = ast.Return(call)
     elif operation.outputs:
@@ -974,7 +1001,7 @@ def _write_call(
 
 
 def _pack(names: tuple[str, ...], context: ast.expr_context) -> ast.expr:
-    items = [ast.Name(name, context) for name in names]
+    items: list[ast.expr] = [ast.Name(name, context) for name in names]
     return items[0] if len(items) == 1 else ast.Tuple(items, context)
 
 
@@ -1042,7 +1069,7 @@ def extract(source: str, name: str, operations: tuple[Operation, ...]) -> str:
     path = (*parents, function)
     child = path[outer[-1] + 1]
     block = next(item for item in _blocks(path[outer[-1]]) if child in item)
-    position = block.index(child)
+    position = block.index(typing.cast("ast.stmt", child))
     block[position:position] = helpers
     return ast.unparse(tree) + "\n"
 
@@ -1063,7 +1090,7 @@ def suggest(
 ) -> tuple[Suggestion, ...]:
     """Ask wanna-split about many files, with a handful of processes at a time."""
 
-    def run(batch: collections.abc.Sequence[pathlib.Path]) -> list:
+    def run(batch: collections.abc.Sequence[pathlib.Path]) -> list[cli_report.FileReport]:
         arguments = (*command, "--json", *map(str, batch))
         return cli_report.lint(arguments)
 
@@ -1081,7 +1108,7 @@ def suggest(
 def check(suggestion: Suggestion) -> tuple[tuple[Operation, Problem], ...]:
     """Check each range of a plan by itself, and then all of them together."""
     source = suggestion.path.read_text(encoding="utf8")
-    found = []
+    found: list[tuple[Operation, Problem]] = []
     operations = tuple(
         item for outer in suggestion.operations for item in outer.flatten()
     )
@@ -1111,7 +1138,7 @@ def main() -> None:
     suggestions = suggest((options.executable,), paths)
     with concurrent.futures.ProcessPoolExecutor(8) as pool:
         results = tuple(pool.map(check, suggestions, chunksize=8))
-    counts = collections.Counter()
+    counts: collections.Counter[str] = collections.Counter()
     for suggestion, problems in zip(suggestions, results, strict=True):
         for operation, problem in problems:
             kind = "wrong" if problem.harmful else "untidy"

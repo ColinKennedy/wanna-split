@@ -9,12 +9,24 @@ import dataclasses
 import pathlib
 import posixpath
 import types
-from collections.abc import Callable
 from types import SimpleNamespace
+from typing import Protocol, cast
 from unittest.mock import Mock
 
 _ROOT = pathlib.Path(__file__).resolve().parent
 _PATH_SEPARATOR = posixpath.sep
+
+
+# Positional arguments, module bindings and the state that a call may change.
+_Prepared = tuple[tuple[object, ...], dict[str, object], object]
+
+
+class _Function(Protocol):
+    def __call__(self, *args: object) -> object: ...
+
+
+class _Prepare(Protocol):
+    def __call__(self, events: Mock, *scenario: object) -> _Prepared: ...
 
 
 @dataclasses.dataclass(frozen=True)
@@ -22,21 +34,23 @@ class _Case:
     """Each scenario produces fresh arguments, bindings and observable state."""
 
     entry: str
-    prepare: Callable
-    scenarios: tuple
+    prepare: object
+    scenarios: tuple[tuple[object, ...], ...]
 
 
 @dataclasses.dataclass(frozen=True)
 class _Configuration:
-    paths: set
-    namespaces: tuple
+    paths: set[str]
+    namespaces: tuple[tuple[str, str], ...]
     partial_matches: bool
     types: str
     aliases: bool
     continue_on_syntax_error: bool
 
 
-def _move(events: Mock, paths: tuple, types_text: str, partial: bool) -> tuple:
+def _move(
+    events: Mock, paths: tuple[str, ...], types_text: str, partial: bool
+) -> "_Prepared":
     """Distinguish raw options from expanded values used only during validation."""
     options = SimpleNamespace(
         paths=paths,
@@ -49,7 +63,7 @@ def _move(events: Mock, paths: tuple, types_text: str, partial: bool) -> tuple:
     events.parse.return_value = options
     events.cwd.return_value = "/work"
 
-    def expand(path: str, fallback: str) -> set:
+    def expand(path: str, fallback: str) -> set[str]:
         if path == "missing":
             raise ValueError("missing path")
         return {posixpath.join(fallback, path), "/work/shared.py"}
@@ -81,7 +95,9 @@ class _Name:
     parent: SimpleNamespace = dataclasses.field(repr=False)
 
 
-def _replacement(_events: Mock, words: tuple, parts: tuple, reverse: bool) -> tuple:
+def _replacement(
+    _events: Mock, words: tuple[str, ...], parts: tuple[str, ...], reverse: bool
+) -> "_Prepared":
     """Keep punctuation around the matched names and track edits to their parent."""
     parent = SimpleNamespace(children=["import"])
     names = [_Name(word, parent) for word in words]
@@ -90,7 +106,7 @@ def _replacement(_events: Mock, words: tuple, parts: tuple, reverse: bool) -> tu
     return (names, list(parts)), {}, parent
 
 
-def _expand(events: Mock, *args: str) -> tuple:
+def _expand(events: Mock, *args: str) -> "_Prepared":
     """Use a fixed file tree with a non-Python file and nested and empty folders."""
     entries = ("/src", "/src/readme", "/src/empty", "/src/test.py")
     events.isdir.side_effect = lambda path: path == "/src"
@@ -121,7 +137,7 @@ class _NoGitRepository(Exception):
 
 def _docs(
     events: Mock, built: bool, local: bool, repository: str, remote: str, keep: bool
-) -> tuple:
+) -> "_Prepared":
     """Record local short circuits, remote failures and temporary-file policy."""
     events.built.return_value = built
     events.root.return_value = "/pkg"
@@ -149,7 +165,7 @@ def _docs(
     )
 
 
-def _node(events: Mock, nodes: tuple, attribute: str) -> tuple:
+def _node(events: Mock, nodes: tuple[str, ...], attribute: str) -> "_Prepared":
     """Check both the nearest preceding attribute and the last matching node."""
     events.assign.side_effect = lambda key, node, inclusive: inclusive and key == node
     events.define.side_effect = lambda key, nodes: f"def {key}" in nodes
@@ -166,12 +182,12 @@ def _node(events: Mock, nodes: tuple, attribute: str) -> tuple:
     )
 
 
-def _parts(_events: Mock, *args: object) -> tuple:
+def _parts(_events: Mock, *args: object) -> "_Prepared":
     """Keep path semantics independent of the platform running the tests."""
     return args, {"os": SimpleNamespace(path=posixpath)}, None
 
 
-def _repository(events: Mock, folder: str, file: str, failure: str) -> tuple:
+def _repository(events: Mock, folder: str, file: str, failure: str) -> "_Prepared":
     """Exercise both file and directory symlinks without touching a checkout."""
     links = {
         path: name
@@ -308,17 +324,19 @@ _CASES = types.MappingProxyType(
 )
 
 
-def _observe(case: _Case, scenario: tuple, module: types.CodeType) -> tuple:
+def _observe(
+    case: _Case, scenario: tuple[object, ...], module: types.CodeType
+) -> tuple[object, ...]:
     """Compare results, failure details, ordered calls and visible input state."""
     events = Mock()
-    args, bindings, state = case.prepare(events, *scenario)
+    args, bindings, state = cast("_Prepare", case.prepare)(events, *scenario)
     bindings["__name__"] = "reviewed_rez_fixture"
     exec(module, bindings)  # noqa: S102 - Caller reviews the module before evaluation.
-    function = bindings[case.entry]
+    function = cast("_Function", bindings[case.entry])
     try:
         result = function(*args)
     except Exception as error:  # noqa: BLE001 - Compare precise failure types and arguments.
-        outcome = ("raised", type(error), error.args)
+        outcome: tuple[object, ...] = ("raised", type(error), error.args)
     else:
         outcome = ("returned", type(result), result)
     return outcome, tuple(events.mock_calls), repr((args, state))
