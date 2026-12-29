@@ -32,21 +32,27 @@ class _Comparison:
     def programs(self) -> tuple[int, tuple[CodeType, ...]]:
         """Find the pair by its contents so changing the display order is safe."""
         trials = json.loads(_REVISIONS.read_bytes())["trials"][self.example]
+
         for trial in trials:
             request = trial["baselineRequest"]
+
             if not request.startswith(_PREFIX):
                 continue
+
             edits = trial["versions"]
             sources = request.removeprefix(_PREFIX), edits["unaided"], edits["guided"]
             hashes = tuple(
                 hashlib.sha256(code.encode()).hexdigest() for code in sources
             )
+
             if hashes == (self.original, self.unaided, self.guided):
                 programs = tuple(
                     compile(code, self.example, "exec", dont_inherit=True)
                     for code in sources
                 )
+
                 return trial["checks"], programs
+
         raise ValueError(
             f"Review the changes to comparison {self.example} before execution."
         )
@@ -89,18 +95,25 @@ class BatchRewriteTests(unittest.TestCase):
         recorded, (original, unaided, guided) = pair.programs()
         observe = pair.probe.observe
         checks = 0
+
         for case in pair.probe.CASES:
             normal = observe(original, case)
+
             for step in range(len(normal.events) + 1):
                 expected = observe(original, case, step) if step else normal
+
                 if step:
                     self.assertEqual(expected.events, normal.events[:step])
                     self.assertNotEqual(expected.outcome[0], "return")
+
                 for arm, edit in (("unaided", unaided), ("guided", guided)):
                     with self.subTest(case=case, fail_at=step, arm=arm):
                         self.assertEqual(observe(edit, case, step), expected)
+
                 checks += 1
+
         self.assertEqual(checks, recorded)
+
         return checks
 
     def test_publication_and_both_pair_passes(self) -> None:
@@ -115,6 +128,7 @@ class BatchRewriteTests(unittest.TestCase):
         # Reading a field back changes the result if the setter copied the list.
         def published_count(code: CodeType) -> object:
             result = merge.observe(code, merge._COPYING_SETTER)
+
             return dict(result.published)["PairValueCount"]
 
         self.assertEqual(
@@ -140,6 +154,7 @@ class BatchRewriteTests(unittest.TestCase):
         for pair in (_BUMP, _BUMP_AND_SAVE):
             with self.subTest(guided=pair.guided):
                 self.assertEqual(self._check_pair(pair), 596)
+
         _, (source, _, _) = _BUMP.programs()
         result = version.observe(source, version._Case("minor", True, dry_run=True))
         self.assertEqual(result.messages, ("1.2.4",))

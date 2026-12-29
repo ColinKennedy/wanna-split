@@ -33,6 +33,7 @@ class RegradeTests(unittest.TestCase):
             "votes": ["guided", "guided"],
             "outcome": "guided",
         }
+
         for index, (a, b, letter) in enumerate(
             (("baseline", "guided", "B"), ("guided", "baseline", "A"))
         ):
@@ -70,6 +71,7 @@ class RegradeTests(unittest.TestCase):
         partial = json.loads(response["result"]) | {"caller_reason": ""}
         missing = json.loads(response["result"])
         del missing["winner"]
+
         for change in (
             {"guided_first": True},
             {"prompt": original["prompt"] + "hint"},
@@ -86,6 +88,7 @@ class RegradeTests(unittest.TestCase):
         (self.folder / "1-2-0.json").write_bytes(
             (self.folder / "1-2-1.json").read_bytes()
         )
+
         with self.assertRaisesRegex(ValueError, "Invalid orders"):
             read_votes(self.folder, self.row, True)
 

@@ -33,12 +33,16 @@ _PANELS = (
 def _script(html: str, name: str) -> tuple[int, int]:
     """Find the payload only, keeping the surrounding HTML byte-for-byte."""
     tag = f'<script id="{name}" type="application/json">'
+
     if html.count(tag) != 1:
         raise ValueError(f"Expected one gallery marker {tag}")
+
     start = html.index(tag) + len(tag)
     end = html.find(_END, start)
+
     if end == -1 or "<script" in html[start:end]:
         raise ValueError(f"Missing closing script tag for {name}")
+
     return start, end
 
 
@@ -75,23 +79,31 @@ def _module(item: "_Item") -> str:
     """
     source = item["source"]
     lines = source["lines"]
+
     if "before" in source:
         # The rematch includes both complete modules. Preserve siblings
         # and module-level bindings when checking the selected caller.
         module = source["before"] + "\n".join(lines) + "\n" + source["after"]
+
         if hashlib.sha256(module.encode()).hexdigest() != item["sha"]:
             raise ValueError(f"Source changed for {item['id']}")
+
         return module
+
     *owners, _ = item["name"].split(".")
     shells = tuple(
         "    " * depth + f"class {name}:" for depth, name in enumerate(owners)
     )
+
     # A module-level conditional indents the definition without adding a name.
     if not owners and lines and lines[0][:1].isspace():
         shells = ("if True:",)
+
     padding = item["lo"] - len(shells) - 1
+
     if padding < 0 or not lines or len(lines) != item["hi"] - item["lo"] + 1:
         raise ValueError(f"Inconsistent line numbers for {item['name']}")
+
     return "\n" * padding + "\n".join((*shells, *lines)) + "\n"
 
 
@@ -100,27 +112,35 @@ def _analyze(
 ) -> dict[str, list[list[object]]]:
     """Match each original by file and qualified name, ignoring child findings."""
     plans: dict[str, list[list[object]]] = {}
+
     with tempfile.TemporaryDirectory() as folder:
         for batch in itertools.batched(items, _BATCH_SIZE):
             names = tuple(f"{i}.py" for i in range(len(batch)))
+
             for uid, name in zip(batch, names, strict=True):
                 path = pathlib.Path(folder) / name
                 path.write_text(_module(items[uid]), encoding="utf-8")
+
             command: tuple[str | pathlib.Path, ...]
             command = (binary.resolve(), "--json", "--maximum-plans", "3", *names)
+
             try:
                 output = subprocess.check_output(command, cwd=folder)
             except subprocess.CalledProcessError as error:
                 if error.returncode != 1:
                     raise
+
                 # The CLI signals findings to CI while still writing the report.
                 output = error.output
+
             reports: list[_Report] = json.loads(output)
+
             for uid, name, report in zip(batch, names, reports, strict=True):
                 if report["file"] != name:
                     raise ValueError(
                         f"Expected a report for {name}, got {report['file']}"
                     )
+
                 plans[uid] = next(
                     (
                         finding["plans"]
@@ -129,6 +149,7 @@ def _analyze(
                     ),
                     [],
                 )
+
     return plans
 
 
@@ -139,6 +160,7 @@ def _refresh(html: str, binary: pathlib.Path) -> str:
             f'<script id="{name}"' in html for name in (records, live)
         ):
             continue
+
         start, end = _script(html, live)
         first, last = _script(html, records)
         items = json.loads(html[first:last])["items"]
@@ -148,6 +170,7 @@ def _refresh(html: str, binary: pathlib.Path) -> str:
         html = html[:start] + payload + html[end:]
         flagged = sum(map(bool, plans.values()))
         print(f"{records} has recommendations for {flagged} of {len(items)} functions.")
+
     return html
 
 
@@ -162,16 +185,21 @@ def main(args: list[str] | None = None, gallery: pathlib.Path = _GALLERY) -> int
     )
     parser.add_argument("--check", action="store_true", help="Check without writing")
     options = parser.parse_args(args)
+
     try:
         html = gallery.read_bytes().decode("utf-8")
         updated = _refresh(html, options.binary)
+
         if updated != html:
             if options.check:
                 print(f"Stale wanna-split plans in {gallery}", file=sys.stderr)
+
                 return 1
+
             gallery.write_bytes(updated.encode("utf-8"))
     except (KeyError, OSError, ValueError, subprocess.CalledProcessError) as error:
         parser.error(str(error))
+
     return 0
 
 

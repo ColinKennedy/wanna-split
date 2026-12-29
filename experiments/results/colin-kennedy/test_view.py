@@ -83,6 +83,7 @@ class ViewerTests(unittest.TestCase):
         page.set_default_timeout(5000)
         page.goto(f"{_PAGE}{query}#{name}")
         page.wait_for_selector("main h2")
+
         return page
 
     def test_summary_preview_preserves_both_lookups_and_the_call_between(self) -> None:
@@ -101,8 +102,10 @@ class ViewerTests(unittest.TestCase):
             "get_line_at_row(",
             "Location(",
         )
+
         for number, expected in enumerate(calls, start=28):
             self.assertIn(expected, page.inner_text(f'.ln[data-row="{number}"] .txt'))
+
         page.click("#preview")
         self.assertIn("beginning", page.inner_text('.ln[data-row="22"] .txt'))
 
@@ -188,8 +191,10 @@ class ViewerTests(unittest.TestCase):
             ("second", "Batch 2", 66, "509382"),
             ("third", "Batch 3", 234, "058b6b"),
         )
+
         for size in _SIZES:
             page = self.open_case("8df51c", size)
+
             for collection, label, count, example in collections:
                 with self.subTest(size=size, collection=collection):
                     page.click(f"#{collection}Tab")
@@ -218,6 +223,7 @@ class ViewerTests(unittest.TestCase):
                     page.click(f'#menu [data-id="{example}"]')
                     self.assertTrue(page.url.endswith("#blind"))
                     self.assertEqual(page.inner_text(".top .pill"), "Blind review")
+
                     for selector in (
                         "#study",
                         "#reviewUpdates",
@@ -232,6 +238,7 @@ class ViewerTests(unittest.TestCase):
                         ".ln.hi1",
                     ):
                         self.assertFalse(page.is_visible(selector), selector)
+
                     page.click("#reveal")
                     self.assertIn("Codex A", page.inner_text(".stack"))
                     self.assertIn("Codex B", page.inner_text(".stack"))
@@ -239,6 +246,7 @@ class ViewerTests(unittest.TestCase):
                     page.click("#hide")
                     self.assertFalse(page.is_visible(".ln.hi1"))
                     self.assertNotIn("Codex", page.inner_text(".stack"))
+
             page.click("#originalsTab")
             self.assertEqual(
                 page.inner_text('.panels [aria-current="page"]'), "Originals"
@@ -254,13 +262,16 @@ class ViewerTests(unittest.TestCase):
         page.select_option("#subset", "updated")
         changed = frozenset(_menu_ids(page))
         originally_flagged: frozenset[str] = frozenset()
+
         for uid in changed:
             page.click(f'#menu [data-id="{uid}"]')
             page.select_option("#layer", "study")
+
             if page.locator(".op").count():
                 originally_flagged |= {uid}
 
         combined: tuple[str, ...] = ()
+
         for subset, total, first_count in (
             ("primary", 48, 4),
             ("extra", 16, 16),
@@ -281,6 +292,7 @@ class ViewerTests(unittest.TestCase):
                 self.assertEqual(page.inner_text("#nNone"), str(total - len(flagged)))
                 self.assertCountEqual(_menu_ids(page), frozenset(group) - flagged)
                 page.check('[name="recommendations"][value="both"]')
+
         self.assertCountEqual(combined, everyone)
 
     def test_batch_two_review_links_partition_the_first_run(self) -> None:
@@ -301,10 +313,13 @@ class ViewerTests(unittest.TestCase):
             self.assertEqual(
                 page.get_attribute('#menu [aria-current="true"]', "data-id"), uid
             )
+
             if page.get_attribute("#leaveAlone", "aria-pressed") == "true":
                 self.assertIn("Marked leave alone", page.inner_text(".lead"))
                 page.click("#leaveAlone")
+
             self.assertIn(label, page.inner_text(".lead strong"))
+
             return _menu_ids(page)
 
         missed = group("missed", "0039fc", "You agreed with the proposed split")
@@ -324,8 +339,10 @@ class ViewerTests(unittest.TestCase):
         page = self.open_case("3a9e53", _SIZES[0], query="?set=second&review=quiet")
         self.assertEqual(page.input_value("#subset"), "quiet")
         page.select_option("#reviewStatus", "all")
+
         if page.get_attribute("#leaveAlone", "aria-pressed") != "true":
             page.click("#leaveAlone")
+
         self.assertIn("Marked leave alone", page.inner_text(".lead"))
         quiet = _menu_ids(page)
         page.check('[name="recommendations"][value="has"]')
@@ -350,6 +367,7 @@ class ViewerTests(unittest.TestCase):
     def test_batch_two_updates_show_current_calls_and_the_withdrawn_split(self) -> None:
         """A direct link opens the current plan even when a review idea exists."""
         query = "?set=second&review=updates"
+
         for size in _SIZES:
             with self.subTest(size=size):
                 page = self.open_case("0074cd/caller", size, query=query)
@@ -467,6 +485,7 @@ class ViewerTests(unittest.TestCase):
         """Marks and blind votes survive navigation."""
         page = self.open_case("113a2f", _SIZES[0], query="?set=fresh")
         marks: tuple[tuple[str, str, bool], ...] = ()
+
         for collection, uid in (
             ("fresh", "113a2f"),
             ("changes", "c4dffc"),
@@ -598,11 +617,13 @@ class ViewerTests(unittest.TestCase):
                     page.inner_text("#n" + k) for k in ("Both", "Has", "None")
                 )
                 self.assertEqual(int(counts[0]), int(counts[1]) + int(counts[2]))
+
                 for name, count in zip(("both", "has", "none"), counts, strict=True):
                     page.check(f'[name="recommendations"][value="{name}"]')
                     self.assertEqual(page.locator("#menu .item").count(), int(count))
                     page.click("#next")
                     self.assertTrue(page.inner_text("#count").endswith(count))
+
                 page.fill("#query", "_numbers")
                 self.assertEqual(page.inner_text("main h2"), "_numbers")
                 page.check('[name="recommendations"][value="has"]')
@@ -698,6 +719,7 @@ class ViewerTests(unittest.TestCase):
         second.goto(f"{_PAGE}#ce577d")
         first.click("#leaveAlone")
         second.click("#leaveAlone")
+
         for tab in (first, second):
             tab.reload()
             self.assertEqual(tab.get_attribute("#leaveAlone", "aria-pressed"), "true")
@@ -880,10 +902,12 @@ class ViewerTests(unittest.TestCase):
             ("0beea9/rewrites", 596, "Tie", "Lines 69-77"),
             ("0beea9/rewrites/2", 596, "Unaided", "Lines 56-77"),
         )
+
         for size in _SIZES:
             page = self.open_case("", size, query="?set=second&review=rewrites")
             self.assertEqual(page.input_value("#subset"), "trials")
             self.assertCountEqual(_menu_ids(page), ("0074cd", "049a09", "0beea9"))
+
             for fragment, checks, verdict, guidance in cases:
                 with self.subTest(size=size, fragment=fragment):
                     page.goto(f"{_PAGE}?set=second#{fragment}")
@@ -902,14 +926,17 @@ class ViewerTests(unittest.TestCase):
                         "Behavior checks and limits", page.inner_text(".under")
                     )
                     hidden = page.locator('#menu [aria-current="false"]')
+
                     for row in hidden.all_inner_texts():
                         self.assertIn("Compare rewrites", row)
+
                     if fragment.endswith("/2"):
                         self.assertNotIn("Lines 69-77", page.text_content(".under") or "")
                         self.assertIn("response-format", page.text_content(".under") or "")
                         page.select_option("#round", "0")
                         self.assertNotIn("Unaided", page.inner_text("#menu"))
                         self.assertIn("Candidate A", page.inner_text(".pair"))
+
                     page.click("#source")
                     self.assertIn("Current wanna-split", page.inner_text("main"))
 
@@ -1027,6 +1054,7 @@ class ViewerTests(unittest.TestCase):
                 "ordered_tags(",
             ),
         )
+
         for uid, invocation, visible, hidden in cases:
             with self.subTest(uid=uid):
                 page = self.open_case(f"{uid}/caller", _SIZES[0])
@@ -1053,6 +1081,7 @@ class ViewerTests(unittest.TestCase):
             with self.subTest(size=size):
                 page = self.open_case("8728ed/rewrites", size)
                 self.assertEqual(page.locator("#round option").count(), 3)
+
                 for index in range(3):
                     page.select_option("#round", str(index))
                     self.assertIn("Candidate A", page.inner_text(".pair"))

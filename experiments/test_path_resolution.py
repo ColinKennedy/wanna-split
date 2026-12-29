@@ -28,12 +28,14 @@ def _prepare(
     """Trace path arithmetic alongside the existing fake filesystem calls."""
     prepared, bindings, state = checks._expand(events, *args)
     path = cast("SimpleNamespace", bindings["os"]).path
+
     for name in ("isabs", "join", "normpath"):
         operation = getattr(events, name)
         operation.side_effect = (
             OSError(name) if name == failure else getattr(path, name)
         )
         setattr(path, name, operation)
+
     return prepared, bindings, state
 
 
@@ -48,14 +50,19 @@ _CASE = checks._Case(
 def check(source: str) -> int:
     """Execute an inspected module and require identical results, exceptions and calls."""
     tree = ast.parse(source)
+
     if any(isinstance(node, (ast.Import, ast.ImportFrom)) for node in ast.walk(tree)):
         raise ValueError("Unexpected import in expand_paths rewrite")
+
     candidate = compile(tree, "<expand_paths rewrite>", "exec")
+
     for scenario in _CASE.scenarios:
         expected = checks._observe(_CASE, scenario, _ORIGINAL)
         actual = checks._observe(_CASE, scenario, candidate)
+
         if actual != expected:
             raise AssertionError(f"{scenario!r}: expected {expected!r}, got {actual!r}")
+
     return len(_CASE.scenarios)
 
 
@@ -73,12 +80,14 @@ class PathResolutionTests(unittest.TestCase):
             call.exists("/src/test.py"),
             call.isfile("/src/test.py"),
         )
+
         for failure, count in (("", 6), ("join", 3), ("normpath", 4)):
             with self.subTest(failure=failure):
                 result, trace, _ = checks._observe(
                     _CASE, (_RELATIVE, failure), _ORIGINAL
                 )
                 self.assertEqual(trace, calls[:count])
+
                 if failure:
                     self.assertEqual(result, ("raised", OSError, (failure,)))
                 else:
@@ -108,6 +117,7 @@ class PathResolutionTests(unittest.TestCase):
             with self.subTest(after=after):
                 faulty = _SOURCE.replace(before, after, 1)
                 self.assertEqual(checks._check("expand-paths", faulty), 8)
+
                 with self.assertRaises(AssertionError):
                     check(faulty)
 

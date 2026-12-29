@@ -67,15 +67,20 @@ def _load(
         for node in ast.parse(path.read_text(encoding="utf8")).body
         if isinstance(node, (ast.FunctionDef, ast.ClassDef))
     )
+
     if isinstance(first, ast.FunctionDef):
         return typing.cast("_Function", names[first.name])
+
     owner = typing.cast("type", names[first.name])
     new = typing.cast("collections.abc.Callable[[type], object]", owner.__new__)
     instance = new(owner)
     state = typing.cast("dict[str, object]", environment.get("self", {}))
+
     for key, value in state.items():
         setattr(instance, key, value)
+
     method = next(node for node in first.body if isinstance(node, ast.FunctionDef))
+
     return typing.cast("_Function", getattr(instance, method.name))
 
 
@@ -95,27 +100,33 @@ def observe(
     ) -> "TraceFunction | None":
         if frame.f_code.co_filename != str(path):
             return None
+
         if event == "line":
             lines.add(frame.f_lineno)
+
         return trace
 
     previous = sys.gettrace()
     sys.settrace(trace)
+
     try:
         result = function(*arguments)
     except (Exception, SystemExit) as error:  # noqa: BLE001 - failures have to match too
         result = type(error), error.args
     finally:
         sys.settrace(previous)
+
     observation = _Observation(
         _show(result), _show(arguments), _show(events.mock_calls)
     )
+
     return observation, frozenset(lines)
 
 
 def _is_silent(node: ast.stmt) -> bool:
     """Find statements that Python may never report, even when it passes them."""
     is_docstring = isinstance(node, ast.Expr) and isinstance(node.value, ast.Constant)
+
     return is_docstring or isinstance(
         node, (ast.Continue, ast.Pass, ast.Break, ast.Try, ast.Nonlocal, ast.Global)
     )
@@ -128,6 +139,7 @@ def _statement_lines(path: pathlib.Path) -> frozenset[int]:
         for node in ast.walk(ast.parse(path.read_text(encoding="utf8")))
         if isinstance(node, ast.FunctionDef)
     )
+
     return frozenset(
         node.lineno
         for node in ast.walk(function)
@@ -141,26 +153,33 @@ def _check(case: str) -> None:
     behavior = runpy.run_path(str(directory / "behavior.py"))
     reached = _NO_LINES
     outcomes = set()
+
     for scenario in behavior["SCENARIOS"]:
         expected, _ = observe(
             directory / "reference.py", behavior["prepare"], scenario
         )
         actual, lines = observe(directory / "source.py", behavior["prepare"], scenario)
+
         if actual != expected:
             raise AssertionError(
                 f"{case} {scenario!r}\nexpected {expected}\nactual   {actual}"
             )
+
         if "NameError" in expected.outcome or "UnboundLocalError" in expected.outcome:
             raise AssertionError(
                 f"{case} {scenario!r} lacks a fake: {expected.outcome}"
             )
+
         reached |= lines
         outcomes.add(expected)
+
     missed = _statement_lines(directory / "source.py") - reached
     code = (directory / "source.py").read_text(encoding="utf8").splitlines()
     texts = sorted(code[line - 1].strip() for line in missed)
+
     if texts != sorted(behavior.get("UNREACHABLE", ())):
         raise AssertionError(f"{case} never runs lines {sorted(missed)}: {texts}")
+
     if len(outcomes) < 2:
         raise AssertionError(f"{case} has scenarios that all do the same thing")
 

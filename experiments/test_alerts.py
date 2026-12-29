@@ -42,6 +42,7 @@ class DeliveryTests(unittest.TestCase):
         )
 
         send_alerts = runpy.run_path(str(example))["send_alerts"]
+
         for args, failure in check._scenarios("alerts"):
             with self.subTest(args=args, failure=failure):
                 self.assertEqual(
@@ -77,14 +78,17 @@ class DeliveryTests(unittest.TestCase):
         def eager(*args: object) -> object:
             batch, config, send = cast("_Arguments", args)
             config["limit"]
+
             return _SEND_ALERTS(batch, config, send)
 
         def reverse(*args: object) -> object:
             batch, config, send = cast("_Arguments", args)
+
             return _SEND_ALERTS(dict(batch, events=batch["events"][::-1]), config, send)
 
         def retry(*args: object) -> object:
             batch, config, send = cast("_Arguments", args)
+
             try:
                 return _SEND_ALERTS(batch, config, send)
             except RuntimeError:

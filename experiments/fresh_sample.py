@@ -140,22 +140,30 @@ def _fetch(project: _Project) -> None:
     """Copy only Python sources and distribution notices into the local cache."""
     url = f"https://codeload.github.com/{project.name}/zip/{project.commit}"
     folder = (_SOURCES / project.name / project.commit).resolve()
+
     with urllib.request.urlopen(url, timeout=60) as response:
         archive = response.read(60_000_000)
+
     with zipfile.ZipFile(io.BytesIO(archive)) as snapshot:
         for entry in snapshot.infolist():
             source = pathlib.PurePosixPath(entry.filename)
+
             if entry.is_dir() or not source.parts[0].endswith(project.commit):
                 continue
+
             path = pathlib.PurePosixPath(*source.parts[1:])
             notice = len(path.parts) == 1 and path.name.lower().startswith(
                 ("license", "licence", "notice", "copying", "authors")
             )
+
             if not _eligible(path, project) and not notice:
                 continue
+
             destination = (folder / path).resolve()
+
             if not destination.is_relative_to(folder) or entry.file_size > 5_000_000:
                 raise ValueError(f"Unexpected entry in {project.name}: {path}")
+
             destination.parent.mkdir(parents=True, exist_ok=True)
             destination.write_bytes(snapshot.read(entry))
 
@@ -180,13 +188,17 @@ def _definitions(
     """Match wanna-split's dotted names. Only the survey includes nested and async functions."""
     for node in ast.iter_child_nodes(tree):
         scope = prefix
+
         if isinstance(node, (ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)):
             scope = (*prefix, node.name)
+
         if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
             if survey or isinstance(node, ast.FunctionDef):
                 yield ".".join(scope), node
+
             if not survey:
                 continue
+
         yield from _definitions(node, scope, survey=survey)
 
 
@@ -200,31 +212,40 @@ def _files(project: _Project) -> tuple[pathlib.Path, ...]:
             if _eligible(pathlib.PurePosixPath(path.relative_to(folder)), project)
         )
     )
+
     if not paths:
         raise ValueError(f"Missing snapshot for {project.name}. Run with --fetch.")
+
     return paths
 
 
 def _examples(project: _Project) -> Iterator[_Example]:
     """Measure nonblank, noncomment body lines outside the docstring."""
     folder = _SOURCES / project.name / project.commit
+
     for path in _files(project):
         relative = path.relative_to(folder).as_posix()
         text = path.read_text(encoding="utf-8-sig")
         lines = text.splitlines()
+
         for name, node in _definitions(ast.parse(text, relative)):
             first = node.body[0].lineno
+
             if ast.get_docstring(node) is not None:
                 first = cast("int", node.body[0].end_lineno) + 1
+
             end = cast("int", node.end_lineno)
             size = sum(
                 bool(line.strip()) and not line.lstrip().startswith("#")
                 for line in lines[first - 1 : end]
             )
+
             if not 12 <= size <= 60 or end - node.lineno >= 120:
                 continue
+
             key = f"{_SEED}:{project.name}:{project.commit}:{relative}:{name}:{node.lineno}"
             rank = hashlib.sha256(key.encode()).hexdigest()
+
             yield _Example(
                 project.name,
                 project.commit,
@@ -242,6 +263,7 @@ def _sample(
 ) -> tuple[_Example, ...]:
     """Take two per project and size band before asking wanna-split for any plans."""
     selected = []
+
     for project in projects:
         for low, high in _SIZES:
             group = tuple(
@@ -249,11 +271,14 @@ def _sample(
                 for row in candidates
                 if row.project == project.name and low <= row.size <= high
             )
+
             if len(group) < 2:
                 raise ValueError(
                     f"Not enough functions in {project.name} at {low}–{high}"
                 )
+
             selected.extend(sorted(group, key=lambda row: row.rank)[:2])
+
     return tuple(sorted(selected, key=lambda row: row.rank))
 
 
@@ -267,14 +292,18 @@ def _findings(
 ) -> _Findings:
     """Run wanna-split on complete files and require one report per path in input order."""
     findings: _Findings = {}
+
     for batch in itertools.batched(paths, 12):
         reports = cli_report.lint(
             (binary.resolve(), "--json", "--maximum-plans", str(maximum), *batch)
         )
+
         for path, report in zip(batch, reports, strict=True):
             if pathlib.Path(report["file"]) != path:
                 raise ValueError(f"Unexpected report for {path}")
+
             findings[path] = report["findings"]
+
     return findings
 
 
@@ -288,8 +317,10 @@ def _match(
         if item["function"] == function
         and lo <= item["plans"][0][0]["start"] <= item["plans"][0][-1]["end"] <= hi
     )
+
     if len(matches) > 1:
         raise ValueError(f"Ambiguous definition {function} in {path}")
+
     return matches[0] if matches else []
 
 
@@ -298,6 +329,7 @@ def _plans(
 ) -> dict[str, _Plans]:
     """Keep up to three alternatives for each eligible review item."""
     findings = _findings(binary, tuple(sorted({_path(row) for row in candidates})), 3)
+
     return {
         row.rank: _match(findings, _path(row), row.function, row.lo, row.hi)
         for row in candidates
@@ -312,6 +344,7 @@ def _review_items(
 ) -> tuple[_Example, ...]:
     """Keep two extra recommendations per project out of the independent sample."""
     extra: list[_Example] = []
+
     for project in projects:
         remaining = (
             row
@@ -319,6 +352,7 @@ def _review_items(
             if row.project == project.name and row not in chosen and plans[row.rank]
         )
         extra.extend(sorted(remaining, key=lambda row: row.rank)[:2])
+
     return tuple(sorted((*chosen, *extra), key=lambda row: row.rank))
 
 
@@ -329,15 +363,19 @@ def _blind_sources(
     directory = folder / "blind"
     directory.mkdir(exist_ok=True)
     index = start - 1
+
     for index, batch in enumerate(itertools.batched(examples, 6), start):
         excerpts = []
+
         for row in batch:
             lines = _path(row).read_text(encoding="utf-8-sig").splitlines()
             numbered = "\n".join(
                 f"{i} {lines[i - 1]}" for i in range(row.lo, row.hi + 1)
             )
             excerpts.append(f"### {row.rank[:6]}\n{numbered}")
+
         (directory / f"{index}.txt").write_text("\n\n".join(excerpts), encoding="utf-8")
+
     return index + 1
 
 
@@ -360,6 +398,7 @@ def _analyze(
         "previous": prior,
         "review": tuple(row.rank for row in selected),
     }
+
     if projects in (_SECOND, _THIRD) and prior is not None:
         # Keep the difference sample separate even when a changed function
         # already earned a place in the independent or extra set.
@@ -369,15 +408,19 @@ def _analyze(
             if current[row.rank][:1] != prior[row.rank][:1] and row not in selected
         )
         results["comparisons"] = tuple(row.rank for row in comparisons)
+
     reviewed = (*selected, *comparisons)
+
     if len({row.rank[:6] for row in reviewed}) != len(reviewed):
         raise ValueError("Duplicate blind review identifier")
+
     (folder / "analysis.json").write_bytes(json.dumps(results, indent=2).encode())
     next_batch = _blind_sources(selected, folder)
     _blind_sources(comparisons, folder, next_batch)
     print("review", len(reviewed))
     print("flagged", sum(map(bool, current.values())))
     print("independent flagged", sum(bool(current[row.rank]) for row in chosen))
+
     if prior is not None:
         print(
             "changed first plan", sum(current[k][:1] != prior[k][:1] for k in current)
@@ -391,13 +434,17 @@ def _first_plans(
 ) -> dict[tuple[str, int], list[cli_report.OperationReport]]:
     """Index by definition line so a moved split still counts as one change."""
     plans: dict[tuple[str, int], list[cli_report.OperationReport]] = {}
+
     for name, node in definitions:
         end = cast("int", node.end_lineno)
         matches = _match(findings, path, name, node.lineno, end)
+
         if matches:
             plans[name, node.lineno] = matches[0]
+
     if len(plans) != len(findings[path]):
         raise ValueError(f"Unmatched wanna-split finding in {path}")
+
     return plans
 
 
@@ -411,15 +458,18 @@ def _survey_project(
     after = _findings(binary, paths, 1)
     count = 0
     changes: list[dict[str, object]] = []
+
     for path in paths:
         tree = ast.parse(path.read_bytes(), filename=str(path))
         definitions = tuple(_definitions(tree, survey=True))
         count += len(definitions)
         old = _first_plans(before, path, definitions)
         new = _first_plans(after, path, definitions)
+
         for key in sorted(old.keys() | new.keys()):
             if old.get(key) == new.get(key):
                 continue
+
             name, line = key
             changes.append(
                 {
@@ -431,6 +481,7 @@ def _survey_project(
                     "current": new.get(key),
                 }
             )
+
     counts = {
         "files": len(paths),
         "definitions": count,
@@ -438,6 +489,7 @@ def _survey_project(
         "current_flagged": sum(map(len, after.values())),
         "changed": len(changes),
     }
+
     return counts, tuple(changes)
 
 
@@ -451,12 +503,14 @@ def _survey(
     projects = {}
     totals: Counter[str] = Counter()
     changes: list[dict[str, object]] = []
+
     for project in repositories:
         counts, changed = _survey_project(project, previous, binary)
         projects[project.name] = {"commit": project.commit, **counts}
         totals.update(counts)
         changes.extend(changed)
         print(project.name, counts, flush=True)
+
     summary = {
         "previous_sha256": hashlib.sha256(previous.read_bytes()).hexdigest(),
         "current_sha256": hashlib.sha256(binary.read_bytes()).hexdigest(),
@@ -465,10 +519,12 @@ def _survey(
     }
     directory = folder / "survey"
     directory.mkdir(parents=True, exist_ok=True)
+
     for name, data in (("summary", summary), ("changes", changes)):
         (directory / f"{name}.json").write_bytes(
             (json.dumps(data, indent=2) + "\n").encode()
         )
+
     print("total", dict(totals))
 
 
@@ -510,32 +566,43 @@ def _main(argv: tuple[str, ...] | None = None) -> None:
         help="Select six projects (ten for --survey), eight in batch two or sixteen in batch three.",
     )
     options = parser.parse_args(argv)
+
     if options.previous and not options.binary:
         parser.error("--previous requires --binary")
+
     if options.survey and not (options.binary and options.previous):
         parser.error("--survey requires --binary and --previous")
+
     projects: tuple[_Project, ...] = (
         _SURVEY_PROJECTS if options.survey else _PROJECTS
     )
     folder = _WORK
+
     if options.batch != "first":
         projects = _SECOND if options.batch == "second" else _THIRD
         folder = _WORK / options.batch
+
     folder.mkdir(parents=True, exist_ok=True)
+
     if options.fetch:
         with ThreadPoolExecutor(max_workers=4) as pool:
             tuple(pool.map(_fetch, projects))
+
     if options.survey:
         _survey(options.previous, options.binary, projects, folder)
+
         return
+
     candidates = tuple(row for project in projects for row in _examples(project))
     chosen = _sample(candidates, projects)
+
     for name, records in (("population", candidates), ("sample", chosen)):
         payload = tuple(dataclasses.asdict(item) for item in records)
         (folder / f"{name}.json").write_bytes(
             (json.dumps(payload, indent=2) + "\n").encode()
         )
         print(name, len(records))
+
     if options.binary:
         _analyze(candidates, chosen, options.binary, options.previous, projects, folder)
 

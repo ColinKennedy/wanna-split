@@ -33,6 +33,7 @@ class VersionTests(unittest.TestCase):
     def _base(self, version: str) -> str:
         self._write(version)
         self._git("add", "wanna-split")
+
         return self._git("write-tree")
 
     def _check(self, base: str) -> subprocess.CompletedProcess[str]:
@@ -47,6 +48,7 @@ class VersionTests(unittest.TestCase):
     def test_larger_patch_minor_and_major_versions_pass(self) -> None:
         """Accept a higher patch, minor or major number."""
         base = self._base("1.9.9")
+
         for version in ("1.9.10", "1.10.0", "2.0.0"):
             with self.subTest(version=version):
                 self._write(version)
@@ -57,6 +59,7 @@ class VersionTests(unittest.TestCase):
     def test_unchanged_and_lower_versions_fail(self) -> None:
         """Reject a version that does not go up."""
         base = self._base("1.10.0")
+
         for version in ("1.10.0", "1.9.99", "0.20.0"):
             with self.subTest(version=version):
                 self._write(version)
@@ -78,6 +81,7 @@ class VersionTests(unittest.TestCase):
         base = self._base("0.1.0")
         self.manifest.unlink()
         self.assertNotEqual(self._check(base).returncode, 0)
+
         for version in ("0.2", "1.0.01", "1.0.0+local", "nope"):
             with self.subTest(version=version):
                 self._write(version)

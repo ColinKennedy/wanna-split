@@ -23,47 +23,64 @@ def _requests(folder: Path) -> dict[str, str]:
         cast(Saved, load_record(key)) for key in (folder / "key").glob("1-?.json")
     )
     result = {key["condition"]: key["prompt"] for key in keys}
+
     if len(result) != len(keys):
         raise ValueError(f"Duplicate request in {folder}")
+
     return result
 
 
 def _candidate(trial: Path, key: str, editor: str) -> str:
     """Verify that the review copy comes directly from a successful editor reply."""
     reply = cast(Response, load_record(trial / "key" / f"{key}.response.json"))
+
     if tuple(reply["modelUsage"]) != (editor,) or reply.get("is_error"):
         raise ValueError(f"Unexpected editor response in {trial}")
+
     answer = reply["result"].strip()
+
     if answer.startswith("```"):
         answer = answer.partition("\n")[2].removesuffix("```").strip()
+
     candidate = read_exact_text(trial / "review" / f"{key}.py")
+
     if candidate != answer + "\n":
         raise ValueError(f"Edited candidate in {trial} {key}")
+
     return candidate
 
 
 def _verdict(trial: Path, ids: dict[str, str]) -> dict[str, object]:
     """Reconstruct both prompts and recompute all three outcomes from raw votes."""
     folder = trial / "judgments"
+
     if (trial / "judgments-retry").exists():
         if (folder / "results.json").exists():
             raise ValueError(f"Unexpected retry in {trial}")
+
         folder = trial / "judgments-retry"
+
     (row,) = cast("list[Row]", load_record(folder / "results.json"))
+
     if row["id"] != ids["guided"] or row["baseline"] != ids["unaided"]:
         raise ValueError(f"Wrong attribution for {trial}")
+
     votes = read_votes(folder, row, True)
     result: dict[str, object] = {"votes": votes}
     outcomes = cast("dict[str, str]", row)
+
     for field, key in (
         ("winner", "outcome"),
         ("caller", "caller_outcome"),
         ("implementation", "implementation_outcome"),
     ):
         outcome = find_consensus(*(cast("dict[str, str]", vote)[field] for vote in votes))
+
         if outcome != outcomes[key]:
             raise ValueError(f"Inconsistent {field} votes in {trial}")
+
         result[key] = outcome
+
     return result
 
 
@@ -72,8 +89,10 @@ def _export_case(out: Path, case: Case, frozen: "Frozen") -> dict[str, object]:
     preview = out / "preview" / case.name()
     trial = out / case.name()
     source = read_exact_text(preview / "source.py")
+
     if source.splitlines() != read_exact_text(case.directory() / "source.py").splitlines():
         raise ValueError(f"Preview source mismatch in {preview}")
+
     data: dict[str, object] = {
         "slug": case.name(),
         "origin": case.origin,
@@ -83,20 +102,27 @@ def _export_case(out: Path, case: Case, frozen: "Frozen") -> dict[str, object]:
     }
     requests = _requests(preview)
     baseline = requests["unaided"]
+
     if not baseline.startswith(
         "revise this function for readability\n\n"
     ) or not baseline.endswith(source):
         raise ValueError(f"Baseline mismatch in {preview}")
+
     if len(requests) == 1:
         if trial.exists():
             raise ValueError(f"Unexpected run after abstention in {preview}")
+
         return dict(data, status="abstained", note="wanna-split suggested no split.")
+
     guided = requests[frozen["style"]]
     prefixes = (baseline + "\nwanna-split:", baseline + "\nRTB:")
+
     if not guided.startswith(prefixes) or len(requests) != 2:
         raise ValueError(f"Guidance mismatch in {preview}")
+
     if _requests(trial) != requests or read_exact_text(trial / "source.py") != source:
         raise ValueError(f"Edited prompt or input in {trial}")
+
     data["guidance"] = guided[len(baseline) + 1 :]
     ids = {
         (
@@ -108,17 +134,22 @@ def _export_case(out: Path, case: Case, frozen: "Frozen") -> dict[str, object]:
         for key in ("1-1", "1-2")
     }
     checks = cast("dict[str, dict[str, object]]", load_record(trial / "checks.json"))
+
     for arm, key in ids.items():
         if (trial / "review" / f"{key}.py").exists():
             data[arm] = _candidate(trial, key, frozen["editor"])
+
     if not passed(trial):
         errors = [
             f"{arm} {checks[key]['error']}"
             for arm, key in ids.items()
             if "error" in checks[key]
         ]
+
         return dict(data, status="failed", note=". ".join(errors))
+
     (count,) = {item["checks"] for item in checks.values()}
+
     return dict(data, status="scored", checks=count, **_verdict(trial, ids))
 
 
@@ -140,6 +171,7 @@ def _main() -> None:
         encoding="utf8",
         newline="\n",
     )
+
     for row in records:
         if row["status"] != "abstained":
             print(

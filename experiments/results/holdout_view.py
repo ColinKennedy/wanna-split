@@ -35,25 +35,31 @@ def _highlight(lines: list[str], source: str) -> list[list[tuple[int, int, str]]
     """Map Python tokens to UTF-16 offsets so JS can slice the unmodified lines."""
     spans: list[list[tuple[int, int, str]]] = [[] for line in lines]
     previous = ""
+
     for token in tokenize.generate_tokens(io.StringIO(source).readline):
         kind = {
             tokenize.NUMBER: "number",
             tokenize.STRING: "string",
             tokenize.COMMENT: "comment",
         }.get(token.type)
+
         if token.type == tokenize.NAME:
             if keyword.iskeyword(token.string):
                 kind = "keyword"
             elif previous in ("def", "class"):
                 kind = "definition"
+
         previous = token.string
+
         if kind:
             start, left = token.start
             end, right = token.end
+
             for number in range(start, end + 1):
                 line = lines[number - 1]
                 a = left if number == start else 0
                 b = right if number == end else len(line)
+
                 if b > a:
                     spans[number - 1].append(
                         (
@@ -62,6 +68,7 @@ def _highlight(lines: list[str], source: str) -> list[list[tuple[int, int, str]]
                             kind,
                         )
                     )
+
     return spans
 
 
@@ -73,8 +80,10 @@ def _module(source: str, function: str) -> dict[str, object]:
     caller = next(
         (node for node in functions if node.name == function.rsplit(".", 1)[-1]), None
     )
+
     if caller is None:
         raise ValueError(f"Could not find {function}")
+
     doc = caller.body[0]
     doc_end = cast("int", doc.end_lineno)
     # Keep the signature and any statement sharing the final line visible.
@@ -84,6 +93,7 @@ def _module(source: str, function: str) -> dict[str, object]:
         and not lines[doc.lineno - 1][: doc.col_offset].strip()
         and not lines[doc_end - 1].encode()[doc.end_col_offset :].strip()
     )
+
     return {
         "doc": (doc.lineno, doc.end_lineno) if fold else None,
         "lines": lines,
@@ -99,24 +109,31 @@ def _module(source: str, function: str) -> dict[str, object]:
 def _case(record: "_Record") -> dict[str, object]:
     """Keep the source and findings visible even when no valid pair exists."""
     slug = record["slug"]
+
     if not re.fullmatch(r"[a-zA-Z0-9_.-]+", slug):
         raise ValueError(f"Invalid case slug {slug!r}")
+
     values = cast("dict[str, object]", record)
     case = {
         key: values[key] for key in ("slug", "origin", "function", "status", "note")
     }
     case["source"] = _module(record["source"], record["function"])
     case["guidance"] = record.get("guidance", "")
+
     if record["status"] != "scored":
         return case
+
     for arm in _ARMS:
         case[arm] = _module(cast("str", values[arm]), record["function"])
+
     # Stable ordering independent of the grade, including across shared links.
     case["first"] = _ARMS[hashlib.sha256(slug.encode()).digest()[0] % 2]
     case["checks"] = record["checks"]
     first, second = record["votes"]
+
     if {first["guided_first"], second["guided_first"]} != {True, False}:
         raise ValueError(f"Missing reversed order in {slug}")
+
     for axis, key in (
         ("winner", "outcome"),
         ("caller", "caller_outcome"),
@@ -124,9 +141,12 @@ def _case(record: "_Record") -> dict[str, object]:
     ):
         a, b = first[axis], second[axis]
         outcome = a if a == b else "disagreement"
+
         if a not in _CHOICE or b not in _CHOICE or values[key] != outcome:
             raise ValueError(f"Invalid {axis} verdict in {slug}")
+
         case[key] = outcome
+
     fields = (
         "guided_first",
         "winner",
@@ -138,14 +158,17 @@ def _case(record: "_Record") -> dict[str, object]:
         "implementation_reason",
     )
     case["votes"] = [{key: vote[key] for key in fields} for vote in (first, second)]
+
     return case
 
 
 def _build(data: "_Data") -> str:
     """Embed only display data, escaping every less-than sign in the JSON payload."""
     cases = [_case(item) for item in data["cases"]]
+
     if not cases or len({item["slug"] for item in cases}) != len(cases):
         raise ValueError("Expected one or more unique cases")
+
     settings = cast("dict[str, object]", data)
     report = {key: settings[key] for key in ("editor", "judge", "style")}
     report["cases"] = cases
@@ -156,6 +179,7 @@ def _build(data: "_Data") -> str:
         "<", "\\u003c"
     )
     template = (_HERE / "holdout_view.html.template").read_text(encoding="utf8")
+
     return template.replace("__DATA__", payload)
 
 
@@ -166,8 +190,10 @@ def _main() -> None:
     parser.add_argument("--output", type=Path)
     args = parser.parse_args()
     output = args.output or args.input.with_suffix(".html")
+
     if output.resolve() == args.input.resolve():
         parser.error("Output must be different from input")
+
     report = _build(json.loads(args.input.read_text(encoding="utf-8-sig")))
     output.write_text(report, encoding="utf8", newline="\n")
     print(f"Wrote {output}")

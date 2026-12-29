@@ -20,12 +20,14 @@ def _reviewed_programs() -> tuple[CodeType, ...]:
         "revise this function for readability\n\n"
     )
     texts = source, pair["versions"]["unaided"], pair["versions"]["guided"]
+
     if tuple(hashlib.sha256(text.encode()).hexdigest() for text in texts) != (
         "492546d64a121939e726a66f1d115b15a7c9d815b9ce58233dec3cc6abbb4db5",
         "1d47e033284cac924bde07988a51fc19ec5bb8f36596d81aa35add3df45887cc",
         "e1e4d99c6af8df942a55940cbea06a55608da4065ef05628173003b292251ddc",
     ):
         raise ValueError("Review the menu_path examples before executing them.")
+
     return tuple(compile(text, "menu_path.py", "exec") for text in texts)
 
 
@@ -122,6 +124,7 @@ class Item:
     def property(self, name: str) -> str:
         """Record the read and return the title or text."""
         self.record("property", self.key, name)
+
         return {"title": self.title, "text": self.text}[name]
 
 
@@ -146,6 +149,7 @@ def _menu_tree(record: _Record) -> tuple[Item, Item]:
         ),
     )
     edit = Item("edit", record, "&Edit", items=())
+
     return file, edit
 
 
@@ -168,54 +172,66 @@ class MenuHost:
     def record(self, *event: object) -> None:
         """Log an event and fail if it is the chosen one."""
         self.calls.append(event)
+
         if len(self.calls) == self.failure:
             raise Injected(self.failure)
 
     def resolve_or_raise(self, ref: str) -> Item:
         """Look up a reference that must exist."""
         self.record("resolve_or_raise", ref)
+
         return self.refs[ref]
 
     def resolve(self, ref: str) -> Item | None:
         """Look up a reference that may be missing."""
         self.record("resolve", ref)
+
         return self.refs.get(ref)
 
     def root(self, receiver: MenuHost, ref: str | None) -> list[Item]:
         """Record the root lookup."""
         self.record("root", receiver is self, ref)
+
         if ref is not None:
             obj = receiver.resolve_or_raise(ref)
+
             if obj.key in ("file", "popup"):
                 return [self.file]
+
             if obj.key == "empty":
                 return []
+
         return [self.file, self.edit]
 
     def clean(self, text: str) -> str:
         """Drop mnemonic markers from a title."""
         self.record("clean", text)
+
         return str(text or "").replace("&", "").strip()
 
     def is_menu(self, item: Item) -> bool:
         """Tell whether an item has children."""
         self.record("is_menu", item.key)
+
         return item.items is not None
 
     def children(self, menu: Item) -> list[Item]:
         """List a menu's children."""
         self.record("children", menu.key)
+
         return list(cast("tuple[Item, ...]", menu.items))
 
     def qml(self, item: Item, name: str) -> Item | str | None:
         """Return the submenu stored on an item."""
         self.record("qml", item.key, name)
+
         return item.sub
 
     def qml_object(self, item: Item, name: str) -> Item | None:
         """Return the submenu as a QML object."""
         self.record("qml_object", item.key, name)
         sub = self.qml(item, name)
+
         return sub if isinstance(sub, Item) else None
 
     def describe(self, item: Item) -> _Entry:
@@ -227,13 +243,16 @@ class MenuHost:
             "separator": item.key == "separator",
             "submenu": item.sub is not None,
         }
+
         if item.key == "png":
             entry["checked"] = item.key in self.checked
+
         return entry
 
     def entries(self, menu: Item) -> list[_Entry]:
         """Summarize every child of a menu."""
         self.record("entries", menu.key)
+
         return [self.describe(child) for child in self.children(menu)]
 
     def reply(
@@ -241,6 +260,7 @@ class MenuHost:
     ) -> dict[str, object]:
         """Build the reply for a path."""
         self.record("reply", tuple(path), tuple(entry.items()))
+
         return dict(
             ok=True, path=path, **{k: v for k, v in entry.items() if k != "submenu"}
         )
@@ -248,12 +268,16 @@ class MenuHost:
     def trigger(self, receiver: object, item: Item) -> None:
         """Activate an item."""
         self.record("trigger", receiver is self.quick, item.key)
+
         if item.key == "separator":
             raise ValueError("Cannot trigger a separator")
+
         if item.key == "disabled":
             raise ValueError("Action 'Delete' is disabled")
+
         if item.key == "png":
             self.checked.symmetric_difference_update((item.key,))
+
         self.triggers.append(item.key)
         self.record("pump", item.key)
 
@@ -278,6 +302,7 @@ class MenuHost:
             "_entry_reply": self.reply,
         }
         exec(code, scope)  # noqa: S102
+
         return cast("_MenuPath", scope["menu_path"])
 
 
@@ -285,12 +310,14 @@ def _probe(code: CodeType, case: Case, failure: int | None) -> _Outcome:
     """Capture the reply or error and all effects up to that point."""
     host = MenuHost(failure)
     menu_path = host.load_menu_path(code)
+
     try:
         result = menu_path(host.quick, host, case.ref, case.path, case.action)
     except (ValueError, KeyError, Injected) as error:
         outcome: _Outcome = {"error": type(error).__name__, "args": error.args}
     else:
         outcome = {"result": result}
+
     return {
         **outcome,
         "calls": host.calls,
@@ -306,6 +333,7 @@ class MenuPathTests(unittest.TestCase):
         """Rewrites make the same calls and failures in order."""
         original, unaided, guided = _reviewed_programs()
         checks = 0
+
         for case in _CASES:
             normal = _probe(original, case, None)
             self.assertEqual(normal.get("error"), case.error, case.name)
@@ -314,6 +342,7 @@ class MenuPathTests(unittest.TestCase):
                 [case.triggered] if case.triggered else [],
                 case.name,
             )
+
             if case.triggered == "png":
                 self.assertIs(normal["result"]["checked"], True)
                 self.assertEqual(normal["result"]["path"], ["File", "Export", "PNG"])
@@ -322,14 +351,17 @@ class MenuPathTests(unittest.TestCase):
             for position in range(len(normal["calls"]) + 1):
                 failure = position or None
                 expected = normal if not failure else _probe(original, case, failure)
+
                 if failure:
                     self.assertEqual(expected["error"], "Injected")
                     self.assertEqual(expected["calls"], normal["calls"][:failure])
+
                 for label, program in (("unaided", unaided), ("guided", guided)):
                     with self.subTest(
                         example=case.name, version=label, fail_at=failure
                     ):
                         self.assertEqual(_probe(program, case, failure), expected)
+
                 checks += 1
 
         (trial,) = json.loads(_REVISIONS.read_bytes())["trials"]["ce577d"]

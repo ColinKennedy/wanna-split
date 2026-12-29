@@ -24,10 +24,13 @@ def _analyze(sources: tuple[str, ...]) -> tuple[list[cli_report.Finding], ...]:
             pathlib.Path(folder) / f"inlined_{index}.py"
             for index in range(len(sources))
         )
+
         for path, source in zip(paths, sources, strict=True):
             path.write_text(source, encoding="utf8")
+
         command = ("cargo", "run", "--quiet", "-p", "wanna-split", "--", "--json")
         report = cli_report.lint((*command, *paths))
+
     return tuple(file["findings"] for file in report)
 
 
@@ -41,6 +44,7 @@ class BoundaryTests(unittest.TestCase):
         )
         inlined = tuple(map(inline, references))
         reports = _analyze(tuple(source for source, _ in inlined))
+
         for case, (_, expected), findings in zip(CASES, inlined, reports, strict=True):
             with self.subTest(case=case):
                 self.assertEqual(len(findings), 1)
@@ -79,6 +83,7 @@ class BoundaryTests(unittest.TestCase):
         for case in CASES:
             with self.subTest(case=case):
                 check(case)
+
         for case in recovery_cases():
             if case not in CASES:
                 with self.subTest(case=case):
@@ -92,6 +97,7 @@ class BoundaryTests(unittest.TestCase):
             .split("\n\n\ndef ", 1)[0]
             for case in CASES
         )
+
         for case, findings in zip(CASES, _analyze(callers), strict=True):
             with self.subTest(case=case):
                 self.assertEqual(findings, [])

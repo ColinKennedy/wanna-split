@@ -83,3 +83,10 @@ ignore-names = [
 # TypedDict keys are read by subscript, and unittest finds test cases by itself.
 ignore-bodies-if-inherits-from = ["TypedDict"]
 ignore-definitions-if-inherits-from = ["TestCase"]
+
+[tool.make-space]
+extend-exclude = [
+    "documentation/examples",
+    "experiments/cases",
+    "experiments/holdout/*/*/source.py",
+]

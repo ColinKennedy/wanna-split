@@ -146,11 +146,13 @@ def _run(source: str, item: object) -> tuple[str, str]:
     namespace: dict[str, object] = {}
     exec(source, namespace)  # noqa: S102 - the sources are in this file
     log: list[object] = []
+
     try:
         caller = cast("Callable[[object, list[object]], object]", namespace["caller"])
         result = caller(item, log)
     except Exception as error:  # noqa: BLE001 - failures have to match too
         result = type(error), error.args
+
     return repr(result), repr(log)
 
 
@@ -167,6 +169,7 @@ class RewriteTests(unittest.TestCase):
             self.assertIn(
                 "log.append(('found'", source.splitlines()[expected["_helper"][1]]
             )
+
             for item in _ITEMS:
                 with self.subTest(name, item=item):
                     self.assertEqual(_run(reference, item), _run(source, item))
@@ -200,6 +203,7 @@ class RewriteTests(unittest.TestCase):
         """A cache or a second helper would vanish along with the definition."""
         caller = "def caller(item):\n    found = _find(item)\n    return _size(found)\n"
         size = "def _size(item):\n    total = len(item)\n    return total\n"
+
         for name, source in (
             ("decorator", "@lru_cache()\ndef _find(item):\n    return load(item)\n"),
             (
@@ -222,6 +226,7 @@ class RewriteTests(unittest.TestCase):
             ),
         ):
             source = f"def caller(self, item):\n    return {call}\n\n\n{helper}\n"
+
             with self.subTest(name), self.assertRaises(Unsupported):
                 inline(source)
 

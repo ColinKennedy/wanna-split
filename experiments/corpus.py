@@ -61,11 +61,13 @@ _Member = tuple[ast.Module | ast.ClassDef, ast.FunctionDef]
 
 def _body(function: ast.FunctionDef) -> list[ast.stmt]:
     has_docstring = ast.get_docstring(function, clean=False) is not None
+
     return function.body[has_docstring:]
 
 
 def _count_lines(function: ast.FunctionDef) -> int:
     body = _body(function)
+
     if not body:
         return 0
 
@@ -75,6 +77,7 @@ def _count_lines(function: ast.FunctionDef) -> int:
 def _reserved_names() -> frozenset[str]:
     """Name every function that another evaluation already uses."""
     paths = (*_HERE.glob("cases/*/*.py"), *_HERE.glob("holdout/*/*/source.py"))
+
     return frozenset(
         node.name
         for path in paths
@@ -89,13 +92,16 @@ def _write_reference(
     """Put the entry point first, along with the class that it needs."""
     owner, function = entry
     nodes: list[ast.stmt] = [function]
+
     if isinstance(owner, ast.ClassDef):
         methods = [helper for home, helper in helpers if home is owner]
         nodes = [
             ast.ClassDef(owner.name, [], [], [function, *methods], [], type_params=[])
         ]
         helpers = [pair for pair in helpers if pair[0] is not owner]
+
     nodes.extend(helper for _, helper in helpers)
+
     return "\n".join([*notes, "\n\n\n".join(map(ast.unparse, nodes)), ""])
 
 
@@ -108,16 +114,20 @@ class _Substitute(ast.NodeTransformer):
     def visit_Name(self, node: ast.Name) -> ast.expr:
         """Replace a parameter or rename a local."""
         value = self._values.get(node.id)
+
         if value is None:
             return node
+
         if isinstance(value, ast.Name):
             return ast.Name(value.id, node.ctx)
+
         return copy.deepcopy(value)
 
     def visit_ExceptHandler(self, node: ast.ExceptHandler) -> ast.AST:
         """Rename ``except ... as name``, which is a plain string in the tree."""
         value = self._values.get(node.name or "")
         node.name = value.id if isinstance(value, ast.Name) else node.name
+
         return self.generic_visit(node)
 
 
@@ -125,12 +135,14 @@ def _is_plain(value: ast.expr) -> bool:
     """Check for a value that people write in place, such as ``self.root``."""
     while isinstance(value, ast.Attribute):
         value = value.value
+
     return isinstance(value, (ast.Name, ast.Constant))
 
 
 def _decides(function: ast.FunctionDef, name: str) -> bool:
     """Check if a condition reads ``name``. Nobody writes ``if None is None``."""
     tests = (ast.BoolOp, ast.Compare, ast.UnaryOp, ast.FormattedValue)
+
     return any(
         isinstance(inner, ast.Name) and inner.id == name
         for node in ast.walk(function)
@@ -145,12 +157,15 @@ def _match_arguments(
 ) -> dict[str, ast.expr] | None:
     """Pair each parameter with the argument or default that it receives."""
     arguments = helper.args
+
     if arguments.vararg or arguments.kwarg or arguments.posonlyargs:
         return None
+
     if any(isinstance(value, ast.Starred) for value in call.args) or any(
         keyword.arg is None for keyword in call.keywords
     ):
         return None
+
     formals = [item.arg for item in arguments.args]
     defaults = dict(zip(reversed(formals), reversed(arguments.defaults)))
     defaults.update(
@@ -161,10 +176,13 @@ def _match_arguments(
     is_static = any(
         ast.unparse(item) == "staticmethod" for item in helper.decorator_list
     )
+
     if isinstance(call.func, ast.Attribute) and not is_static:
         formals = formals[1:]
+
     given = dict(zip(formals, call.args))
     given.update((cast("str", keyword.arg), keyword.value) for keyword in call.keywords)
+
     return {**defaults, **given}
 
 
@@ -175,11 +193,14 @@ def _returned_locals(helper: ast.FunctionDef) -> tuple[str, ...]:
         for node in _own_nodes(helper)
         if isinstance(node, ast.Return)
     }
+
     if len(values) != 1:
         return ()
+
     value = ast.parse(values.pop() or "None", mode="eval").body
     items = value.elts if isinstance(value, ast.Tuple) else [value]
     names = tuple(item.id for item in items if isinstance(item, ast.Name))
+
     return names if len(names) == len(items) else ()
 
 
@@ -187,11 +208,14 @@ def _own_nodes(function: ast.FunctionDef) -> list[ast.AST]:
     """Walk a function without entering the functions inside of it."""
     pending: list[ast.AST] = list(function.body)
     found: list[ast.AST] = []
+
     while pending:
         node = pending.pop()
         found.append(node)
+
         if not isinstance(node, inline.SCOPES):
             pending.extend(ast.iter_child_nodes(node))
+
     return found
 
 
@@ -202,7 +226,9 @@ def _find_targets(function: ast.FunctionDef, call: ast.Call) -> tuple[str, ...]:
             target = node.targets[0]
             items = target.elts if isinstance(target, ast.Tuple) else [target]
             names = tuple(item.id for item in items if isinstance(item, ast.Name))
+
             return names if len(names) == len(items) == len(set(names)) else ()
+
     return ()
 
 
@@ -220,10 +246,12 @@ def _blend(
         node for node in ast.walk(caller) if inline.called_name(node) == function.name
     )
     given = _match_arguments(function, cast("ast.Call", call))
+
     if given is None or any(
         isinstance(node, inline.SCOPES) for node in ast.walk(ast.Module(function.body))
     ):
         return None
+
     names = inline.inspect_names(function)
     stored = {
         node.id
@@ -231,27 +259,35 @@ def _blend(
         if isinstance(node, ast.Name) and not isinstance(node.ctx, ast.Load)
     }
     values = {}
+
     for name, value in given.items():
         is_constant = isinstance(value, ast.Constant)
+
         if (
             name in stored
             or not _is_plain(value)
             or (is_constant and _decides(function, name))
         ):
             return None
+
         taken = {node.id for node in ast.walk(value) if isinstance(node, ast.Name)}
+
         if (taken - set(given)) & names.bound:
             return None
+
         values[name] = value
 
     returned = _returned_locals(function)
     targets = _find_targets(caller, cast("ast.Call", call))
     result = None
     ends_in_local = set(returned) & (names.bound - set(given))
+
     if targets and len(targets) == len(returned) == len(ends_in_local):
         others = (names.bound | names.free) - set(returned)
+
         if others & set(targets) or len(set(returned)) != len(returned):
             return None
+
         values.update(zip(returned, map(ast.Name, targets)))
     elif ends_in_local and len(returned) == 1 and not targets:
         result = returned[0]
@@ -278,6 +314,7 @@ def _blend(
     rewritten = cast("ast.Call", call)
     rewritten.args = [ast.Name(name, ast.Load()) for name in parameters]
     rewritten.keywords = []
+
     return (entry[0], caller), (helper[0], function), result
 
 
@@ -287,22 +324,30 @@ def _expand(
     """Inline ``helpers``, naming a result whenever the inliner asks for it."""
     notes: dict[str, str] = {}
     blended: list[_Member] = []
+
     for helper in helpers:
         result = _blend(entry, helper)
+
         if result is None:
             return None
+
         entry, changed, name = result
         blended.append(changed)
+
         if name:
             notes[changed[1].name] = f"# inline: {changed[1].name} => {name}"
+
     while True:
         reference = _write_reference(entry, blended, list(notes.values()))
+
         try:
             return reference, *inline.inline(reference)
         except inline.Unsupported as error:
             nameless = _NAMELESS.match(str(error))
+
             if not nameless or nameless[1] in notes:
                 return None
+
             name = nameless[1]
             short = re.sub(r"^_*(get_|is_)?", "", name) or "value"
             notes[name] = f"# inline: {name} => {short}"
@@ -318,6 +363,7 @@ def _find_helpers(
     owner, function = entry
     calls = collections.Counter(map(inline.called_name, ast.walk(function)))
     names = collections.Counter(other.name for _, other in functions)
+
     return [
         (home, other)
         for home, other in functions
@@ -332,35 +378,46 @@ def _find_helpers(
 def _sample_module(job: tuple[str, pathlib.Path, frozenset[str]]) -> list[_Sample]:
     """Expand every function of one module, using each helper only once."""
     module, path, reserved = job
+
     try:
         functions = inline.list_functions(ast.parse(path.read_text(encoding="utf8")))
     except (SyntaxError, UnicodeDecodeError):
         return []
+
     samples = []
     used = set(reserved)
     functions = [pair for pair in functions if pair[1].name not in reserved]
+
     for entry in sorted(functions, key=lambda pair: -_count_lines(pair[1])):
         name = entry[1].name
+
         if name in used or len(_body(entry[1])) < _FEWEST_CALLER_STATEMENTS:
             continue
+
         kept: list[_Member] = []
         best = None
+
         for helper in _find_helpers(entry, functions):
             result = _expand(entry, [*kept, helper])
+
             if result:
                 kept.append(helper)
                 best = result
+
         if not best or len(best[1].splitlines()) > _MOST_LINES:
             continue
+
         reference, source, expected = best
         used.update([name, *(helper.name for _, helper in kept)])
         ranges = tuple(sorted((first, last) for first, last in expected.values()))
         samples.append(_Sample(f"{module}:{name}", module, source, reference, ranges))
+
     return samples
 
 
 def _is_for_confirmation(module: str) -> bool:
     digest = hashlib.sha256(module.encode()).digest()
+
     return digest[0] < _CONFIRM_SHARE * 256
 
 
@@ -372,15 +429,19 @@ def _drop_repeats(samples: list[_Sample]) -> list[_Sample]:
     """
     seen: set[str] = set()
     kept = []
+
     for sample in samples:
         lines = textwrap.dedent(sample.source).splitlines()
         texts = {
             textwrap.dedent("\n".join(lines[start - 1 : end]))
             for start, end in sample.expected
         }
+
         if not texts & seen:
             kept.append(sample)
+
         seen |= texts
+
     return kept
 
 
@@ -393,8 +454,10 @@ def _collect(roots: list[pathlib.Path]) -> list[_Sample]:
         for path in sorted(root.rglob("*.py"))
         if not _IGNORED.search(relative := path.relative_to(root).as_posix())
     ]
+
     with concurrent.futures.ProcessPoolExecutor(8) as pool:
         found = pool.map(_sample_module, jobs, chunksize=8)
+
         return _drop_repeats([sample for samples in found for sample in samples])
 
 
@@ -402,11 +465,14 @@ def _write(samples: list[_Sample], folder: pathlib.Path) -> None:
     """Save the sources next to an index that holds the boundaries."""
     folder.mkdir(parents=True)
     index = []
+
     for number, sample in enumerate(samples):
         for suffix, text in (("source", sample.source), ("caller", sample.reference)):
             path = folder / f"{number:04}_{suffix}.py"
             path.write_text(text, encoding="utf8", newline="\n")
+
         index.append({"name": sample.name, "expected": sample.expected})
+
     (folder / "index.json").write_text(json.dumps(index, indent=1), encoding="utf8")
     print(f"{folder}: {len(samples)} functions")
 
@@ -418,6 +484,7 @@ def _main() -> None:
     parser.add_argument("--out", required=True, type=pathlib.Path)
     namespace = parser.parse_args()
     samples = _collect(namespace.roots)
+
     for name, wanted in (("tune", False), ("confirm", True)):
         chosen = [one for one in samples if _is_for_confirmation(one.module) is wanted]
         _write(chosen, namespace.out / name)

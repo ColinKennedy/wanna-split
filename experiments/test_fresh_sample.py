@@ -57,6 +57,7 @@ class FreshSampleTests(unittest.TestCase):
         path = root / project.package / "reader.py"
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(text, encoding="utf-8")
+
         return path
 
     def test_second_batch_is_disjoint_and_preserves_the_first_selection(self) -> None:
@@ -68,13 +69,16 @@ class FreshSampleTests(unittest.TestCase):
         )
         original = self.work / "sample.json"
         original.write_bytes(b"frozen")
+
         for project in fresh_sample._SECOND:
             self._source(project, "".join(map(_function, (12, 19, 20, 34, 35, 60))))
+
         fresh_sample._main(("--batch", "second"))
         self.assertEqual(original.read_bytes(), b"frozen")
         selected = json.loads((self.work / "second" / "sample.json").read_bytes())
         self.assertEqual(len(selected), 48)
         self.assertEqual(len({row["rank"] for row in selected}), 48)
+
         for project in fresh_sample._SECOND:
             self.assertEqual(sum(row["project"] == project.name for row in selected), 6)
 
@@ -87,8 +91,10 @@ class FreshSampleTests(unittest.TestCase):
         second = self.work / "second" / "sample.json"
         second.parent.mkdir(parents=True, exist_ok=True)
         second.write_bytes(b"preserved")
+
         for project in latest:
             self._source(project, "".join(map(_function, (12, 19, 20, 34, 35, 60))))
+
         fresh_sample._main(("--batch", "third"))
         selected = json.loads((self.work / "third" / "sample.json").read_bytes())
         self.assertEqual(len({row["rank"] for row in selected}), 96)
@@ -97,8 +103,10 @@ class FreshSampleTests(unittest.TestCase):
     def test_selection_and_extra_recommendations(self) -> None:
         """Rank within each band first. Only the separate review admits extra flags."""
         sizes = (11, 12, 14, 16, 19, 20, 24, 30, 34, 35, 44, 50, 60, 61)
+
         for project in fresh_sample._PROJECTS:
             self._source(project, "".join(map(_function, sizes)))
+
         fresh_sample._main(())
         candidates = tuple(
             fresh_sample._Example(**row)
@@ -114,17 +122,23 @@ class FreshSampleTests(unittest.TestCase):
         self.assertFalse((self.work / "analysis.json").exists())
         plans: dict[str, list[list[cli_report.OperationReport]]] = {row.rank: [] for row in candidates}
         expected = frozenset(chosen)
+
         for project in fresh_sample._PROJECTS:
             rows = tuple(row for row in candidates if row.project == project.name)
             self.assertEqual(tuple(row.size for row in rows), sizes[1:-1])
             ranked = sorted(rows, key=lambda row: row.rank)
+
             for low, high in ((12, 19), (20, 34), (35, 60)):
                 band = tuple(row for row in ranked if low <= row.size <= high)
                 self.assertEqual(tuple(row for row in band if row in chosen), band[:2])
+
             remaining = tuple(row for row in ranked if row not in chosen)
+
             for row in remaining[1:]:
                 plans[row.rank] = _finding(row.function, row.hi)["plans"]
+
             expected = expected.union(remaining[1:3])
+
         review = fresh_sample._review_items(candidates, chosen, plans)
         self.assertEqual(len(review), 48)
         self.assertEqual(frozenset(review), expected)
@@ -142,8 +156,10 @@ class FreshSampleTests(unittest.TestCase):
         )
         extra_a, extra_b, added, withdrawn = remaining
         before: dict[str, object] = dict.fromkeys((row.rank for row in candidates), ())
+
         for row in (extra_a, extra_b, withdrawn):
             before[row.rank] = _finding(row.function, row.hi)["plans"]
+
         after = before.copy()
         # An alternative changing on its own must not bring a function into this packet.
         after[extra_a.rank] = _finding(extra_a.function, extra_a.hi, extra_a.hi - 1)[
@@ -154,6 +170,7 @@ class FreshSampleTests(unittest.TestCase):
         after[chosen[0].rank] = _finding(chosen[0].function, chosen[0].hi)["plans"]
         binary = self.work / "current"
         binary.write_bytes(b"binary")
+
         with (
             mock.patch.object(fresh_sample, "_SECOND", (project,)),
             mock.patch.object(fresh_sample, "_plans", side_effect=(after, before)),
@@ -161,6 +178,7 @@ class FreshSampleTests(unittest.TestCase):
             fresh_sample._main(
                 ("--batch", "second", "--binary", str(binary), "--previous", "old")
             )
+
         folder = self.work / "second"
         report = json.loads((folder / "analysis.json").read_bytes())
         self.assertCountEqual(
@@ -169,8 +187,10 @@ class FreshSampleTests(unittest.TestCase):
         self.assertCountEqual(report["comparisons"], (added.rank, withdrawn.rank))
         comparison = (folder / "blind" / "3.txt").read_text(encoding="utf-8")
         self.assertEqual(comparison.count("### "), 2)
+
         for row in (added, withdrawn):
             self.assertIn(f"### {row.rank[:6]}\n{row.lo} def read():", comparison)
+
         self.assertNotIn("plans", comparison)
 
     def test_package_and_scope_exclusions(self) -> None:
@@ -183,6 +203,7 @@ class FreshSampleTests(unittest.TestCase):
             "raise AssertionError('never import')\n"
             f"async {source}class Reader:\n{nested}def wrap():\n{nested}",
         )
+
         for relative in (
             "tests/a.py",
             "test/b.py",
@@ -197,6 +218,7 @@ class FreshSampleTests(unittest.TestCase):
             excluded = path.parent / relative
             excluded.parent.mkdir(exist_ok=True)
             excluded.write_text("invalid source", encoding="utf-8")
+
         rows = tuple(fresh_sample._examples(project))
         self.assertEqual(tuple(row.function for row in rows), ("Reader.read", "wrap"))
 
@@ -207,22 +229,26 @@ class FreshSampleTests(unittest.TestCase):
         first, second = fresh_sample._examples(project)
         finding = _finding("read", second.hi, second.hi - 1)
         reports = [{"file": str(path), "findings": [finding]}]
+
         with mock.patch.object(
             subprocess,
             "check_output",
             side_effect=subprocess.CalledProcessError(1, "wanna-split", json.dumps(reports)),
         ):
             plans = fresh_sample._plans(pathlib.Path("wanna-split"), (first, second))
+
         self.assertEqual(plans, {first.rank: [], second.rank: finding["plans"]})
 
     def test_lint_errors_abort_sampling_even_with_parseable_output(self) -> None:
         """An invalid input must not count as a file with no recommendations."""
         error = subprocess.CalledProcessError(2, "wanna-split", b"[]")
+
         with (
             mock.patch.object(subprocess, "check_output", side_effect=error),
             self.assertRaises(subprocess.CalledProcessError) as failure,
         ):
             fresh_sample._findings(pathlib.Path("wanna-split"), (self.work / "x.py",), 1)
+
         self.assertIs(failure.exception, error)
 
     def test_survey(self) -> None:
@@ -236,8 +262,10 @@ class FreshSampleTests(unittest.TestCase):
             "async def prepare():\n    def nested():\n        return other\n"
             "    return nested()\n",
         )
+
         for project in others:
             self._source(project, "def quiet(): pass\n")
+
         old = (_finding("read", 3), _finding("read", 5), _finding("prepare", 10, 8))
         new = (
             _finding("read", 6),
@@ -254,11 +282,13 @@ class FreshSampleTests(unittest.TestCase):
             binary, *options, file = command
             self.assertEqual(options, ["--json", "--maximum-plans", "1"])
             items = {previous: old, current: new}[cast("pathlib.Path", binary)]
+
             return json.dumps(
                 [{"file": str(file), "findings": items if file == path else []}]
             )
 
         args = ("--survey", "--previous", str(previous), "--binary", str(current))
+
         for flags in ((), ("--fetch",)):
             with (
                 self.subTest(flags=flags),
@@ -270,6 +300,7 @@ class FreshSampleTests(unittest.TestCase):
                     (call.args[0] for call in fetch.call_args_list),
                     fresh_sample._SURVEY_PROJECTS if flags else (),
                 )
+
         self.assertFalse((self.work / "sample.json").exists())
         survey = self.work / "survey"
         summary = json.loads((survey / "summary.json").read_bytes())
@@ -303,6 +334,7 @@ class FreshSampleTests(unittest.TestCase):
         project = fresh_sample._SURVEY_PROJECTS[0]
         path = self._source(project, "def read(): pass\n")
         report = [{"file": str(path), "findings": [_finding("read", 2)]}]
+
         with (
             mock.patch.object(
                 subprocess, "check_output", return_value=json.dumps(report)
@@ -310,6 +342,7 @@ class FreshSampleTests(unittest.TestCase):
             self.assertRaisesRegex(ValueError, "Unmatched wanna-split finding"),
         ):
             fresh_sample._main(("--survey", "--previous", "old", "--binary", "new"))
+
         self.assertFalse((self.work / "survey").exists())
 
     def test_missing_builds(self) -> None:
@@ -322,6 +355,7 @@ class FreshSampleTests(unittest.TestCase):
             with self.subTest(args=args), contextlib.redirect_stderr(io.StringIO()):
                 with self.assertRaises(SystemExit) as error:
                     fresh_sample._main(args)
+
                 self.assertEqual(error.exception.code, 2)
 
 

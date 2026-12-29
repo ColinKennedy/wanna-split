@@ -45,8 +45,10 @@ class _Injected(RuntimeError):
 def _freeze(value: object) -> object:
     if isinstance(value, SimpleNamespace):
         return tuple((key, _freeze(item)) for key, item in vars(value).items())
+
     if isinstance(value, (tuple, list)):
         return tuple(map(_freeze, value))
+
     return value
 
 
@@ -85,6 +87,7 @@ def observe(program: CodeType, case: _Case, fail_at: int = 0) -> _Observation:
 
     def event(*args: object) -> None:
         events.append(cast("tuple[object, ...]", _freeze(args)))
+
         if len(events) == fail_at:
             raise _Injected(f"{fail_at} {args[0]}")
 
@@ -93,27 +96,33 @@ def observe(program: CodeType, case: _Case, fail_at: int = 0) -> _Observation:
     ) -> tuple[list[str], list[list[object]]]:
         event("align", font, names, records)
         glyphs = sorted({glyph for row in names for glyph in row})
+
         for keys, row in zip(names, records, strict=True):
             pairs = dict(zip(keys, row, strict=True))
             padded.append([pairs.get(glyph) for glyph in glyphs])
+
         return glyphs, padded
 
     def pair() -> SimpleNamespace:
         event("pair", len(constructed))
         record = SimpleNamespace(serial=len(constructed))
         constructed.append(record)
+
         return record
 
     def value(fmt: object, src: object = "omitted") -> tuple[object, object]:
         event("value", fmt, src)
+
         return fmt, src
 
     def lookup(
         owner: object, subtable: str, first: str, second: str
     ) -> SimpleNamespace | None:
         event("lookup", owner is merger, subtable, first, second)
+
         if subtable == "left" and second == "B":
             return SimpleNamespace(Value1=7)
+
         return None
 
     def merge_lists(records: list[SimpleNamespace], aligned: object) -> None:
@@ -124,6 +133,7 @@ def observe(program: CodeType, case: _Case, fail_at: int = 0) -> _Observation:
             output,
             aligned,
         )
+
         if records:
             records[0].merged = True
 
@@ -143,6 +153,7 @@ def observe(program: CodeType, case: _Case, fail_at: int = 0) -> _Observation:
     }
     exec(program, namespace)  # noqa: S102
     tables = [SimpleNamespace(PairValueRecord=row) for row in rows]
+
     try:
         merge = cast(
             "Callable[[object, object, object], object]", namespace["merge"]
@@ -152,6 +163,7 @@ def observe(program: CodeType, case: _Case, fail_at: int = 0) -> _Observation:
         outcome: tuple[object, ...] = type(error).__name__, str(error)
     else:
         outcome = "return", _freeze(result)
+
     return _Observation(
         tuple(events),
         outcome,

@@ -90,6 +90,7 @@ def _snapshot(table: dict[str, object]) -> tuple[object, ...]:
         (key, _snapshot(value) if isinstance(value, dict) else value)
         for key, value in table.items()
     )
+
     return getattr(table, "label", "copy"), fields
 
 
@@ -103,10 +104,12 @@ def _document(layout: str, record: "_Record") -> dict[str, object]:
 
         def get(self, key: str, default: object = None) -> object:
             record("get", self.label, key)
+
             return super().get(key, default)
 
         def __contains__(self, key: object) -> bool:
             record("contains", self.label, key)
+
             return super().__contains__(key)
 
         def __setitem__(self, key: str, value: object) -> None:
@@ -115,6 +118,7 @@ def _document(layout: str, record: "_Record") -> dict[str, object]:
 
     if layout == "empty":
         return Table("root")
+
     project = Table("project", name="demo", version="1.2.3")
     poetry = (
         project
@@ -123,16 +127,22 @@ def _document(layout: str, record: "_Record") -> dict[str, object]:
     )
     tool = Table("tool", poetry=poetry)
     root = Table("root", project=project, tool=tool, untouched=True)
+
     if layout in ("poetry-only", "neither"):
         del project["version"]
+
     if layout in ("project-only", "neither"):
         del poetry["version"]
+
     if layout == "no-project":
         del root["project"]
+
     if layout == "no-tool":
         del root["tool"]
+
     if layout == "no-poetry":
         del tool["poetry"]
+
     return root
 
 
@@ -144,6 +154,7 @@ def observe(program: CodeType, case: _Case, fail_at: int = 0) -> _Observation:
 
     def record(*event: object) -> None:
         events.append(event)
+
         if len(events) == fail_at:
             raise _Injected(event[0])
 
@@ -161,6 +172,7 @@ def observe(program: CodeType, case: _Case, fail_at: int = 0) -> _Observation:
 
     def respond(result: object, *event: object) -> object:
         record(*event)
+
         return result
 
     def line(message: str) -> None:
@@ -170,12 +182,14 @@ def observe(program: CodeType, case: _Case, fail_at: int = 0) -> _Observation:
     class Version:
         def __init__(self, text: str) -> None:
             self.value = text
+
             if not case.trace_text:
                 self.text = text
 
         def __getattr__(self, name: str) -> object:
             if name == "text":
                 return respond(self.value, "version.text")
+
             raise AttributeError(name)
 
         def to_string(self) -> object:
@@ -186,6 +200,7 @@ def observe(program: CodeType, case: _Case, fail_at: int = 0) -> _Observation:
 
     def increment(current: str, requested: str, phase: bool) -> Version:
         record("increment", current, requested, phase)
+
         return Version("1.2.4rc1" if phase else "1.2.4")
 
     package = SimpleNamespace(pretty_name="demo", pretty_version="1.2.3")
@@ -194,6 +209,7 @@ def observe(program: CodeType, case: _Case, fail_at: int = 0) -> _Observation:
         def __getattr__(self, name: str) -> object:
             if name == "package":
                 return respond(package, "poetry.package")
+
             raise AttributeError(name)
 
     namespace = {"__builtins__": _BUILTINS, "__name__": "reviewed"}
@@ -206,13 +222,16 @@ def observe(program: CodeType, case: _Case, fail_at: int = 0) -> _Observation:
     command.poetry = Poetry(
         file=SimpleNamespace(read=lambda: respond(document, "read"), write=write)
     )
+
     if not case.trace_package:
         command.poetry.package = package
+
     try:
         result = command.handle()
         outcome: tuple[object, ...] = ("return", type(result).__name__, result)
     except _Injected as error:
         outcome = ("raise", type(error).__name__, str(error))
+
     return _Observation(
         outcome, tuple(events), tuple(messages), _snapshot(document), tuple(writes)
     )

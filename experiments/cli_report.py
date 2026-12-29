@@ -52,6 +52,9 @@ def lint(
     except subprocess.CalledProcessError as error:
         if error.returncode != 1:
             raise
+
         output = error.output
+
     reports: list[FileReport] = json.loads(output)
+
     return reports
