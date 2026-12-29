@@ -22,3 +22,17 @@ bindings = "bin"
 compatibility = "pypi"
 strip = true
 locked = true
+
+# Frozen experiment inputs are measured byte for byte, so no linter rewrites them.
+[tool.ruff]
+extend-exclude = [
+    "documentation/examples",
+    "experiments/cases",
+    "experiments/holdout/*/*/source.py",
+]
+
+[tool.ruff.lint]
+extend-select = ["D"]
+
+[tool.ruff.lint.pydocstyle]
+convention = "google"

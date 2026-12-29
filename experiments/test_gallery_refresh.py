@@ -62,7 +62,9 @@ def _lint(*paths: pathlib.Path) -> list[dict]:
 
 
 class GalleryRefreshTests(unittest.TestCase):
+    """Refreshing the published gallery."""
     def setUp(self) -> None:
+        """Make a temporary gallery file."""
         folder = self.enterContext(tempfile.TemporaryDirectory())
         self.gallery = pathlib.Path(folder) / "index.html"
         self.errors = self.enterContext(contextlib.redirect_stderr(io.StringIO()))
@@ -315,6 +317,7 @@ class GalleryRefreshTests(unittest.TestCase):
             _MODULE(dict(inlined[0], sha="changed"))
 
     def test_conditional_module_definition_retains_its_name_and_offset(self) -> None:
+        """A definition under a condition keeps its name and offset."""
         item = {
             "name": "render",
             "lo": 7,
@@ -918,6 +921,7 @@ class GalleryRefreshTests(unittest.TestCase):
         self.assertEqual(json.loads(payload), {"a": plans, "b": []})
 
     def test_missing_marker_stops_before_linting(self) -> None:
+        """A missing marker stops the refresh before any linting."""
         self.gallery.write_bytes(b"historical results")
         with mock.patch.object(subprocess, "check_output") as run:
             with self.assertRaises(SystemExit) as error:

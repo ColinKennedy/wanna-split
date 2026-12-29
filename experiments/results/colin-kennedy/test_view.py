@@ -62,6 +62,7 @@ class ViewerTests(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls) -> None:
+        """Start one browser for every test."""
         engine = cls.enterClassContext(sync_playwright())
         cls.browser = engine.chromium.launch(channel="chrome", headless=True)
         cls.addClassCleanup(cls.browser.close)
@@ -82,6 +83,7 @@ class ViewerTests(unittest.TestCase):
         return page
 
     def test_summary_preview_preserves_both_lookups_and_the_call_between(self) -> None:
+        """The preview keeps both lookups and the call between them."""
         page = self.open_case("duplicates/caller", _SIZES[0], query="?set=rematch")
         self.assertEqual(
             _preview_calls(page),
@@ -102,6 +104,7 @@ class ViewerTests(unittest.TestCase):
         self.assertIn("beginning", page.inner_text('.ln[data-row="22"] .txt'))
 
     def test_rematch_distinguishes_the_cli_from_inlined_ranges(self) -> None:
+        """The page tells the CLI plan apart from inlined ranges."""
         for size in _SIZES:
             page = self.open_case("levels", size, query="?set=rematch")
             self.assertEqual(page.input_value("#subset"), "tour")
@@ -139,6 +142,7 @@ class ViewerTests(unittest.TestCase):
             self.assertFalse(page.is_visible("#study"))
 
     def test_third_batch_lists_misses_and_false_alarms_in_the_sample(self) -> None:
+        """The third batch lists misses and false alarms."""
         for size in _SIZES:
             page = self.open_case("004bde", size, query="?set=third&review=missed")
             self.assertEqual(page.input_value("#subset"), "missed")
@@ -174,6 +178,7 @@ class ViewerTests(unittest.TestCase):
             self.assertFalse(page.is_visible(".ln.hi1"))
 
     def test_collection_tabs_and_blind_reviews(self) -> None:
+        """Each collection has its own tab and blind review."""
         collections = (
             ("fresh", "Fresh", 48, "113a2f"),
             ("changes", "New splits", 10, "c4dffc"),
@@ -237,6 +242,7 @@ class ViewerTests(unittest.TestCase):
             )
 
     def test_batch_two_cohorts_and_first_run_recommendations(self) -> None:
+        """Batch two shows its cohorts and first-run recommendations."""
         page = self.open_case("509382", _SIZES[0], query="?set=second")
         page.select_option("#reviewStatus", "all")
         page.select_option("#subset", "all")
@@ -275,6 +281,7 @@ class ViewerTests(unittest.TestCase):
         self.assertCountEqual(combined, everyone)
 
     def test_batch_two_review_links_partition_the_first_run(self) -> None:
+        """The two review links divide the first run between them."""
         page = self.open_case("509382", _SIZES[0], query="?set=second")
         page.click("#reviewQuiet")
         self.assertEqual(page.input_value("#subset"), "quiet")
@@ -310,6 +317,7 @@ class ViewerTests(unittest.TestCase):
     def test_original_quiet_filter_is_independent_of_marks_and_current_plans(
         self,
     ) -> None:
+        """The quiet filter ignores marks and current plans."""
         page = self.open_case("3a9e53", _SIZES[0], query="?set=second&review=quiet")
         self.assertEqual(page.input_value("#subset"), "quiet")
         page.select_option("#reviewStatus", "all")
@@ -380,6 +388,7 @@ class ViewerTests(unittest.TestCase):
     def test_batch_two_manual_caller_and_blind_review_hide_each_others_labels(
         self,
     ) -> None:
+        """Caller review and blind review hide each other's labels."""
         for size in _SIZES:
             with self.subTest(size=size):
                 page = self.open_case(
@@ -408,6 +417,7 @@ class ViewerTests(unittest.TestCase):
                 self.assertIn("self._contourStarts", page.inner_text(".code"))
 
     def test_batch_two_added_and_removed_plans_keep_their_own_votes(self) -> None:
+        """Added and removed plans keep separate votes."""
         for size in _SIZES:
             with self.subTest(size=size):
                 page = self.open_case("509382/caller", size, query="?set=second")
@@ -451,6 +461,7 @@ class ViewerTests(unittest.TestCase):
     def test_collection_marks_survive_navigation_and_independent_blind_votes(
         self,
     ) -> None:
+        """Marks and blind votes survive navigation."""
         page = self.open_case("113a2f", _SIZES[0], query="?set=fresh")
         marks = ()
         for collection, uid in (
@@ -490,6 +501,7 @@ class ViewerTests(unittest.TestCase):
                 self.assertIn("Your review", page.inner_text(".stack"))
 
     def test_review_updates_includes_marked_cases_and_restores_deep_links(self) -> None:
+        """The updates view includes marked cases and restores links."""
         for size in _SIZES:
             with self.subTest(size=size):
                 page = self.open_case("002d1f", size, query="?set=fresh")
@@ -537,6 +549,7 @@ class ViewerTests(unittest.TestCase):
                 self.assertEqual(_menu_ids(page), updates)
 
     def test_fresh_callers_keep_assignment_targets_and_generator_branches(self) -> None:
+        """Fresh callers keep assignment targets and generator branches."""
         page = self.open_case(
             "056702/caller", _SIZES[0], query="?set=fresh&review=updates"
         )
@@ -573,6 +586,7 @@ class ViewerTests(unittest.TestCase):
     def test_filters_follow_current_plans_and_stay_hidden_during_blind_review(
         self,
     ) -> None:
+        """Filters follow current plans and hide during blind review."""
         for size in _SIZES:
             with self.subTest(size=size):
                 page = self.open_case("110771", size)
@@ -602,6 +616,7 @@ class ViewerTests(unittest.TestCase):
                 self.assertTrue(_LEAVE_ALONE.issubset(_menu_ids(page)))
 
     def test_leave_alone_starts_with_exactly_the_requested_examples(self) -> None:
+        """Leave-alone starts with exactly the requested examples."""
         page = self.open_case("8df51c", _SIZES[0])
         page.select_option("#subset", "full")
         self.assertEqual(page.input_value("#reviewStatus"), "hide")
@@ -613,6 +628,7 @@ class ViewerTests(unittest.TestCase):
         self.assertEqual(remaining, tuple(k for k in everyone if k not in _LEAVE_ALONE))
 
     def test_deep_link_and_persistent_overrides_for_seeded_and_new_marks(self) -> None:
+        """Deep links and overrides persist for old and new marks."""
         for size in _SIZES:
             with self.subTest(size=size):
                 page = self.open_case("028444/study", size)
@@ -657,6 +673,7 @@ class ViewerTests(unittest.TestCase):
                 self.assertEqual(mark.get_attribute("aria-pressed"), "false")
 
     def test_marked_case_can_be_immediately_restored_or_skipped(self) -> None:
+        """A marked case can be restored or skipped at once."""
         page = self.open_case("8df51c", _SIZES[1])
         before = _menu_ids(page)
         position = before.index("8df51c")
@@ -672,6 +689,7 @@ class ViewerTests(unittest.TestCase):
         self.assertTrue(page.url.endswith("#" + before[position + 1]))
 
     def test_open_tabs_keep_each_others_marks(self) -> None:
+        """Two open tabs keep each other's marks."""
         first = self.open_case("8df51c", _SIZES[0])
         second = first.context.new_page()
         second.goto(f"{_PAGE}#ce577d")
@@ -694,6 +712,7 @@ class ViewerTests(unittest.TestCase):
     def test_each_color_has_one_caller_step_and_the_study_keeps_its_original_plan(
         self,
     ) -> None:
+        """Each color has one caller step and the study plan stays."""
         for size in _SIZES:
             with self.subTest(size=size):
                 page = self.open_case("a81240", size)
@@ -718,6 +737,7 @@ class ViewerTests(unittest.TestCase):
                 self.assertIn("tab_label", page.inner_text(".code"))
 
     def test_original_vote_does_not_follow_a_removed_recommendation(self) -> None:
+        """A removed recommendation takes no original vote with it."""
         page = self.open_case("110771", _SIZES[0])
         self.assertEqual(page.locator(".op").count(), 0)
         self.assertNotIn("sonnet on this study plan", page.inner_text(".stack").lower())
@@ -726,6 +746,7 @@ class ViewerTests(unittest.TestCase):
         self.assertIn("sonnet on this study plan", page.inner_text(".stack").lower())
 
     def test_rendering_is_one_direct_return_after_the_last_failure_check(self) -> None:
+        """Rendering is one direct return after the last check."""
         page = self.open_case("fe2413", _SIZES[0])
         highlighted = page.locator(".ln.hi1")
         self.assertEqual(highlighted.count(), 30)
@@ -746,6 +767,7 @@ class ViewerTests(unittest.TestCase):
         self.assertIn("return results", page.inner_text(".code"))
 
     def test_hierarchy_resolution_keeps_name_and_cache_in_the_caller(self) -> None:
+        """Name and cache resolution stay in the caller."""
         page = self.open_case("692aea/caller", _SIZES[0])
         self.assertEqual(
             page.inner_text(".preview .txt").strip(),
@@ -760,6 +782,7 @@ class ViewerTests(unittest.TestCase):
     def test_strategy_selection_stays_visible_with_all_three_direct_returns(
         self,
     ) -> None:
+        """Strategy selection stays visible with its direct returns."""
         for size in _SIZES:
             with self.subTest(size=size):
                 page = self.open_case("d56976/caller", size)
@@ -781,6 +804,7 @@ class ViewerTests(unittest.TestCase):
                 self.assertEqual(page.locator(".op").count(), 0)
 
     def test_menu_walk_replaces_only_the_lookup_in_the_current_caller(self) -> None:
+        """Only the menu lookup is replaced in the caller."""
         page = self.open_case("ce577d", _SIZES[0])
         highlighted = page.locator(".ln.hi1")
         self.assertEqual(highlighted.count(), 28)
@@ -807,6 +831,7 @@ class ViewerTests(unittest.TestCase):
         self.assertIn("misleading docstring", page.inner_text(".lead"))
 
     def test_locator_comparison_keeps_the_disagreement_with_reviewers(self) -> None:
+        """The locator comparison shows where reviewers disagreed."""
         page = self.open_case("d56976/rewrites", _SIZES[0])
         self.assertIn("23 checks each", page.inner_text(".panel"))
         self.assertNotIn("wanna-split-guided", page.inner_text(".pair"))
@@ -820,6 +845,7 @@ class ViewerTests(unittest.TestCase):
         self.assertIn("rejection rules", page.inner_text(".lead"))
 
     def test_alias_trials_keep_the_winner_and_actual_guidance_together(self) -> None:
+        """Alias trials keep the winner next to its guidance."""
         for size in _SIZES:
             with self.subTest(size=size):
                 page = self.open_case("8df51c/rewrites", size)
@@ -844,6 +870,7 @@ class ViewerTests(unittest.TestCase):
                 )
 
     def test_batch_two_rewrites_are_anonymous_until_each_reveal(self) -> None:
+        """Batch two rewrites stay anonymous until revealed."""
         cases = (
             ("0074cd/rewrites", 95, "wanna-split-guided", "Lines 381-390"),
             ("049a09/rewrites", 382, "Unaided", "Lines 687-689"),
@@ -886,6 +913,7 @@ class ViewerTests(unittest.TestCase):
     def test_closure_and_captured_alias_move_after_the_validation_loop(
         self,
     ) -> None:
+        """The closure and its alias move after the validation loop."""
         for size in _SIZES:
             with self.subTest(size=size):
                 page = self.open_case("8df51c", size)
@@ -921,6 +949,7 @@ class ViewerTests(unittest.TestCase):
                 self.assertIn("def resolve(", page.inner_text(".code"))
 
     def test_the_two_parser_sites_use_one_helper_and_preserve_the_study(self) -> None:
+        """Both parser sites share one helper and keep the study."""
         page = self.open_case("9f5a91", _SIZES[0])
         self.assertEqual(page.locator(".op").count(), 2)
         self.assertIn("one shared helper", page.inner_text(".legend"))
@@ -938,6 +967,7 @@ class ViewerTests(unittest.TestCase):
         self.assertIn("nested definition disables planning", page.inner_text(".lead"))
 
     def test_caller_previews_preserve_the_surrounding_work(self) -> None:
+        """Caller previews preserve the surrounding work."""
         cases = (
             (
                 "382772",
@@ -1003,6 +1033,7 @@ class ViewerTests(unittest.TestCase):
                 self.assertNotIn(hidden, caller)
 
     def test_selection_and_population_are_two_steps_of_one_plan(self) -> None:
+        """Selection and population are two steps of one plan."""
         page = self.open_case("349b1f/caller", _SIZES[0])
         self.assertEqual(
             page.locator(".preview .txt").all_text_contents(),
@@ -1014,6 +1045,7 @@ class ViewerTests(unittest.TestCase):
         self.assertIn("get_object_name(reference_object)", page.inner_text(".code"))
 
     def test_rewrite_trials_hide_the_winner_and_disclose_behavior_changes(self) -> None:
+        """Rewrite trials hide the winner and disclose changes."""
         for size in _SIZES:
             with self.subTest(size=size):
                 page = self.open_case("8728ed/rewrites", size)

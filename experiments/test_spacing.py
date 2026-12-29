@@ -90,6 +90,7 @@ class SpacingTests(unittest.TestCase):
     """An unused assignment can still be an observable call."""
 
     def test_setup_runs_even_without_blocks(self) -> None:
+        """Setup runs even when there are no blocks."""
         for source in (_ORIGINAL, _EXTRACTED):
             self.assertEqual(
                 _observe(source, ()),
@@ -106,6 +107,7 @@ class SpacingTests(unittest.TestCase):
             )
 
     def test_measure_once_before_iteration_and_again_for_every_block(self) -> None:
+        """Lengths are measured once up front and again per block."""
         body = ("first", "", "", "last")
         calls = (
             ("len", 2),
@@ -131,6 +133,7 @@ class SpacingTests(unittest.TestCase):
                     )
 
     def test_identical_lines_can_hide_missing_or_reordered_calls(self) -> None:
+        """Matching lines alone can hide missing or moved calls."""
         setup = "        blocks_len = len(blocks)\n"
         test = "is_last_block = index + 1 == len(blocks)"
         loop = "for _ in six.moves.range(spacing):\n                lines.append('')"
