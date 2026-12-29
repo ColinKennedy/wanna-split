@@ -195,7 +195,7 @@ def observe(program: CodeType, case: Case, fail_at: int = 0) -> Observation:
 
     namespace = {"__builtins__": _BUILTINS, "__name__": "reviewed"}
     exec(program, namespace)  # noqa: S102
-    command = cast("Callable[[], _Command]", namespace["VersionCommand"])()
+    command = cast(Callable[[], _Command], namespace["VersionCommand"])()
     command.argument = lambda key: respond(case.request, "argument", key)
     command.option = lambda key: respond(options[key], "option", key)
     command.increment_version = increment

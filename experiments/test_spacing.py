@@ -85,7 +85,7 @@ def _observe(
     }
     # Only the pinned hand-written fixtures and explicit negative controls run.
     exec(source, namespace)  # noqa: S102
-    style = cast("_Style", namespace["GoogleStyle"])
+    style = cast(_Style, namespace["GoogleStyle"])
     style.name = "google"
     style._get_block = staticmethod(lookup)
     style.get_max_spacing = staticmethod(limit)

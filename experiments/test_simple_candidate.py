@@ -77,7 +77,7 @@ def _observe(
     }
     exec(program, namespace)  # noqa: S102
     try:
-        candidate = cast("_Candidate", namespace["_simple_candidate"])
+        candidate = cast(_Candidate, namespace["_simple_candidate"])
         locator, why = candidate(widget, strategy)
     except RuntimeError as exc:
         return tuple(calls), RuntimeError, exc.args

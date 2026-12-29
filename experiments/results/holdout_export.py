@@ -12,7 +12,7 @@ from .regrade import _consensus, _load, _Response, _Row, _Saved, _text, _votes
 def _requests(folder: Path) -> dict[str, str]:
     """Pair requests by condition because the order is shuffled for each run."""
     keys = tuple(
-        cast("_Saved", _load(key)) for key in (folder / "key").glob("1-?.json")
+        cast(_Saved, _load(key)) for key in (folder / "key").glob("1-?.json")
     )
     result = {key["condition"]: key["prompt"] for key in keys}
     if len(result) != len(keys):
@@ -22,7 +22,7 @@ def _requests(folder: Path) -> dict[str, str]:
 
 def _candidate(trial: Path, key: str, editor: str) -> str:
     """Verify that the review copy comes directly from a successful editor reply."""
-    reply = cast("_Response", _load(trial / "key" / f"{key}.response.json"))
+    reply = cast(_Response, _load(trial / "key" / f"{key}.response.json"))
     if tuple(reply["modelUsage"]) != (editor,) or reply.get("is_error"):
         raise ValueError(f"Unexpected editor response in {trial}")
     answer = reply["result"].strip()
@@ -93,7 +93,7 @@ def export_case(out: Path, case: Case, frozen: "_Frozen") -> dict[str, object]:
     ids = {
         (
             "unaided"
-            if cast("_Saved", _load(trial / "key" / f"{key}.json"))["condition"]
+            if cast(_Saved, _load(trial / "key" / f"{key}.json"))["condition"]
             == "unaided"
             else "guided"
         ): key

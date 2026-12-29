@@ -177,7 +177,7 @@ def observe(program: CodeType, case: Case, fail_at: int = 0) -> Observation:
         "maximum_branching": maximum,
     }
     exec(program, env)  # noqa: S102
-    branch = cast("_Branching", env["minimal_branching"])
+    branch = cast(_Branching, env["minimal_branching"])
     try:
         if (case.attr, case.default, case.preserve_attrs, case.partition) == (
             "weight",

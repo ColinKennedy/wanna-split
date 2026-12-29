@@ -329,7 +329,7 @@ def _observe(
 ) -> tuple[object, ...]:
     """Compare results, failure details, ordered calls and visible input state."""
     events = Mock()
-    args, bindings, state = cast("_Prepare", case.prepare)(events, *scenario)
+    args, bindings, state = cast(_Prepare, case.prepare)(events, *scenario)
     bindings["__name__"] = "reviewed_rez_fixture"
     exec(module, bindings)  # noqa: S102 - Caller reviews the module before evaluation.
     function = cast("_Function", bindings[case.entry])
