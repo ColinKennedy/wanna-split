@@ -34,11 +34,18 @@ class _Candidate(Protocol):
     ) -> tuple[dict[str, object] | None, object]: ...
 
 
-def _reviewed_programs(pair: "_Trial") -> tuple[CodeType, ...]:
-    """Only compile the exact source and two edits reviewed for this comparison."""
+def _read_versions(pair: "_Trial") -> tuple[str, str, str]:
+    """Take the original and both rewrites from a trial."""
     prompt = pair["baselineRequest"]
     source = prompt[prompt.index("def _simple_candidate(") :]
     versions = source, pair["versions"]["unaided"], pair["versions"]["guided"]
+
+    return versions
+
+
+def _reviewed_programs(pair: "_Trial") -> tuple[CodeType, ...]:
+    """Only compile the exact source and two edits reviewed for this comparison."""
+    versions = _read_versions(pair)
 
     if tuple(hashlib.sha256(text.encode()).hexdigest() for text in versions) != (
         "e61f5a63afdcf890c0edf0456960d019911e1de564c8df70dc7db7028f443b5e",

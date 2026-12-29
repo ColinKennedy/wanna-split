@@ -23,6 +23,14 @@ _Arguments = tuple[dict[str, list[object]], dict[str, object], object]
 class DeliveryTests(unittest.TestCase):
     """The public result and the order of attempted deliveries both matter."""
 
+    def _read_comparison(self, readme: str) -> tuple[list[str], int]:
+        """Split the side by side example into its rows and column width."""
+        comparison = readme.split("```python\n", 1)[1].split("```", 1)[0]
+        header, *rows = comparison.splitlines()
+        width = header.index("# After")
+
+        return rows, width
+
     def test_readme_examples(self) -> None:
         """The README starts with the fixture and preserves every delivery trace."""
         root = pathlib.Path(__file__).parents[1]
@@ -30,9 +38,7 @@ class DeliveryTests(unittest.TestCase):
         example = root / "documentation" / "examples" / "alerts.py"
         before = _SOURCE.read_text(encoding="utf-8").splitlines()
         after = example.read_text(encoding="utf-8").splitlines()
-        comparison = readme.split("```python\n", 1)[1].split("```", 1)[0]
-        header, *rows = comparison.splitlines()
-        width = header.index("# After")
+        rows, width = self._read_comparison(readme)
         self.assertEqual(
             rows,
             [

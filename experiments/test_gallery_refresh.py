@@ -11,7 +11,8 @@ import subprocess
 import tempfile
 import types
 import unittest
-from typing import TypedDict, cast
+from collections.abc import Callable, Sequence
+from typing import NotRequired, TypedDict, cast
 from unittest import mock
 
 # mypy checks only the flat imports, see [tool.mypy].
@@ -120,6 +121,23 @@ class _Project(TypedDict, total=False):
     flagged: int
 
 
+class _View(TypedDict):
+    guidance: object
+    judges: list[dict[str, bool]]
+    versions: dict[str, dict[str, object]]
+    exploratory: NotRequired[bool]
+    againstOriginal: NotRequired[object]
+
+
+class _Followups(TypedDict):
+    reviews: object
+    trials: dict[str, list[_View]]
+
+
+class _Reviewed(TypedDict):
+    trials: dict[str, list[dict[str, dict[str, str]]]]
+
+
 class _Dataset(TypedDict, total=False):
     items: dict[str, _Entry]
     order: list[str]
@@ -148,16 +166,8 @@ class GalleryRefreshTests(unittest.TestCase):
         self.assertNotEqual(_DIFFERENCES.get(uid), reviewed, "No longer a difference")
         self.assertEqual(_ranges(plans), _DIFFERENCES.get(uid, reviewed))
 
-    def test_new_panels_preserve_the_first_run_and_the_blind_review(self) -> None:
-        """Independently check membership, votes, links and complete statement spans."""
-        page = (_FOLDER / "index.html").read_text(encoding="utf-8")
-
-        def read(name: str) -> _Dataset:
-            start, end = _SCRIPT(page, name)
-            dataset: _Dataset = json.loads(page[start:end])
-
-            return dataset
-
+    def _check_panels(self, read: "Callable[[str], _Dataset]") -> None:
+        """Check the records and reader ranges of every panel."""
         known = set(read("records")["items"])
 
         for panel, count in (
@@ -226,6 +236,8 @@ class GalleryRefreshTests(unittest.TestCase):
                             (first, last),
                         )
 
+    def _check_samples(self, read: "Callable[[str], _Dataset]") -> "_Dataset":
+        """Check the sampled projects and verdicts."""
         fresh = read("fresh")
         self.assertEqual(len(fresh["projects"]), 6)
         second = read("second")
@@ -282,6 +294,22 @@ class GalleryRefreshTests(unittest.TestCase):
             second["items"]["3a9e53"]["previousProposal"]["verdict"], "skip"
         )
         self.assertEqual(second["items"]["509382"]["previous"], [])
+
+        return second
+
+    def test_new_panels_preserve_the_first_run_and_the_blind_review(self) -> None:
+        """Independently check membership, votes, links and complete statement spans."""
+        page = (_FOLDER / "index.html").read_text(encoding="utf-8")
+
+        def read(name: str) -> _Dataset:
+            start, end = _SCRIPT(page, name)
+            dataset: _Dataset = json.loads(page[start:end])
+
+            return dataset
+
+        self._check_panels(read)
+
+        second = self._check_samples(read)
         self.assertEqual(second["items"]["509382"]["proposal"]["verdict"], "use")
         changes = read("changes")
         self.assertEqual(
@@ -940,22 +968,40 @@ class GalleryRefreshTests(unittest.TestCase):
                         ],
                     )
 
-    def test_menu_walk_needs_no_further_split_after_extraction(self) -> None:
-        """A second run should leave the new caller and its helper alone."""
-        reviewed = json.loads((_FOLDER / "revisions.json").read_bytes())
+    def _lint_guided(self, reviewed: "_Reviewed") -> cli_report.FileReport:
+        """Write the guided rewrite and lint it."""
         (trial,) = reviewed["trials"]["ce577d"]
         path = self.gallery.with_name("walk.py")
         path.write_text(trial["versions"]["guided"], encoding="utf-8")
         (report,) = _lint(path)
+
+        return report
+
+    def _lint_reviewed_walk(self) -> cli_report.FileReport:
+        """Lint the reviewed menu walk."""
+        reviewed = json.loads((_FOLDER / "revisions.json").read_bytes())
+        report = self._lint_guided(reviewed)
+
+        return report
+
+    def test_menu_walk_needs_no_further_split_after_extraction(self) -> None:
+        """A second run should leave the new caller and its helper alone."""
+        report = self._lint_reviewed_walk()
         self.assertEqual(report["findings"], [])
+
+    def _read_followups(self) -> "_Followups":
+        """Read the follow-up trials that the page embeds."""
+        page = (_FOLDER / "index.html").read_text(encoding="utf-8")
+        marker = '<script id="followups" type="application/json">'
+        followups: _Followups = json.loads(page.split(marker)[1].split(_END)[0])
+
+        return followups
 
     def test_gallery_displays_the_reviewed_edits_and_keeps_failed_trials_separate(
         self,
     ) -> None:
         """Never count an observed behavior change as a readability win."""
-        page = (_FOLDER / "index.html").read_text(encoding="utf-8")
-        marker = '<script id="followups" type="application/json">'
-        followups = json.loads(page.split(marker)[1].split(_END)[0])
+        followups = self._read_followups()
         saved = json.loads((_FOLDER / "revisions.json").read_bytes())
         self.assertEqual(followups["reviews"], saved["reviews"])
 
@@ -1027,8 +1073,8 @@ class GalleryRefreshTests(unittest.TestCase):
         data = self.gallery.read_text(encoding="utf-8").split(_CURRENT)[1]
         self.assertEqual(json.loads(data.split(_END)[0]), {uid: [] for uid in items})
 
-    def test_only_the_requested_function_and_current_payload_change(self) -> None:
-        """A child finding alone cannot create advice for the original caller."""
+    def _records_prefix(self) -> bytes:
+        """Build the page up to its current payload."""
         item = {
             "name": "View.render",
             "lo": 7,
@@ -1038,16 +1084,28 @@ class GalleryRefreshTests(unittest.TestCase):
         }
         records = json.dumps({"items": {"a": item, "b": item}})
         before = f"Étude\r\n{_RECORDS}{records}{_END}\r\n{_CURRENT}".encode()
-        after = f"{_END}\r\n<footer>Historical results</footer>".encode()
-        original = before + b"{}" + after
-        self.gallery.write_bytes(original)
-        plans = [[{"start": 8, "hidden": ["</script>"]}], [{"start": 9}]]
+
+        return before
+
+    def _nested_reports(self, plans: list[object]) -> Sequence[object]:
+        """Report a function and its nested function in two files."""
         child = {"function": "View.render.inner", "plans": plans}
         caller = {"function": "View.render", "plans": plans}
         reports = [
             {"file": "0.py", "findings": [child, caller]},
             {"file": "1.py", "findings": [child]},
         ]
+
+        return reports
+
+    def test_only_the_requested_function_and_current_payload_change(self) -> None:
+        """A child finding alone cannot create advice for the original caller."""
+        before = self._records_prefix()
+        after = f"{_END}\r\n<footer>Historical results</footer>".encode()
+        original = before + b"{}" + after
+        self.gallery.write_bytes(original)
+        plans = [[{"start": 8, "hidden": ["</script>"]}], [{"start": 9}]]
+        reports = self._nested_reports(plans)
 
         with mock.patch.object(
             subprocess,

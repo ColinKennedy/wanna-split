@@ -421,13 +421,8 @@ def _is_for_confirmation(module: str) -> bool:
     return digest[0] < _CONFIRM_SHARE * 256
 
 
-def _drop_repeats(samples: list[_Sample]) -> list[_Sample]:
-    """Keep one function per helper text.
-
-    Some modules start dozens of functions with the same helper. Counting each
-    of them would reward knowing that one helper.
-    """
-    seen: set[str] = set()
+def _keep_new(samples: list[_Sample], seen: set[str]) -> list[_Sample]:
+    """Keep the samples whose helpers have not been seen, and remember them."""
     kept = []
 
     for sample in samples:
@@ -445,8 +440,22 @@ def _drop_repeats(samples: list[_Sample]) -> list[_Sample]:
     return kept
 
 
-def _collect(roots: list[pathlib.Path]) -> list[_Sample]:
-    """Expand what can be expanded in every module below ``roots``."""
+def _drop_repeats(samples: list[_Sample]) -> list[_Sample]:
+    """Keep one function per helper text.
+
+    Some modules start dozens of functions with the same helper. Counting each
+    of them would reward knowing that one helper.
+    """
+    seen: set[str] = set()
+    kept = _keep_new(samples, seen)
+
+    return kept
+
+
+def _list_jobs(
+    roots: list[pathlib.Path],
+) -> list[tuple[str, pathlib.Path, frozenset[str]]]:
+    """Name every module to sample below the roots."""
     reserved = _reserved_names()
     jobs = [
         (f"{root.resolve().name}/{relative}", path, reserved)
@@ -454,6 +463,13 @@ def _collect(roots: list[pathlib.Path]) -> list[_Sample]:
         for path in sorted(root.rglob("*.py"))
         if not _IGNORED.search(relative := path.relative_to(root).as_posix())
     ]
+
+    return jobs
+
+
+def _collect(roots: list[pathlib.Path]) -> list[_Sample]:
+    """Expand what can be expanded in every module below ``roots``."""
+    jobs = _list_jobs(roots)
 
     with concurrent.futures.ProcessPoolExecutor(8) as pool:
         found = pool.map(_sample_module, jobs, chunksize=8)
@@ -477,17 +493,36 @@ def _write(samples: list[_Sample], folder: pathlib.Path) -> None:
     print(f"{folder}: {len(samples)} functions")
 
 
-def _main() -> None:
-    """Build both halves in a fresh folder."""
+def _parse_arguments() -> argparse.Namespace:
+    """Read the command line."""
     parser = argparse.ArgumentParser(description=__doc__.split("\n", 1)[0])
     parser.add_argument("roots", nargs="+", type=pathlib.Path)
     parser.add_argument("--out", required=True, type=pathlib.Path)
     namespace = parser.parse_args()
-    samples = _collect(namespace.roots)
 
+    return namespace
+
+
+def _write_halves(
+    namespace: argparse.Namespace, samples: list[_Sample]
+) -> None:
+    """Split the samples into the tune and confirm sets."""
     for name, wanted in (("tune", False), ("confirm", True)):
         chosen = [one for one in samples if _is_for_confirmation(one.module) is wanted]
         _write(chosen, namespace.out / name)
+
+
+def _write_splits(namespace: argparse.Namespace) -> None:
+    """Collect the samples and write the tune and confirm sets."""
+    samples = _collect(namespace.roots)
+
+    _write_halves(namespace, samples)
+
+
+def _main() -> None:
+    """Build both halves in a fresh folder."""
+    namespace = _parse_arguments()
+    _write_splits(namespace)
 
 
 if __name__ == "__main__":

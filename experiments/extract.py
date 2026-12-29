@@ -631,14 +631,28 @@ def _trace(code: types.CodeType) -> tuple[_Step, ...]:
     return _fill_sides(_join_copies(tuple(steps)))
 
 
-def _join_copies(steps: tuple[_Step, ...]) -> tuple[_Step, ...]:
-    """Lead every path to one marker. Python repeats a short end of a function."""
-    first: dict[str, int] = {}
+def _find_copies(steps: tuple[_Step, ...], first: dict[str, int]) -> dict[int, int]:
+    """Map each repeated step to the first one."""
     copies: dict[int, int] = {}
 
     for index, step in enumerate(steps):
         if step.event in (_ENTER, _EXIT):
             copies[index] = first.setdefault(step.event, index)
+
+    return copies
+
+
+def _number_copies(steps: tuple[_Step, ...]) -> dict[int, int]:
+    """Point every repeated enter or exit step at its first copy."""
+    first: dict[str, int] = {}
+    copies = _find_copies(steps, first)
+
+    return copies
+
+
+def _join_copies(steps: tuple[_Step, ...]) -> tuple[_Step, ...]:
+    """Lead every path to one marker. Python repeats a short end of a function."""
+    copies = _number_copies(steps)
 
     return tuple(
         step._replace(
@@ -648,14 +662,10 @@ def _join_copies(steps: tuple[_Step, ...]) -> tuple[_Step, ...]:
     )
 
 
-def _fill_sides(steps: tuple[_Step, ...]) -> tuple[_Step, ...]:
-    """Python adds cleanup that has no line. Put it with the code it follows."""
-    sources = collections.defaultdict(list)
-
-    for index, step in enumerate(steps):
-        for target in (*step.following, *step.handlers):
-            sources[target].append(index)
-
+def _spread_sides(
+    steps: tuple[_Step, ...], sources: dict[int, list[int]]
+) -> list[bool | None]:
+    """Carry known sides forward to the unmarked steps."""
     sides = [step.inside for step in steps]
     waiting = [index for index, side in enumerate(sides) if side is None]
 
@@ -665,6 +675,35 @@ def _fill_sides(steps: tuple[_Step, ...]) -> tuple[_Step, ...]:
 
             if sides[index] is None and known:
                 sides[index] = known == {True}
+
+    return sides
+
+
+def _find_sources(
+    steps: tuple[_Step, ...],
+) -> dict[int, list[int]]:
+    """List the steps that lead to each step."""
+    sources = collections.defaultdict(list)
+
+    for index, step in enumerate(steps):
+        for target in (*step.following, *step.handlers):
+            sources[target].append(index)
+
+    return sources
+
+
+def _find_sides(steps: tuple[_Step, ...]) -> list[bool | None]:
+    """Infer the side of each unmarked step from the steps that lead to it."""
+    sources = _find_sources(steps)
+
+    sides = _spread_sides(steps, sources)
+
+    return sides
+
+
+def _fill_sides(steps: tuple[_Step, ...]) -> tuple[_Step, ...]:
+    """Python adds cleanup that has no line. Put it with the code it follows."""
+    sides = _find_sides(steps)
 
     return tuple(
         step._replace(inside=bool(side))
@@ -1276,15 +1315,27 @@ def _check(suggestion: Suggestion) -> tuple[tuple[Operation, _Problem], ...]:
     return ()
 
 
-def _main() -> None:
-    """List every wrong suggestion and fail if there is one."""
+def _parse_options() -> argparse.Namespace:
+    """Read the command line."""
     parser = argparse.ArgumentParser(description=__doc__.split("\n", 1)[0])
     parser.add_argument("executable", help="The wanna-split program to ask.")
     parser.add_argument("folder", type=pathlib.Path, help="Look for *.py in here.")
     options = parser.parse_args()
+
+    return options
+
+
+def _ask_for_suggestions() -> tuple[tuple[pathlib.Path, ...], tuple[Suggestion, ...]]:
+    """Read the command line and ask the program about every module."""
+    options = _parse_options()
     paths = tuple(sorted(options.folder.rglob("*.py")))
     suggestions = suggest((options.executable,), paths)
 
+    return paths, suggestions
+
+
+def _report_problems(suggestions: tuple[Suggestion, ...]) -> collections.Counter[str]:
+    """Check every suggestion, print each problem and count them by kind."""
     with concurrent.futures.ProcessPoolExecutor(8) as pool:
         results = tuple(pool.map(_check, suggestions, chunksize=8))
 
@@ -1296,6 +1347,15 @@ def _main() -> None:
             counts[kind] += 1
             print(f"{kind.upper()} {suggestion.path}:{operation}")
             print(f"    {suggestion.function}: {problem.text}")
+
+    return counts
+
+
+def _main() -> None:
+    """List every wrong suggestion and fail if there is one."""
+    paths, suggestions = _ask_for_suggestions()
+
+    counts = _report_problems(suggestions)
 
     total = sum(len(item.flatten()) for plan in suggestions for item in plan.operations)
     print(

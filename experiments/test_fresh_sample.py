@@ -8,6 +8,7 @@ import subprocess
 import tempfile
 import textwrap
 import unittest
+from collections.abc import Sequence
 from typing import cast
 from unittest import mock
 
@@ -251,8 +252,8 @@ class FreshSampleTests(unittest.TestCase):
 
         self.assertIs(failure.exception, error)
 
-    def test_survey(self) -> None:
-        """Include all definitions and distinguish removed, moved and added plans."""
+    def _write_sources(self) -> pathlib.Path:
+        """Write one project with repeated names and several quiet ones."""
         first, *others = fresh_sample._SURVEY_PROJECTS
         path = self._source(
             first,
@@ -265,6 +266,34 @@ class FreshSampleTests(unittest.TestCase):
 
         for project in others:
             self._source(project, "def quiet(): pass\n")
+
+        return path
+
+    def _read_survey(self) -> list[dict[str, object]]:
+        """Check the saved totals and return the changes."""
+        survey = self.work / "survey"
+        summary = json.loads((survey / "summary.json").read_bytes())
+        self.assertEqual(
+            summary["totals"],
+            {
+                "files": 10,
+                "definitions": 13,
+                "previous_flagged": 3,
+                "current_flagged": 3,
+                "changed": 3,
+            },
+        )
+        changes: list[dict[str, object]] = json.loads(
+            (survey / "changes.json").read_bytes()
+        )
+        self.assertEqual(len(changes), 3)
+        self.assertTrue(all(row["path"] == "src/click/reader.py" for row in changes))
+
+        return changes
+
+    def test_survey(self) -> None:
+        """Include all definitions and distinguish removed, moved and added plans."""
+        path = self._write_sources()
 
         old = (_finding("read", 3), _finding("read", 5), _finding("prepare", 10, 8))
         new = (
@@ -302,21 +331,7 @@ class FreshSampleTests(unittest.TestCase):
                 )
 
         self.assertFalse((self.work / "sample.json").exists())
-        survey = self.work / "survey"
-        summary = json.loads((survey / "summary.json").read_bytes())
-        self.assertEqual(
-            summary["totals"],
-            {
-                "files": 10,
-                "definitions": 13,
-                "previous_flagged": 3,
-                "current_flagged": 3,
-                "changed": 3,
-            },
-        )
-        changes = json.loads((survey / "changes.json").read_bytes())
-        self.assertEqual(len(changes), 3)
-        self.assertTrue(all(row["path"] == "src/click/reader.py" for row in changes))
+        changes = self._read_survey()
         self.assertEqual(
             {
                 (row["function"], row["line"]): (row["previous"], row["current"])
@@ -329,11 +344,17 @@ class FreshSampleTests(unittest.TestCase):
             },
         )
 
-    def test_unmatched_finding_stops_the_survey(self) -> None:
-        """A stale line number should fail the comparison instead of hiding a change."""
+    def _report_unknown_line(self) -> Sequence[object]:
+        """Report a finding on a line that has no definition."""
         project = fresh_sample._SURVEY_PROJECTS[0]
         path = self._source(project, "def read(): pass\n")
         report = [{"file": str(path), "findings": [_finding("read", 2)]}]
+
+        return report
+
+    def test_unmatched_finding_stops_the_survey(self) -> None:
+        """A stale line number should fail the comparison instead of hiding a change."""
+        report = self._report_unknown_line()
 
         with (
             mock.patch.object(

@@ -13,7 +13,7 @@ import pathlib
 import urllib.request
 import zipfile
 from collections import Counter
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 from concurrent.futures import ThreadPoolExecutor
 from typing import cast
 
@@ -427,12 +427,12 @@ def _analyze(
         )
 
 
-def _first_plans(
+def _index_plans(
     findings: _Findings,
     path: pathlib.Path,
     definitions: tuple[tuple[str, ast.FunctionDef | ast.AsyncFunctionDef], ...],
 ) -> dict[tuple[str, int], list[cli_report.OperationReport]]:
-    """Index by definition line so a moved split still counts as one change."""
+    """Find the first plan of each definition that has one."""
     plans: dict[tuple[str, int], list[cli_report.OperationReport]] = {}
 
     for name, node in definitions:
@@ -442,16 +442,27 @@ def _first_plans(
         if matches:
             plans[name, node.lineno] = matches[0]
 
+    return plans
+
+
+def _first_plans(
+    findings: _Findings,
+    path: pathlib.Path,
+    definitions: tuple[tuple[str, ast.FunctionDef | ast.AsyncFunctionDef], ...],
+) -> dict[tuple[str, int], list[cli_report.OperationReport]]:
+    """Index by definition line so a moved split still counts as one change."""
+    plans = _index_plans(findings, path, definitions)
+
     if len(plans) != len(findings[path]):
         raise ValueError(f"Unmatched wanna-split finding in {path}")
 
     return plans
 
 
-def _survey_project(
+def _compare_builds(
     project: _Project, previous: pathlib.Path, binary: pathlib.Path
-) -> tuple[dict[str, int], tuple[dict[str, object], ...]]:
-    """Count all definitions, including those with no recommendation from either build."""
+) -> tuple[dict[str, int], list[dict[str, object]]]:
+    """Run both builds on a project and list the plans that differ."""
     paths = _files(project)
     folder = _SOURCES / project.name / project.commit
     before = _findings(previous, paths, 1)
@@ -490,7 +501,28 @@ def _survey_project(
         "changed": len(changes),
     }
 
+    return counts, changes
+
+
+def _survey_project(
+    project: _Project, previous: pathlib.Path, binary: pathlib.Path
+) -> tuple[dict[str, int], tuple[dict[str, object], ...]]:
+    """Count all definitions, including those with no recommendation from either build."""
+    counts, changes = _compare_builds(project, previous, binary)
+
     return counts, tuple(changes)
+
+
+def _write_survey(
+    changes: list[dict[str, object]],
+    directory: pathlib.Path,
+    summary: Mapping[str, object],
+) -> None:
+    """Save the summary and the changed plans."""
+    for name, data in (("summary", summary), ("changes", changes)):
+        (directory / f"{name}.json").write_bytes(
+            (json.dumps(data, indent=2) + "\n").encode()
+        )
 
 
 def _survey(
@@ -520,16 +552,13 @@ def _survey(
     directory = folder / "survey"
     directory.mkdir(parents=True, exist_ok=True)
 
-    for name, data in (("summary", summary), ("changes", changes)):
-        (directory / f"{name}.json").write_bytes(
-            (json.dumps(data, indent=2) + "\n").encode()
-        )
+    _write_survey(changes, directory, summary)
 
     print("total", dict(totals))
 
 
-def _main(argv: tuple[str, ...] | None = None) -> None:
-    """Select the independent sample before analysis, or compare two builds in full."""
+def _parse_options(argv: tuple[str, ...] | None) -> argparse.Namespace:
+    """Read the command line and reject options that need others."""
     parser = argparse.ArgumentParser(
         description=__doc__,
         epilog=(
@@ -572,6 +601,13 @@ def _main(argv: tuple[str, ...] | None = None) -> None:
 
     if options.survey and not (options.binary and options.previous):
         parser.error("--survey requires --binary and --previous")
+
+    return options
+
+
+def _main(argv: tuple[str, ...] | None = None) -> None:
+    """Select the independent sample before analysis, or compare two builds in full."""
+    options = _parse_options(argv)
 
     projects: tuple[_Project, ...] = (
         _SURVEY_PROJECTS if options.survey else _PROJECTS

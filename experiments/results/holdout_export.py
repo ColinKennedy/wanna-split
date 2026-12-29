@@ -153,14 +153,21 @@ def _export_case(out: Path, case: Case, frozen: "Frozen") -> dict[str, object]:
     return dict(data, status="scored", checks=count, **_verdict(trial, ids))
 
 
-def _main() -> None:
-    """Use the private logs offline. Do not execute candidates or contact a model."""
+def _parse_arguments() -> argparse.Namespace:
+    """Read the command line."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("run", type=Path)
     parser.add_argument(
         "--output", type=Path, default=Path(__file__).with_name("holdout.json")
     )
     args = parser.parse_args()
+
+    return args
+
+
+def _main() -> None:
+    """Use the private logs offline. Do not execute candidates or contact a model."""
+    args = _parse_arguments()
     frozen = verify_inputs(args.run)
     records = tuple(_export_case(args.run, case, frozen) for case in sample())
     settings = cast("dict[str, object]", frozen)

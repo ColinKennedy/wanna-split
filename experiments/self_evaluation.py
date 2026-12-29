@@ -67,8 +67,8 @@ def _judge(options: argparse.Namespace, case: str, run: pathlib.Path) -> None:
     structure.main(case, run)
 
 
-def _main() -> int:
-    """Continue independent cases on failure and return a failing status."""
+def _build_parser() -> argparse.ArgumentParser:
+    """Describe the two actions and their options."""
     parser = argparse.ArgumentParser(description=__doc__)
     actions = parser.add_subparsers(dest="action", required=True)
     generate = actions.add_parser(
@@ -90,7 +90,11 @@ def _main() -> int:
         action.add_argument("--out", required=True, type=pathlib.Path)
         action.add_argument("--case", action="append", choices=CASES)
 
-    options = parser.parse_args()
+    return parser
+
+
+def _run_each(options: argparse.Namespace) -> bool:
+    """Continue after a failed case and remember that it failed."""
     failed = False
 
     for case in options.case or CASES:
@@ -105,6 +109,23 @@ def _main() -> int:
         ) as error:
             print(f"{case} failed: {error}", file=sys.stderr)
             failed = True
+
+    return failed
+
+
+def _run_cases(parser: argparse.ArgumentParser) -> bool:
+    """Run each chosen case and report whether any failed."""
+    options = parser.parse_args()
+    failed = _run_each(options)
+
+    return failed
+
+
+def _main() -> int:
+    """Continue independent cases on failure and return a failing status."""
+    parser = _build_parser()
+
+    failed = _run_cases(parser)
 
     return int(failed)
 

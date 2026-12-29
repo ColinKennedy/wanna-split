@@ -8,11 +8,18 @@ from types import SimpleNamespace
 from typing import Protocol, cast
 
 
-def _reviewed_examples() -> tuple[str, str]:
-    """Allow only the two inspected, hand-written classes from the gallery."""
+def _read_sources() -> tuple[str, str]:
+    """Read the original and rewritten example."""
     path = Path(__file__).parent / "results" / "colin-kennedy" / "examples.json"
     versions = json.loads(path.read_bytes())["examples"]["8728ed"]["versions"]
     sources = versions["original"], versions["both"]
+
+    return sources
+
+
+def _reviewed_examples() -> tuple[str, str]:
+    """Allow only the two inspected, hand-written classes from the gallery."""
+    sources = _read_sources()
 
     if tuple(hashlib.sha256(s.encode()).hexdigest() for s in sources) != (
         "c6881e790099b52967709afcd7f5dd5a199d48b768af0fd72abbca82ab534108",

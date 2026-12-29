@@ -171,6 +171,16 @@ def observe(
     return result, repr(events.mock_calls)
 
 
+def _find_reviews(run: pathlib.Path) -> list[pathlib.Path]:
+    """List the reviewed rewrites and require at least two."""
+    reviews = sorted((run / "review").glob("*.py"))
+
+    if len(reviews) < 2:
+        raise ValueError("Missing rewrites")
+
+    return reviews
+
+
 def check(case: str, run: pathlib.Path | None = None) -> None:
     """Verify the inliner and optionally a directory of reviewed candidates."""
     directory = ROOT / case
@@ -180,10 +190,7 @@ def check(case: str, run: pathlib.Path | None = None) -> None:
         if (run / "source.py").read_text() != paths[0].read_text():
             raise ValueError("Source changed since generation")
 
-        reviews = sorted((run / "review").glob("*.py"))
-
-        if len(reviews) < 2:
-            raise ValueError("Missing rewrites")
+        reviews = _find_reviews(run)
 
         paths.extend(reviews)
 

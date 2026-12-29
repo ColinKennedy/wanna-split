@@ -13,13 +13,20 @@ from typing import Protocol, TypedDict, cast
 _REVISIONS = Path(__file__).parent / "results" / "colin-kennedy" / "revisions.json"
 
 
-def _reviewed_programs() -> tuple[CodeType, ...]:
-    """Run only the three copies reviewed with the gallery, never a fresh model reply."""
+def _read_versions() -> tuple[str, str, str]:
+    """Read the original and both rewrites."""
     (pair,) = json.loads(_REVISIONS.read_bytes())["trials"]["ce577d"]
     source = pair["baselineRequest"].removeprefix(
         "revise this function for readability\n\n"
     )
     texts = source, pair["versions"]["unaided"], pair["versions"]["guided"]
+
+    return texts
+
+
+def _reviewed_programs() -> tuple[CodeType, ...]:
+    """Run only the three copies reviewed with the gallery, never a fresh model reply."""
+    texts = _read_versions()
 
     if tuple(hashlib.sha256(text.encode()).hexdigest() for text in texts) != (
         "492546d64a121939e726a66f1d115b15a7c9d815b9ce58233dec3cc6abbb4db5",
@@ -306,9 +313,8 @@ class MenuHost:
         return cast("_MenuPath", scope["menu_path"])
 
 
-def _probe(code: CodeType, case: Case, failure: int | None) -> _Outcome:
-    """Capture the reply or error and all effects up to that point."""
-    host = MenuHost(failure)
+def _call_menu(case: Case, code: CodeType, host: MenuHost) -> _Outcome:
+    """Run the snippet and keep its reply or error."""
     menu_path = host.load_menu_path(code)
 
     try:
@@ -317,6 +323,14 @@ def _probe(code: CodeType, case: Case, failure: int | None) -> _Outcome:
         outcome: _Outcome = {"error": type(error).__name__, "args": error.args}
     else:
         outcome = {"result": result}
+
+    return outcome
+
+
+def _probe(code: CodeType, case: Case, failure: int | None) -> _Outcome:
+    """Capture the reply or error and all effects up to that point."""
+    host = MenuHost(failure)
+    outcome = _call_menu(case, code, host)
 
     return {
         **outcome,

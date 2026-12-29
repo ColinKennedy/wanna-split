@@ -66,8 +66,8 @@ def recovery_cases() -> tuple[str, ...]:
     return tuple(sorted(path.parent.name for path in ROOT.glob("*/expected.json")))
 
 
-def _read_choices(reference: str, helper: str) -> _Choices:
-    """Collect the comments that name locals and results of ``helper``."""
+def _read_directives(reference: str, helper: str) -> tuple[dict[str, str], str | None]:
+    """Collect the renamed locals and result that the directives choose."""
     renamed = {}
     result = None
 
@@ -79,6 +79,13 @@ def _read_choices(reference: str, helper: str) -> _Choices:
             renamed[local] = chosen
         else:
             result = chosen
+
+    return renamed, result
+
+
+def _read_choices(reference: str, helper: str) -> _Choices:
+    """Collect the comments that name locals and results of ``helper``."""
+    renamed, result = _read_directives(reference, helper)
 
     return _Choices(renamed, result)
 
@@ -275,6 +282,17 @@ class _Returns:
 
         return [ast.Assign([copy.deepcopy(self._target)], value)]
 
+    def _require_rewrite(
+        self,     rewrites: "dict[type[ast.stmt], _Rewrite]", statement: ast.stmt
+    ) -> "_Rewrite":
+        """Find the rewrite for a statement that returns."""
+        rewrite = rewrites.get(type(statement))
+
+        if rewrite is None:
+            raise Unsupported(ast.unparse(statement))
+
+        return rewrite
+
     def settle(self, body: list[ast.stmt]) -> list[ast.stmt]:
         """Rewrite a block whose end is also the end of the helper."""
         for index, statement in enumerate(body):
@@ -294,10 +312,7 @@ class _Returns:
                 ast.With: self._with,
                 ast.Match: self._match,
             }
-            rewrite = rewrites.get(type(statement))
-
-            if rewrite is None:
-                raise Unsupported(ast.unparse(statement))
+            rewrite = self._require_rewrite(rewrites, statement)
 
             return before + rewrite(typing.cast("typing.Never", statement), rest)
 
@@ -382,14 +397,8 @@ class _Returns:
 
         return [statement]
 
-    def _try(self, node: ast.Try, rest: list[ast.stmt]) -> list[ast.stmt]:
-        """Keep the rest out of the handlers' reach by putting it in ``else``."""
-        if _returns(node.finalbody) or (node.finalbody and rest):
-            raise Unsupported(f"The cleanup has to stay last: {ast.unparse(node)}")
-
-        if _returns(node.body) and node.orelse:
-            raise Unsupported(f"A return skips the else: {ast.unparse(node)}")
-
+    def _settle_handlers(self, node: ast.Try, rest: list[ast.stmt]) -> bool:
+        """Rewrite the handlers and report whether the main path ends."""
         falling = [handler for handler in node.handlers if not _ends(handler.body)]
         main_ends = _ends(node.body) or _ends(node.orelse)
 
@@ -399,6 +408,18 @@ class _Returns:
         for handler in node.handlers:
             extra = rest if handler in falling else []
             handler.body = self.settle(handler.body + extra) or [ast.Pass()]
+
+        return main_ends
+
+    def _try(self, node: ast.Try, rest: list[ast.stmt]) -> list[ast.stmt]:
+        """Keep the rest out of the handlers' reach by putting it in ``else``."""
+        if _returns(node.finalbody) or (node.finalbody and rest):
+            raise Unsupported(f"The cleanup has to stay last: {ast.unparse(node)}")
+
+        if _returns(node.body) and node.orelse:
+            raise Unsupported(f"A return skips the else: {ast.unparse(node)}")
+
+        main_ends = self._settle_handlers(node, rest)
 
         if _returns(node.body):
             if rest and not _ends(node.body):
@@ -746,6 +767,48 @@ def _statements(module: ast.Module) -> list[ast.stmt]:
     return [node for node in ast.walk(module) if isinstance(node, ast.stmt)]
 
 
+def _collect_ranges(
+    inliner: _Inliner, lines: dict[int, tuple[int, int]], source: str
+) -> dict[str, list[int]]:
+    """Give the inclusive lines of each helper group."""
+    expected: dict[str, list[int]] = {}
+
+    for name, group in inliner.groups.items():
+        start, end = lines[id(group[0])][0], lines[id(group[-1])][1]
+
+        if source.splitlines()[start - 1].lstrip().startswith("elif "):
+            raise Unsupported(f"{name} begins inside of an elif")
+
+        expected[name] = [start, end]
+
+    return expected
+
+
+def _locate_groups(
+    inliner: _Inliner, module: ast.Module, source: str
+) -> dict[str, list[int]]:
+    """Find the lines that each expanded helper fills in the printed source."""
+    printed = ast.parse(source)
+
+    if ast.dump(printed) != ast.dump(ast.parse(ast.unparse(module))):
+        raise AssertionError("Printing the module is not stable")
+
+    # Printing keeps the shape of the tree, so both walks visit the same
+    # statements in the same order.
+    before, after = _statements(module), _statements(printed)
+
+    if list(map(type, before)) != list(map(type, after)):
+        raise AssertionError("Printing the module changed its statements")
+
+    lines = {
+        id(old): (new.lineno, typing.cast("int", new.end_lineno))
+        for old, new in zip(before, after)
+    }
+    expected = _collect_ranges(inliner, lines, source)
+
+    return expected
+
+
 def inline(reference: str) -> tuple[str, dict[str, list[int]]]:
     """Expand each helper and give the inclusive lines that its body fills.
 
@@ -767,31 +830,7 @@ def inline(reference: str) -> tuple[str, dict[str, list[int]]]:
         owner.body.remove(helper)
 
     source = ast.unparse(ast.fix_missing_locations(module)) + "\n"
-    printed = ast.parse(source)
-
-    if ast.dump(printed) != ast.dump(ast.parse(ast.unparse(module))):
-        raise AssertionError("Printing the module is not stable")
-
-    # Printing keeps the shape of the tree, so both walks visit the same
-    # statements in the same order.
-    before, after = _statements(module), _statements(printed)
-
-    if list(map(type, before)) != list(map(type, after)):
-        raise AssertionError("Printing the module changed its statements")
-
-    lines = {
-        id(old): (new.lineno, typing.cast("int", new.end_lineno))
-        for old, new in zip(before, after)
-    }
-    expected: dict[str, list[int]] = {}
-
-    for name, group in inliner.groups.items():
-        start, end = lines[id(group[0])][0], lines[id(group[-1])][1]
-
-        if source.splitlines()[start - 1].lstrip().startswith("elif "):
-            raise Unsupported(f"{name} begins inside of an elif")
-
-        expected[name] = [start, end]
+    expected = _locate_groups(inliner, module, source)
 
     return source, expected
 
