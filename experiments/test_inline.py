@@ -2,6 +2,8 @@
 
 import types
 import unittest
+from collections.abc import Callable
+from typing import cast
 
 from inline import Unsupported, inline
 
@@ -139,13 +141,14 @@ _HELPERS = types.MappingProxyType(
 _ITEMS = (None, (), (1,), (2,), (3,), (1, 2), (3, 2), (1, 3, 9), (9, 8))
 
 
-def _run(source: str, item: object) -> tuple:
+def _run(source: str, item: object) -> tuple[str, str]:
     """Compare the result, the error and every effect in order."""
-    namespace: dict = {}
+    namespace: dict[str, object] = {}
     exec(source, namespace)  # noqa: S102 - the sources are in this file
-    log: list = []
+    log: list[object] = []
     try:
-        result = namespace["caller"](item, log)
+        caller = cast("Callable[[object, list[object]], object]", namespace["caller"])
+        result = caller(item, log)
     except Exception as error:  # noqa: BLE001 - failures have to match too
         result = type(error), error.args
     return repr(result), repr(log)
@@ -230,9 +233,10 @@ class RewriteTests(unittest.TestCase):
             "def _sort(items):\n    copied = list(items)\n"
             "    return sorted(copied, key=lambda name: -name)\n"
         )
-        namespace: dict = {}
+        namespace: dict[str, object] = {}
         exec(source, namespace)  # noqa: S102 - the source is above
-        self.assertEqual(namespace["caller"]((1, 2)), ("a", [2, 1]))
+        caller = cast("Callable[[object], object]", namespace["caller"])
+        self.assertEqual(caller((1, 2)), ("a", [2, 1]))
 
     def test_holds_a_result_that_the_caller_only_checks(self) -> None:
         """The name comes from the reference, never from the linter."""
@@ -251,9 +255,10 @@ class RewriteTests(unittest.TestCase):
         )
         self.assertEqual(expected, {"_is_private": [4, 6]})
         self.assertIn("if private:", source)
-        namespace: dict = {}
+        namespace: dict[str, object] = {}
         exec(source, namespace)  # noqa: S102 - the source is above
-        self.assertEqual(namespace["names"](["a._b", "c"]), ["c"])
+        names = cast("Callable[[list[str]], list[str]]", namespace["names"])
+        self.assertEqual(names(["a._b", "c"]), ["c"])
 
 
 if __name__ == "__main__":
