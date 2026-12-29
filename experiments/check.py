@@ -104,7 +104,7 @@ def _outcome(
     return type(result), result, tuple(calls)
 
 
-def main(run: pathlib.Path, case: str) -> None:
+def _main(run: pathlib.Path, case: str) -> None:
     """Run only on inspected Python modules in a trusted directory."""
     name = {"alerts": "send_alerts", "booking": "reserve"}[case]
     source = pathlib.Path(__file__).parent / "cases" / case / "source.py"
@@ -130,4 +130,4 @@ def main(run: pathlib.Path, case: str) -> None:
 
 
 if __name__ == "__main__":
-    main(pathlib.Path(sys.argv[1]), sys.argv[2])
+    _main(pathlib.Path(sys.argv[1]), sys.argv[2])

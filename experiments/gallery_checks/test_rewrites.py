@@ -107,14 +107,14 @@ class BatchRewriteTests(unittest.TestCase):
         """Both published merge rewrites match the original."""
         self.assertEqual(self._check_pair(_PAIRS), 95)
         _, (source, unaided, guided) = _PAIRS.programs()
-        ordinary = merge.observe(source, merge.Case("both", 1, 2))
+        ordinary = merge.observe(source, merge._Case("both", 1, 2))
         self.assertEqual(ordinary.events[-1][:3], ("merge", True, True))
         self.assertEqual(dict(ordinary.published)["PairValueCount"], 3)
         self.assertNotIn("_firstGlyph", dict(ordinary.published))
 
         # Reading a field back changes the result if the setter copied the list.
         def published_count(code: CodeType) -> object:
-            result = merge.observe(code, merge.COPYING_SETTER)
+            result = merge.observe(code, merge._COPYING_SETTER)
             return dict(result.published)["PairValueCount"]
 
         self.assertEqual(
@@ -125,7 +125,7 @@ class BatchRewriteTests(unittest.TestCase):
         """Rewrites must clear each graph right after its update."""
         self.assertEqual(self._check_pair(_RESTORE), 382)
         _, (source, _, _) = _RESTORE.programs()
-        case = weights.Case("mixed", (-2, 4, 3))
+        case = weights._Case("mixed", (-2, 4, 3))
         result = weights.observe(source, case)
         self.assertEqual(result.outcome, ("return", "B"))
         cleared = tuple(
@@ -141,7 +141,7 @@ class BatchRewriteTests(unittest.TestCase):
             with self.subTest(guided=pair.guided):
                 self.assertEqual(self._check_pair(pair), 596)
         _, (source, _, _) = _BUMP.programs()
-        result = version.observe(source, version.Case("minor", True, dry_run=True))
+        result = version.observe(source, version._Case("minor", True, dry_run=True))
         self.assertEqual(result.messages, ("1.2.4",))
         self.assertEqual(result.writes, ())
         self.assertNotIn(("read",), result.events)
@@ -149,14 +149,14 @@ class BatchRewriteTests(unittest.TestCase):
     def test_property_access_is_a_separate_assumption(self) -> None:
         """Detect access-order differences masked by ordinary stable fields."""
         _, (source, unaided, guided) = _BUMP.programs()
-        missing = version.Case("patch", False, layout="neither", trace_text=True)
+        missing = version._Case("patch", False, layout="neither", trace_text=True)
         expected = version.observe(source, missing)
         self.assertNotIn(("version.text",), expected.events)
         self.assertEqual(version.observe(guided, missing), expected)
         self.assertIn(("version.text",), version.observe(unaided, missing).events)
 
         _, (source, unaided, guided) = _BUMP_AND_SAVE.programs()
-        show = version.Case(None, False, trace_package=True)
+        show = version._Case(None, False, trace_package=True)
         expected = version.observe(source, show)
         self.assertEqual(version.observe(unaided, show), expected)
         self.assertEqual(expected.events.count(("poetry.package",)), 2)

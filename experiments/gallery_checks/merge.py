@@ -4,8 +4,11 @@ from collections.abc import Callable, Sequence
 from types import CodeType, SimpleNamespace
 from typing import NamedTuple, cast
 
+# test_rewrites reads these through whichever module a comparison names.
+__all__ = ("CASES", "observe")
 
-class Case(NamedTuple):
+
+class _Case(NamedTuple):
     """Supply the inputs for a fresh call to the original or a rewrite."""
 
     label: str
@@ -16,16 +19,16 @@ class Case(NamedTuple):
 
 
 CASES = (
-    Case("both", 1, 2),
-    Case("first", 1, 0),
-    Case("second", 0, 2),
-    Case("neither", 0, 0),
-    Case("empty", 1, 2, empty=True),
+    _Case("both", 1, 2),
+    _Case("first", 1, 0),
+    _Case("second", 0, 2),
+    _Case("neither", 0, 0),
+    _Case("empty", 1, 2, empty=True),
 )
-COPYING_SETTER = Case("copying setter", 1, 2, copy_on_store=True)
+_COPYING_SETTER = _Case("copying setter", 1, 2, copy_on_store=True)
 
 
-class Observation(NamedTuple):
+class _Observation(NamedTuple):
     """Save ordered calls and state even on a partial failure."""
 
     events: tuple[tuple[object, ...], ...]
@@ -57,7 +60,7 @@ class _CopyingTable(SimpleNamespace):
         super().__setattr__(name, value)
 
 
-def observe(program: CodeType, case: Case, fail_at: int = 0) -> Observation:
+def observe(program: CodeType, case: _Case, fail_at: int = 0) -> _Observation:
     """Raise before event fail_at (one-based), or run through the final callback at zero."""
     events: list[tuple[object, ...]] = []
     constructed: list[SimpleNamespace] = []
@@ -149,7 +152,7 @@ def observe(program: CodeType, case: Case, fail_at: int = 0) -> Observation:
         outcome: tuple[object, ...] = type(error).__name__, str(error)
     else:
         outcome = "return", _freeze(result)
-    return Observation(
+    return _Observation(
         tuple(events),
         outcome,
         cast("tuple[tuple[str, object], ...]", _freeze(output)),

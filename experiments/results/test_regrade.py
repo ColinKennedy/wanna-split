@@ -6,8 +6,8 @@ import unittest
 from pathlib import Path
 
 import regrade
-from export import _OUTPUT
-from regrade import _JUDGE, _consensus, _text, _votes
+from export import OUTPUT
+from regrade import _JUDGE, find_consensus, read_exact_text, read_votes
 
 
 class RegradeTests(unittest.TestCase):
@@ -20,13 +20,13 @@ class RegradeTests(unittest.TestCase):
         run = Path(directory.name)
         self.folder = run / "judgments-v2"
         self.folder.mkdir()
-        rubric = _text(_OUTPUT.parent / "judge-v2.md")
+        rubric = read_exact_text(OUTPUT.parent / "judge-v2.md")
         (self.folder / "rubric.md").write_bytes(rubric.encode())
         (run / "source.py").write_bytes(b"input")
         (run / "review").mkdir()
         (run / "review" / "1-1.py").write_bytes(b"baseline")
         (run / "review" / "1-2.py").write_bytes(b"guided")
-        self.row: regrade._Row = {
+        self.row: regrade.Row = {
             "id": "1-2",
             "baseline": "1-1",
             "condition": "Review",
@@ -55,17 +55,17 @@ class RegradeTests(unittest.TestCase):
 
     def test_decode(self) -> None:
         """The candidate letters change places but the guided candidate wins both."""
-        first, second = _votes(self.folder, self.row, True)
+        first, second = read_votes(self.folder, self.row, True)
         self.assertTrue(first["guided_first"])
         self.assertFalse(second["guided_first"])
         self.assertEqual(first["caller"], second["caller"])
         self.assertEqual(first["implementation"], "tie")
-        self.assertEqual(_consensus("tie", "guided"), "disagreement")
+        self.assertEqual(find_consensus("tie", "guided"), "disagreement")
 
     def test_detect_bad_records(self) -> None:
         """Reject mismatched order, prompt, model or incomplete explanation."""
         path = self.folder / "1-2-0.json"
-        original = json.loads(_text(path))
+        original = json.loads(read_exact_text(path))
         response = original["response"]
         partial = json.loads(response["result"]) | {"caller_reason": ""}
         missing = json.loads(response["result"])
@@ -79,7 +79,7 @@ class RegradeTests(unittest.TestCase):
         ):
             with self.subTest(change=tuple(change)), self.assertRaises(ValueError):
                 path.write_bytes(json.dumps(original | change).encode())
-                _votes(self.folder, self.row, True)
+                read_votes(self.folder, self.row, True)
 
     def test_repeated_order(self) -> None:
         """A valid prompt repeated twice cannot establish order agreement."""
@@ -87,7 +87,7 @@ class RegradeTests(unittest.TestCase):
             (self.folder / "1-2-1.json").read_bytes()
         )
         with self.assertRaisesRegex(ValueError, "Invalid orders"):
-            _votes(self.folder, self.row, True)
+            read_votes(self.folder, self.row, True)
 
 
 if __name__ == "__main__":

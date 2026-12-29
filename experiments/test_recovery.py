@@ -14,7 +14,7 @@ import check_recovery
 import cli_report
 from check_rez import check
 from inline import CASES, ROOT, inline, recovery_cases
-from structure import compare
+from structure import _compare
 
 
 def _analyze(sources: tuple[str, ...]) -> tuple[list[cli_report.Finding], ...]:
@@ -69,9 +69,9 @@ class BoundaryTests(unittest.TestCase):
         for case in CASES:
             with self.subTest(case=case):
                 reference = ROOT / case / "reference.py"
-                self.assertTrue(compare(reference, reference)["same_groups"])
+                self.assertTrue(_compare(reference, reference)["same_groups"])
                 self.assertFalse(
-                    compare(reference, ROOT / case / "source.py")["same_groups"]
+                    _compare(reference, ROOT / case / "source.py")["same_groups"]
                 )
 
     def test_behavior(self) -> None:
@@ -82,7 +82,7 @@ class BoundaryTests(unittest.TestCase):
         for case in recovery_cases():
             if case not in CASES:
                 with self.subTest(case=case):
-                    check_recovery.check(case)
+                    check_recovery._check(case)
 
     def test_readable_caller(self) -> None:
         """The original entry points should not trigger another round of splitting."""

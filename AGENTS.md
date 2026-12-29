@@ -14,5 +14,6 @@ version](documentation/designs/releases.md) and commit the updated lockfile.
 - `cargo clippy --all-targets -- -D warnings`
 - `cargo test`
 - `ruff check .`
+- `python .github/scripts/run_privata.py` (runs `privata` from `privatable`)
 - `deadcode .` (from `lapsed`)
 - `mypy`, then `MYPYPATH=. mypy -m experiments.holdout.study -m experiments.holdout.test_study -m experiments.results.holdout_export`

@@ -1,0 +1,2 @@
+# The scripts import each other by file name, so privata must search from here.
+source_roots = ["experiments", ".github/scripts"]

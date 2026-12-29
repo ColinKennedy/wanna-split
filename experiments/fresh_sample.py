@@ -36,7 +36,7 @@ _SEED = "rtb-fresh-python-1"
 
 
 @dataclasses.dataclass(frozen=True)
-class Project:
+class _Project:
     """Restrict each snapshot to its production package."""
 
     name: str
@@ -45,88 +45,88 @@ class Project:
 
 
 _PROJECTS = (
-    Project("pallets/click", "fb0a8e1a6283e5267478120a6cc0a01909fff3b0", "src/click"),
-    Project("encode/httpx", "e347fb5e93b91f7cf63a575f595f33db8d90fe20", "httpx"),
-    Project(
+    _Project("pallets/click", "fb0a8e1a6283e5267478120a6cc0a01909fff3b0", "src/click"),
+    _Project("encode/httpx", "e347fb5e93b91f7cf63a575f595f33db8d90fe20", "httpx"),
+    _Project(
         "pypa/packaging", "219904a1428b96bf7031d11738dc45b42c241b2b", "src/packaging"
     ),
-    Project("Textualize/rich", "7d1483398facc2a90e7dd247cf5a355980fb2d97", "rich"),
-    Project(
+    _Project("Textualize/rich", "7d1483398facc2a90e7dd247cf5a355980fb2d97", "rich"),
+    _Project(
         "pytest-dev/pytest", "eccdf3e55b5701fc05ac7b0361fb377b65b07695", "src/_pytest"
     ),
-    Project("yaml/pyyaml", "a93e028b5f193cbd80e188f983fa2ff8d30c02f2", "lib/yaml"),
+    _Project("yaml/pyyaml", "a93e028b5f193cbd80e188f983fa2ff8d30c02f2", "lib/yaml"),
 )
 _SECOND = (
-    Project("psf/requests", "411597aec6a58dd07c89e27edfd3c092fc5a9cb8", "src/requests"),
-    Project("pallets/flask", "49943b5a94413a530761350f04e896f76e8d620e", "src/flask"),
-    Project(
+    _Project("psf/requests", "411597aec6a58dd07c89e27edfd3c092fc5a9cb8", "src/requests"),
+    _Project("pallets/flask", "49943b5a94413a530761350f04e896f76e8d620e", "src/flask"),
+    _Project(
         "pydantic/pydantic", "9b7d695f1a77d838387f71b3051546bc5a7b918e", "pydantic"
     ),
-    Project(
+    _Project(
         "networkx/networkx", "b8ddbea92fd41f6c6086d73197922bceed6d9924", "networkx"
     ),
-    Project(
+    _Project(
         "python-poetry/poetry", "142d70d104cbec65db28619e5468496158f3584b", "src/poetry"
     ),
-    Project(
+    _Project(
         "python-attrs/attrs", "bc28ba9b990378ae74de9243aba5adcad562f9f7", "src/attr"
     ),
-    Project(
+    _Project(
         "sqlalchemy/sqlalchemy",
         "f33348ac54a4a406ceb1031050d389d9ad0c05c6",
         "lib/sqlalchemy",
     ),
-    Project(
+    _Project(
         "fonttools/fonttools",
         "2191a70e03309b5ff8372a30e4f842c954edb8b7",
         "Lib/fontTools",
     ),
 )
 _THIRD = (
-    Project("PyCQA/astroid", "9cf1f2d5672b4a6f52fbf283c7d367fe3ef07447", "astroid"),
-    Project("python-babel/babel", "9406446c506924122ae8766e2ae891bb671a8e97", "babel"),
-    Project("psf/black", "f958484d6643629abad0bed06a971d19e323ad3e", "src/black"),
-    Project("pypa/hatch", "8ba1ac26edf0f088dc5d4efd69d8c70cd33c1737", "src/hatch"),
-    Project("pallets/jinja", "b09c8735acaa4c2672efd24a254c417c161c0ded", "src/jinja2"),
-    Project("mkdocs/mkdocs", "2862536793b3c67d9d83c33e0dd6d50a791928f8", "mkdocs"),
-    Project(
+    _Project("PyCQA/astroid", "9cf1f2d5672b4a6f52fbf283c7d367fe3ef07447", "astroid"),
+    _Project("python-babel/babel", "9406446c506924122ae8766e2ae891bb671a8e97", "babel"),
+    _Project("psf/black", "f958484d6643629abad0bed06a971d19e323ad3e", "src/black"),
+    _Project("pypa/hatch", "8ba1ac26edf0f088dc5d4efd69d8c70cd33c1737", "src/hatch"),
+    _Project("pallets/jinja", "b09c8735acaa4c2672efd24a254c417c161c0ded", "src/jinja2"),
+    _Project("mkdocs/mkdocs", "2862536793b3c67d9d83c33e0dd6d50a791928f8", "mkdocs"),
+    _Project(
         "more-itertools/more-itertools",
         "a49d0c5db3087f8788b0c0c9cf11769e1240850d",
         "more_itertools",
     ),
-    Project(
+    _Project(
         "python-pillow/Pillow", "41b6b009beb5864cb0fb09611bde7618fb63657d", "src/PIL"
     ),
-    Project(
+    _Project(
         "pygments/pygments", "20a546bcd3567d637bac057203fc156a9e5823a6", "pygments"
     ),
-    Project(
+    _Project(
         "pyparsing/pyparsing", "0c614e2d8a1d0d15e7b88b577dc71d0280210b0e", "pyparsing"
     ),
-    Project("py-pdf/pypdf", "94bc845ca04d1cf417a27fecad2a6352a4d71d2a", "pypdf"),
-    Project("scrapy/scrapy", "7fe6b3c90a273d1a749fbb363731e9c9361d17bc", "scrapy"),
-    Project(
+    _Project("py-pdf/pypdf", "94bc845ca04d1cf417a27fecad2a6352a4d71d2a", "pypdf"),
+    _Project("scrapy/scrapy", "7fe6b3c90a273d1a749fbb363731e9c9361d17bc", "scrapy"),
+    _Project(
         "sqlfluff/sqlfluff", "21d6547ddf0b1088584e4384cc12b79184a96187", "src/sqlfluff"
     ),
-    Project("tqdm/tqdm", "58cfdc637a73d96aa9b0869438727e6eb1e47585", "tqdm"),
-    Project(
+    _Project("tqdm/tqdm", "58cfdc637a73d96aa9b0869438727e6eb1e47585", "tqdm"),
+    _Project(
         "pallets/werkzeug", "48d43973bb934b4dd918a071f88c59deea84fdf0", "src/werkzeug"
     ),
-    Project("pydata/xarray", "f1c1ba772c82b8568e7ab07a59c4dbd95bab60df", "xarray"),
+    _Project("pydata/xarray", "f1c1ba772c82b8568e7ab07a59c4dbd95bab60df", "xarray"),
 )
 _SURVEY_PROJECTS = _PROJECTS + (
-    Project("django/django", "bb4be85f88aa6535bcebf2cf2f7ea5661d8b45b5", "django"),
-    Project("sphinx-doc/sphinx", "456bf308c6fdf530a7f3e03098462470381bca93", "sphinx"),
-    Project(
+    _Project("django/django", "bb4be85f88aa6535bcebf2cf2f7ea5661d8b45b5", "django"),
+    _Project("sphinx-doc/sphinx", "456bf308c6fdf530a7f3e03098462470381bca93", "sphinx"),
+    _Project(
         "scikit-learn/scikit-learn",
         "d7914e80432c3d0ae44911ab67b4aeb0e3c2d391",
         "sklearn",
     ),
-    Project("pandas-dev/pandas", "e398c4f39b69f77267604d3497d8a5d25175c459", "pandas"),
+    _Project("pandas-dev/pandas", "e398c4f39b69f77267604d3497d8a5d25175c459", "pandas"),
 )
 
 
-def _eligible(path: pathlib.PurePosixPath, project: Project) -> bool:
+def _eligible(path: pathlib.PurePosixPath, project: _Project) -> bool:
     """Omit tests, vendored libraries and sample programs."""
     return (
         path.is_relative_to(project.package)
@@ -136,7 +136,7 @@ def _eligible(path: pathlib.PurePosixPath, project: Project) -> bool:
     )
 
 
-def _fetch(project: Project) -> None:
+def _fetch(project: _Project) -> None:
     """Copy only Python sources and distribution notices into the local cache."""
     url = f"https://codeload.github.com/{project.name}/zip/{project.commit}"
     folder = (_SOURCES / project.name / project.commit).resolve()
@@ -161,7 +161,7 @@ def _fetch(project: Project) -> None:
 
 
 @dataclasses.dataclass(frozen=True)
-class Example:
+class _Example:
     """Keep original line numbers so a plan can be checked against the full file."""
 
     project: str
@@ -190,7 +190,7 @@ def _definitions(
         yield from _definitions(node, scope, survey=survey)
 
 
-def _files(project: Project) -> tuple[pathlib.Path, ...]:
+def _files(project: _Project) -> tuple[pathlib.Path, ...]:
     """Use the same package boundaries for cached and newly downloaded snapshots."""
     folder = _SOURCES / project.name / project.commit
     paths = tuple(
@@ -205,7 +205,7 @@ def _files(project: Project) -> tuple[pathlib.Path, ...]:
     return paths
 
 
-def _examples(project: Project) -> Iterator[Example]:
+def _examples(project: _Project) -> Iterator[_Example]:
     """Measure nonblank, noncomment body lines outside the docstring."""
     folder = _SOURCES / project.name / project.commit
     for path in _files(project):
@@ -225,7 +225,7 @@ def _examples(project: Project) -> Iterator[Example]:
                 continue
             key = f"{_SEED}:{project.name}:{project.commit}:{relative}:{name}:{node.lineno}"
             rank = hashlib.sha256(key.encode()).hexdigest()
-            yield Example(
+            yield _Example(
                 project.name,
                 project.commit,
                 relative,
@@ -238,8 +238,8 @@ def _examples(project: Project) -> Iterator[Example]:
 
 
 def _sample(
-    candidates: tuple[Example, ...], projects: tuple[Project, ...] = _PROJECTS
-) -> tuple[Example, ...]:
+    candidates: tuple[_Example, ...], projects: tuple[_Project, ...] = _PROJECTS
+) -> tuple[_Example, ...]:
     """Take two per project and size band before asking wanna-split for any plans."""
     selected = []
     for project in projects:
@@ -257,7 +257,7 @@ def _sample(
     return tuple(sorted(selected, key=lambda row: row.rank))
 
 
-def _path(row: Example) -> pathlib.Path:
+def _path(row: _Example) -> pathlib.Path:
     """Locate a definition in the unmodified file seen by the CLI."""
     return _SOURCES / row.project / row.commit / row.path
 
@@ -294,7 +294,7 @@ def _match(
 
 
 def _plans(
-    binary: pathlib.Path, candidates: tuple[Example, ...]
+    binary: pathlib.Path, candidates: tuple[_Example, ...]
 ) -> dict[str, _Plans]:
     """Keep up to three alternatives for each eligible review item."""
     findings = _findings(binary, tuple(sorted({_path(row) for row in candidates})), 3)
@@ -305,13 +305,13 @@ def _plans(
 
 
 def _review_items(
-    candidates: tuple[Example, ...],
-    chosen: tuple[Example, ...],
+    candidates: tuple[_Example, ...],
+    chosen: tuple[_Example, ...],
     plans: dict[str, _Plans],
-    projects: tuple[Project, ...] = _PROJECTS,
-) -> tuple[Example, ...]:
+    projects: tuple[_Project, ...] = _PROJECTS,
+) -> tuple[_Example, ...]:
     """Keep two extra recommendations per project out of the independent sample."""
-    extra: list[Example] = []
+    extra: list[_Example] = []
     for project in projects:
         remaining = (
             row
@@ -323,7 +323,7 @@ def _review_items(
 
 
 def _blind_sources(
-    examples: tuple[Example, ...], folder: pathlib.Path, start: int = 1
+    examples: tuple[_Example, ...], folder: pathlib.Path, start: int = 1
 ) -> int:
     """Give readers only anonymous IDs, line numbers and the original Python."""
     directory = folder / "blind"
@@ -342,18 +342,18 @@ def _blind_sources(
 
 
 def _analyze(
-    candidates: tuple[Example, ...],
-    chosen: tuple[Example, ...],
+    candidates: tuple[_Example, ...],
+    chosen: tuple[_Example, ...],
     binary: pathlib.Path,
     previous: pathlib.Path | None,
-    projects: tuple[Project, ...],
+    projects: tuple[_Project, ...],
     folder: pathlib.Path,
 ) -> None:
     """Save findings separately from the source-only selection and blind reviews."""
     current = _plans(binary, candidates)
     selected = _review_items(candidates, chosen, current, projects)
     prior = _plans(previous, candidates) if previous else None
-    comparisons: tuple[Example, ...] = ()
+    comparisons: tuple[_Example, ...] = ()
     results: dict[str, object] = {
         "snapshot": hashlib.sha256(binary.read_bytes()).hexdigest(),
         "plans": current,
@@ -402,7 +402,7 @@ def _first_plans(
 
 
 def _survey_project(
-    project: Project, previous: pathlib.Path, binary: pathlib.Path
+    project: _Project, previous: pathlib.Path, binary: pathlib.Path
 ) -> tuple[dict[str, int], tuple[dict[str, object], ...]]:
     """Count all definitions, including those with no recommendation from either build."""
     paths = _files(project)
@@ -444,7 +444,7 @@ def _survey_project(
 def _survey(
     previous: pathlib.Path,
     binary: pathlib.Path,
-    repositories: tuple[Project, ...],
+    repositories: tuple[_Project, ...],
     folder: pathlib.Path,
 ) -> None:
     """Keep the comparison of all definitions separate from the blind review files."""
@@ -472,7 +472,7 @@ def _survey(
     print("total", dict(totals))
 
 
-def main(argv: tuple[str, ...] | None = None) -> None:
+def _main(argv: tuple[str, ...] | None = None) -> None:
     """Select the independent sample before analysis, or compare two builds in full."""
     parser = argparse.ArgumentParser(
         description=__doc__,
@@ -514,7 +514,7 @@ def main(argv: tuple[str, ...] | None = None) -> None:
         parser.error("--previous requires --binary")
     if options.survey and not (options.binary and options.previous):
         parser.error("--survey requires --binary and --previous")
-    projects: tuple[Project, ...] = (
+    projects: tuple[_Project, ...] = (
         _SURVEY_PROJECTS if options.survey else _PROJECTS
     )
     folder = _WORK
@@ -541,4 +541,4 @@ def main(argv: tuple[str, ...] | None = None) -> None:
 
 
 if __name__ == "__main__":
-    main()
+    _main()

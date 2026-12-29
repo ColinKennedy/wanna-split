@@ -51,7 +51,7 @@ class FreshSampleTests(unittest.TestCase):
         )
         self.enterContext(contextlib.redirect_stdout(io.StringIO()))
 
-    def _source(self, project: "fresh_sample.Project", text: str) -> pathlib.Path:
+    def _source(self, project: "fresh_sample._Project", text: str) -> pathlib.Path:
         """Use the same source tree layout as the pinned archives."""
         root = fresh_sample._SOURCES / project.name / project.commit
         path = root / project.package / "reader.py"
@@ -70,7 +70,7 @@ class FreshSampleTests(unittest.TestCase):
         original.write_bytes(b"frozen")
         for project in fresh_sample._SECOND:
             self._source(project, "".join(map(_function, (12, 19, 20, 34, 35, 60))))
-        fresh_sample.main(("--batch", "second"))
+        fresh_sample._main(("--batch", "second"))
         self.assertEqual(original.read_bytes(), b"frozen")
         selected = json.loads((self.work / "second" / "sample.json").read_bytes())
         self.assertEqual(len(selected), 48)
@@ -89,7 +89,7 @@ class FreshSampleTests(unittest.TestCase):
         second.write_bytes(b"preserved")
         for project in latest:
             self._source(project, "".join(map(_function, (12, 19, 20, 34, 35, 60))))
-        fresh_sample.main(("--batch", "third"))
+        fresh_sample._main(("--batch", "third"))
         selected = json.loads((self.work / "third" / "sample.json").read_bytes())
         self.assertEqual(len({row["rank"] for row in selected}), 96)
         self.assertEqual(second.read_bytes(), b"preserved")
@@ -99,13 +99,13 @@ class FreshSampleTests(unittest.TestCase):
         sizes = (11, 12, 14, 16, 19, 20, 24, 30, 34, 35, 44, 50, 60, 61)
         for project in fresh_sample._PROJECTS:
             self._source(project, "".join(map(_function, sizes)))
-        fresh_sample.main(())
+        fresh_sample._main(())
         candidates = tuple(
-            fresh_sample.Example(**row)
+            fresh_sample._Example(**row)
             for row in json.loads((self.work / "population.json").read_bytes())
         )
         chosen = tuple(
-            fresh_sample.Example(**row)
+            fresh_sample._Example(**row)
             for row in json.loads((self.work / "sample.json").read_bytes())
         )
         self.assertEqual(len(chosen), 36)
@@ -158,7 +158,7 @@ class FreshSampleTests(unittest.TestCase):
             mock.patch.object(fresh_sample, "_SECOND", (project,)),
             mock.patch.object(fresh_sample, "_plans", side_effect=(after, before)),
         ):
-            fresh_sample.main(
+            fresh_sample._main(
                 ("--batch", "second", "--binary", str(binary), "--previous", "old")
             )
         folder = self.work / "second"
@@ -265,7 +265,7 @@ class FreshSampleTests(unittest.TestCase):
                 mock.patch.object(subprocess, "check_output", reports),
                 mock.patch.object(fresh_sample, "_fetch") as fetch,
             ):
-                fresh_sample.main((*args, *flags))
+                fresh_sample._main((*args, *flags))
                 self.assertCountEqual(
                     (call.args[0] for call in fetch.call_args_list),
                     fresh_sample._SURVEY_PROJECTS if flags else (),
@@ -309,7 +309,7 @@ class FreshSampleTests(unittest.TestCase):
             ),
             self.assertRaisesRegex(ValueError, "Unmatched wanna-split finding"),
         ):
-            fresh_sample.main(("--survey", "--previous", "old", "--binary", "new"))
+            fresh_sample._main(("--survey", "--previous", "old", "--binary", "new"))
         self.assertFalse((self.work / "survey").exists())
 
     def test_missing_builds(self) -> None:
@@ -321,7 +321,7 @@ class FreshSampleTests(unittest.TestCase):
         ):
             with self.subTest(args=args), contextlib.redirect_stderr(io.StringIO()):
                 with self.assertRaises(SystemExit) as error:
-                    fresh_sample.main(args)
+                    fresh_sample._main(args)
                 self.assertEqual(error.exception.code, 2)
 
 

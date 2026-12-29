@@ -185,14 +185,14 @@ class InterfaceTests(unittest.TestCase):
         """Say which name is the trouble and why."""
         for name, (source, operation, text) in _WRONG.items():
             with self.subTest(name):
-                problems = extract.find_problems(source, "f", operation)
+                problems = extract._find_problems(source, "f", operation)
                 self.assertIn(text, "; ".join(problem.text for problem in problems))
 
     def test_right(self) -> None:
         """Accept an exact interface and find the same one alone."""
         for name, (source, operation) in _RIGHT.items():
             with self.subTest(name):
-                self.assertEqual(extract.find_problems(source, "f", operation), ())
+                self.assertEqual(extract._find_problems(source, "f", operation), ())
                 found = extract.find_interface(
                     source, "f", operation.start, operation.end
                 )
@@ -282,7 +282,7 @@ def _sabotage(
 
 def _is_wrong(source: str, name: str, operation: Operation) -> bool:
     try:
-        problems = extract.find_problems(source, name, operation)
+        problems = extract._find_problems(source, name, operation)
     except extract.Refused:
         return True
     return any(problem.harmful for problem in problems)
@@ -296,7 +296,7 @@ def _try_faults(case: str) -> tuple[collections.Counter[tuple[str, str]], tuple[
     """
     directory = ROOT / case
     source = (directory / "source.py").read_text(encoding="utf8")
-    name = check_extraction.name_entry_point(source)
+    name = check_extraction._name_entry_point(source)
     counts: collections.Counter[tuple[str, str]] = collections.Counter()
     candidates = []
     for start, end in json.loads((directory / "expected.json").read_text()).values():
@@ -317,7 +317,7 @@ def _try_faults(case: str) -> tuple[collections.Counter[tuple[str, str]], tuple[
         if swapped != code:
             counts["swap", "tried"] += 1
             candidates.append(("swap", str(good), True, swapped))
-    differences = check_extraction.find_differences(
+    differences = check_extraction._find_differences(
         case, tuple(code for *_, code in candidates)
     )
     missed = []
@@ -349,13 +349,13 @@ class CaseTests(unittest.TestCase):
 
     def test_author_ranges(self) -> None:
         """Every range that an author chose can move without a change."""
-        outcome = check_extraction.check_boundaries()
+        outcome = check_extraction._check_boundaries()
         self.assertGreater(outcome.total, 0)
         self.assertEqual((outcome.failures, outcome.refusals), ((), ()))
 
     def test_suggestions(self) -> None:
         """So can every range that wanna-split suggests, with the interface it reports."""
-        outcome = check_extraction.check_suggestions(_CLI)
+        outcome = check_extraction._check_suggestions(_CLI)
         self.assertEqual((outcome.failures, outcome.refusals), ((), ()))
         paths = tuple(
             ROOT / case / name
@@ -364,7 +364,7 @@ class CaseTests(unittest.TestCase):
         )
         for suggestion in extract.suggest(_CLI, paths):
             with self.subTest(path=suggestion.path):
-                self.assertEqual(extract.check(suggestion), ())
+                self.assertEqual(extract._check(suggestion), ())
 
 
 if __name__ == "__main__":

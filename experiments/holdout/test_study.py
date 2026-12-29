@@ -8,7 +8,7 @@ from collections import Counter
 from pathlib import Path
 from unittest.mock import patch
 
-from ..results.holdout_view import build
+from ..results.holdout_view import _build
 from . import study
 from .rez import checks as rez
 
@@ -45,7 +45,7 @@ class SampleTests(unittest.TestCase):
         )
         # The viewer also verifies all three verdicts against the two raw votes.
         self.assertEqual(
-            build(data).replace("\r\n", "\n"),
+            _build(data).replace("\r\n", "\n"),
             (directory / "holdout.html").read_text(encoding="utf8"),
         )
 
@@ -64,9 +64,9 @@ class SampleTests(unittest.TestCase):
                 source = (Path(__file__).parent / "rez" / slug / "source.py").read_text(
                     encoding="utf8"
                 )
-                self.assertGreaterEqual(rez.check(slug, source), 6)
+                self.assertGreaterEqual(rez._check(slug, source), 6)
                 with self.assertRaises(AssertionError):
-                    rez.check(slug, source.replace(before, after))
+                    rez._check(slug, source.replace(before, after))
 
 
 class ReviewTests(unittest.TestCase):
@@ -84,12 +84,12 @@ class ReviewTests(unittest.TestCase):
             second = trial / "review" / "1-2.py"
             first.write_bytes(original)
             second.write_text("    return []", encoding="utf8")
-            study.check_reviewed(case, trial)
+            study._check_reviewed(case, trial)
             with patch.object(subprocess, "run") as request:
                 self.assertFalse(study._judge(trial))
                 request.assert_not_called()
             second.write_bytes(original)
-            study.check_reviewed(case, trial)
+            study._check_reviewed(case, trial)
             self.assertTrue(study.passed(trial))
             first.write_bytes(original + b"\n# changed")
             with self.assertRaisesRegex(ValueError, "changed after review"):

@@ -35,7 +35,7 @@ ROOT = pathlib.Path(__file__).parent / "cases"
 _DIRECTIVE = re.compile(r"^# inline: (\w+)(?:\.(\w+) ->| =>) (\w+)$", re.MULTILINE)
 _COMPREHENSIONS = (ast.ListComp, ast.SetComp, ast.DictComp, ast.GeneratorExp)
 _LOOPS = (ast.For, ast.While)
-_SCOPES = (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.Lambda)
+SCOPES = (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.Lambda)
 _TERMINATORS = (ast.Return, ast.Raise, ast.Break, ast.Continue)
 # Each rewrite takes its own kind of statement, so the node type is left open.
 _Rewrite = Callable[[typing.Never, list[ast.stmt]], list[ast.stmt]]
@@ -84,7 +84,7 @@ def _children(node: ast.AST) -> tuple[ast.AST, ...]:
     return tuple(ast.iter_child_nodes(node))
 
 
-def _inspect(function: ast.FunctionDef) -> _Names:
+def inspect_names(function: ast.FunctionDef) -> _Names:
     """Separate a function's own names from the globals it reads.
 
     Comprehensions, lambdas and nested functions keep their variables to
@@ -107,7 +107,7 @@ def _inspect(function: ast.FunctionDef) -> _Names:
             }
         if isinstance(node, ast.FunctionDef):
             bound.add(node.name)
-            loaded.update(_inspect(node).free - hidden)
+            loaded.update(inspect_names(node).free - hidden)
             return
         if isinstance(node, ast.Name) and node.id not in hidden:
             (loaded if isinstance(node.ctx, ast.Load) else bound).add(node.id)
@@ -153,14 +153,14 @@ def _returns(node: ast.AST | list[ast.stmt]) -> bool:
     """Check for a ``return`` that belongs to the helper itself."""
     if isinstance(node, list):
         return any(map(_returns, node))
-    if isinstance(node, _SCOPES):
+    if isinstance(node, SCOPES):
         return False
     return isinstance(node, ast.Return) or any(map(_returns, _children(node)))
 
 
 def _breaks(node: ast.AST) -> bool:
     """Check for a ``break`` that would leave the loop around ``node``."""
-    if isinstance(node, (*_LOOPS, *_SCOPES)):
+    if isinstance(node, (*_LOOPS, *SCOPES)):
         # A loop's ``else`` runs outside of it, so its ``break`` is ours.
         return any(map(_breaks, getattr(node, "orelse", ())))
     return isinstance(node, ast.Break) or any(map(_breaks, _children(node)))
@@ -381,7 +381,7 @@ def _blocks(statement: ast.stmt) -> list[list[ast.stmt]]:
     return blocks
 
 
-def _called(node: ast.AST) -> str | None:
+def called_name(node: ast.AST) -> str | None:
     """Name the helper behind ``_find()``, ``self._find()`` or ``cls._find()``."""
     if not isinstance(node, ast.Call):
         return None
@@ -421,7 +421,7 @@ def _first_call(
         """Return the call, and whether something with an effect came first."""
         if node is None or isinstance(node, (ast.Name, ast.Constant)):
             return None, False
-        if _called(node) in helpers:
+        if called_name(node) in helpers:
             return typing.cast("ast.Call", node), False
         if isinstance(node, (*_COMPREHENSIONS, ast.Lambda)):
             return None, True
@@ -462,7 +462,7 @@ class _Inliner:
     ) -> None:
         self._reference = reference
         self._helpers = {helper.name: helper for helper in helpers}
-        self._caller = _inspect(caller)
+        self._caller = inspect_names(caller)
         self._mentions = frozenset(
             node.id for node in ast.walk(caller) if isinstance(node, ast.Name)
         )
@@ -481,7 +481,7 @@ class _Inliner:
                 output.append(statement)
                 continue
             group, remaining = self._inline(statement, call)
-            name = typing.cast("str", _called(call))
+            name = typing.cast("str", called_name(call))
             count = sum(key.split(" ")[0] == name for key in self.groups)
             self.groups[f"{name} {count + 1}" if count else name] = group
             output.extend(group)
@@ -492,7 +492,7 @@ class _Inliner:
     def check(self, body: list[ast.stmt]) -> None:
         """Refuse a result that would run different code from the original."""
         for node in ast.walk(ast.Module(body, [])):
-            if _called(node) in self._helpers:
+            if called_name(node) in self._helpers:
                 raise Unsupported(f"Still called: {ast.unparse(node)}")
         missing = [name for name in self._helpers if name not in self.groups]
         if missing:
@@ -508,7 +508,7 @@ class _Inliner:
         self, statement: ast.stmt, call: ast.Call
     ) -> tuple[list[ast.stmt], ast.stmt | None]:
         """Return the new statements and whatever is left of the old one."""
-        name = typing.cast("str", _called(call))
+        name = typing.cast("str", called_name(call))
         choices = _read_choices(self._reference, name)
         helper = copy.deepcopy(self._helpers[name])
         remaining = None
@@ -581,7 +581,7 @@ class _Inliner:
             (key, value) for key, value in defaults.items() if key not in given
         )
 
-        names = _inspect(helper)
+        names = inspect_names(helper)
         written = {
             node.id
             for statement in helper.body
@@ -612,7 +612,7 @@ def _drop_docstring(function: ast.FunctionDef) -> None:
         function.body = function.body[1:]
 
 
-def _functions(
+def list_functions(
     module: ast.Module,
 ) -> list[tuple[ast.Module | ast.ClassDef, ast.FunctionDef]]:
     """List functions and methods in order, along with what contains them."""
@@ -639,8 +639,8 @@ def inline(reference: str) -> tuple[str, dict[str, list[int]]]:
             ``reference`` does not provide.
     """
     module = ast.parse(reference)
-    (_, caller), *helpers = _functions(module)
-    for _, function in _functions(module):
+    (_, caller), *helpers = list_functions(module)
+    for _, function in list_functions(module):
         _drop_docstring(function)
     inliner = _Inliner(reference, caller, [helper for _, helper in helpers])
     caller.body = inliner.expand(caller.body)

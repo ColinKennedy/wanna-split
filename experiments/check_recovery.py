@@ -79,7 +79,7 @@ def _load(
     return typing.cast("_Function", getattr(instance, method.name))
 
 
-def _observe(
+def observe(
     path: pathlib.Path,
     prepare: "_Prepare",
     scenario: object,
@@ -135,17 +135,17 @@ def _statement_lines(path: pathlib.Path) -> frozenset[int]:
     )
 
 
-def check(case: str) -> None:
+def _check(case: str) -> None:
     """Compare every scenario of a case and require them to run all of its code."""
     directory = inline.ROOT / case
     behavior = runpy.run_path(str(directory / "behavior.py"))
     reached = _NO_LINES
     outcomes = set()
     for scenario in behavior["SCENARIOS"]:
-        expected, _ = _observe(
+        expected, _ = observe(
             directory / "reference.py", behavior["prepare"], scenario
         )
-        actual, lines = _observe(directory / "source.py", behavior["prepare"], scenario)
+        actual, lines = observe(directory / "source.py", behavior["prepare"], scenario)
         if actual != expected:
             raise AssertionError(
                 f"{case} {scenario!r}\nexpected {expected}\nactual   {actual}"
@@ -168,4 +168,4 @@ def check(case: str) -> None:
 if __name__ == "__main__":
     for name in sys.argv[1:]:
         print(name, inline.write(name))
-        check(name)
+        _check(name)

@@ -5,14 +5,22 @@ import json
 from pathlib import Path
 from typing import cast
 
-from ..holdout.study import Case, _Frozen, passed, sample, verify_inputs
-from .regrade import _consensus, _load, _Response, _Row, _Saved, _text, _votes
+from ..holdout.study import Case, Frozen, passed, sample, verify_inputs
+from .regrade import (
+    Response,
+    Row,
+    Saved,
+    find_consensus,
+    load_record,
+    read_exact_text,
+    read_votes,
+)
 
 
 def _requests(folder: Path) -> dict[str, str]:
     """Pair requests by condition because the order is shuffled for each run."""
     keys = tuple(
-        cast(_Saved, _load(key)) for key in (folder / "key").glob("1-?.json")
+        cast(Saved, load_record(key)) for key in (folder / "key").glob("1-?.json")
     )
     result = {key["condition"]: key["prompt"] for key in keys}
     if len(result) != len(keys):
@@ -22,13 +30,13 @@ def _requests(folder: Path) -> dict[str, str]:
 
 def _candidate(trial: Path, key: str, editor: str) -> str:
     """Verify that the review copy comes directly from a successful editor reply."""
-    reply = cast(_Response, _load(trial / "key" / f"{key}.response.json"))
+    reply = cast(Response, load_record(trial / "key" / f"{key}.response.json"))
     if tuple(reply["modelUsage"]) != (editor,) or reply.get("is_error"):
         raise ValueError(f"Unexpected editor response in {trial}")
     answer = reply["result"].strip()
     if answer.startswith("```"):
         answer = answer.partition("\n")[2].removesuffix("```").strip()
-    candidate = _text(trial / "review" / f"{key}.py")
+    candidate = read_exact_text(trial / "review" / f"{key}.py")
     if candidate != answer + "\n":
         raise ValueError(f"Edited candidate in {trial} {key}")
     return candidate
@@ -41,10 +49,10 @@ def _verdict(trial: Path, ids: dict[str, str]) -> dict[str, object]:
         if (folder / "results.json").exists():
             raise ValueError(f"Unexpected retry in {trial}")
         folder = trial / "judgments-retry"
-    (row,) = cast("list[_Row]", _load(folder / "results.json"))
+    (row,) = cast("list[Row]", load_record(folder / "results.json"))
     if row["id"] != ids["guided"] or row["baseline"] != ids["unaided"]:
         raise ValueError(f"Wrong attribution for {trial}")
-    votes = _votes(folder, row, True)
+    votes = read_votes(folder, row, True)
     result: dict[str, object] = {"votes": votes}
     outcomes = cast("dict[str, str]", row)
     for field, key in (
@@ -52,19 +60,19 @@ def _verdict(trial: Path, ids: dict[str, str]) -> dict[str, object]:
         ("caller", "caller_outcome"),
         ("implementation", "implementation_outcome"),
     ):
-        outcome = _consensus(*(cast("dict[str, str]", vote)[field] for vote in votes))
+        outcome = find_consensus(*(cast("dict[str, str]", vote)[field] for vote in votes))
         if outcome != outcomes[key]:
             raise ValueError(f"Inconsistent {field} votes in {trial}")
         result[key] = outcome
     return result
 
 
-def export_case(out: Path, case: Case, frozen: "_Frozen") -> dict[str, object]:
+def _export_case(out: Path, case: Case, frozen: "Frozen") -> dict[str, object]:
     """Account for every sampled function even when there is no grade."""
     preview = out / "preview" / case.name()
     trial = out / case.name()
-    source = _text(preview / "source.py")
-    if source.splitlines() != _text(case.directory() / "source.py").splitlines():
+    source = read_exact_text(preview / "source.py")
+    if source.splitlines() != read_exact_text(case.directory() / "source.py").splitlines():
         raise ValueError(f"Preview source mismatch in {preview}")
     data: dict[str, object] = {
         "slug": case.name(),
@@ -87,19 +95,19 @@ def export_case(out: Path, case: Case, frozen: "_Frozen") -> dict[str, object]:
     prefixes = (baseline + "\nwanna-split:", baseline + "\nRTB:")
     if not guided.startswith(prefixes) or len(requests) != 2:
         raise ValueError(f"Guidance mismatch in {preview}")
-    if _requests(trial) != requests or _text(trial / "source.py") != source:
+    if _requests(trial) != requests or read_exact_text(trial / "source.py") != source:
         raise ValueError(f"Edited prompt or input in {trial}")
     data["guidance"] = guided[len(baseline) + 1 :]
     ids = {
         (
             "unaided"
-            if cast(_Saved, _load(trial / "key" / f"{key}.json"))["condition"]
+            if cast(Saved, load_record(trial / "key" / f"{key}.json"))["condition"]
             == "unaided"
             else "guided"
         ): key
         for key in ("1-1", "1-2")
     }
-    checks = cast("dict[str, dict[str, object]]", _load(trial / "checks.json"))
+    checks = cast("dict[str, dict[str, object]]", load_record(trial / "checks.json"))
     for arm, key in ids.items():
         if (trial / "review" / f"{key}.py").exists():
             data[arm] = _candidate(trial, key, frozen["editor"])
@@ -114,7 +122,7 @@ def export_case(out: Path, case: Case, frozen: "_Frozen") -> dict[str, object]:
     return dict(data, status="scored", checks=count, **_verdict(trial, ids))
 
 
-def main() -> None:
+def _main() -> None:
     """Use the private logs offline. Do not execute candidates or contact a model."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("run", type=Path)
@@ -123,7 +131,7 @@ def main() -> None:
     )
     args = parser.parse_args()
     frozen = verify_inputs(args.run)
-    records = tuple(export_case(args.run, case, frozen) for case in sample())
+    records = tuple(_export_case(args.run, case, frozen) for case in sample())
     settings = cast("dict[str, object]", frozen)
     public = {key: settings[key] for key in ("editor", "judge", "style")}
     public["cases"] = records
@@ -143,4 +151,4 @@ def main() -> None:
 
 
 if __name__ == "__main__":
-    main()
+    _main()

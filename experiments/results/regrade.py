@@ -10,33 +10,33 @@ from typing import NotRequired, TypedDict, cast
 _IN_PACKAGE = bool(__package__)
 
 if _IN_PACKAGE:
-    from .export import _OUTPUT, _RUNS, _TRIALS
+    from .export import OUTPUT, RUNS, TRIALS
 else:
-    from export import _OUTPUT, _RUNS, _TRIALS
+    from export import OUTPUT, RUNS, TRIALS
 
 _EDITOR = "claude-haiku-5-5"
 _JUDGE = "claude-sonnet-5-6"
 _AXES = ("winner", "caller", "implementation")
 
 
-def _text(path: Path) -> str:
+def read_exact_text(path: Path) -> str:
     """Preserve exact line endings when reconstructing prompts."""
     return path.read_bytes().decode("utf8")
 
 
-def _load(path: Path) -> object:
+def load_record(path: Path) -> object:
     """Read a saved response or condition key."""
-    return json.loads(_text(path))
+    return json.loads(read_exact_text(path))
 
 
-def _consensus(first: str, second: str) -> str:
+def find_consensus(first: str, second: str) -> str:
     """A tie requires two explicit ties. A split decision stays unresolved."""
     return first if first == second else "disagreement"
 
 
 def _vote(
     path: Path,
-    row: "_Row",
+    row: "Row",
     rubric: str,
     original: str,
     guided: str,
@@ -44,7 +44,7 @@ def _vote(
     axes: tuple[str, ...],
 ) -> "_Vote":
     """Rebuild the exact prompt and decode the anonymous letters from this order."""
-    record = cast(_Saved, _load(path))
+    record = cast(Saved, load_record(path))
     first = record["guided_first"]
     if not isinstance(first, bool) or record["condition"] != row["condition"]:
         raise ValueError(f"Bad presentation metadata in {path}")
@@ -76,15 +76,15 @@ def _vote(
     return vote
 
 
-def _votes(folder: Path, row: "_Row", revised: bool) -> tuple["_Vote", "_Vote"]:
+def read_votes(folder: Path, row: "Row", revised: bool) -> tuple["_Vote", "_Vote"]:
     """Validate both orders and the saved aggregate, then put guided-first first."""
     run = folder.parent
-    rubric = _text(_OUTPUT.parent / ("judge-v2.md" if revised else "judge.md"))
-    if _text(folder / "rubric.md") != rubric:
+    rubric = read_exact_text(OUTPUT.parent / ("judge-v2.md" if revised else "judge.md"))
+    if read_exact_text(folder / "rubric.md") != rubric:
         raise ValueError(f"Rubric changed in {folder}")
-    source = _text(run / "source.py")
+    source = read_exact_text(run / "source.py")
     guided, unaided = (
-        _text(run / "review" / f"{name}.py") for name in (row["id"], row["baseline"])
+        read_exact_text(run / "review" / f"{name}.py") for name in (row["id"], row["baseline"])
     )
     votes = tuple(
         _vote(
@@ -102,28 +102,34 @@ def _votes(folder: Path, row: "_Row", revised: bool) -> tuple["_Vote", "_Vote"]:
     if (
         votes[0]["guided_first"] == votes[1]["guided_first"]
         or winners != row["votes"]
-        or _consensus(*winners) != row["outcome"]
+        or find_consensus(*winners) != row["outcome"]
     ):
         raise ValueError(f"Invalid orders or summary for {folder} {row['id']}")
     first, second = votes
     return (first, second) if first["guided_first"] else (second, first)
 
 
-class _Response(TypedDict):
+class Response(TypedDict):
+    """The part of a saved model reply that is audited."""
+
     modelUsage: dict[str, object]
     result: str
     is_error: NotRequired[bool]
 
 
-class _Saved(TypedDict):
+class Saved(TypedDict):
+    """One saved judgment, editor reply or condition key."""
+
     condition: str
     guided_first: bool
     prompt: str
-    response: _Response
+    response: Response
     modelUsage: dict[str, object]
 
 
-class _Row(TypedDict):
+class Row(TypedDict):
+    """The summary of one comparison."""
+
     id: str
     baseline: str
     condition: str
@@ -145,7 +151,7 @@ class _Vote(TypedDict, total=False):
 
 
 @dataclass(frozen=True)
-class Pair:
+class _Pair:
     """One comparison. Both rubrics see the same source and the same two rewrites."""
 
     trial: str
@@ -163,34 +169,34 @@ class Pair:
         )
 
 
-def _pairs(name: str) -> tuple[Pair, ...]:
+def _pairs(name: str) -> tuple[_Pair, ...]:
     """Require one complete pair per guided condition in the trial key."""
-    run = _RUNS / name
+    run = RUNS / name
     keys = {
-        p.stem: cast(_Saved, _load(p))["condition"]
+        p.stem: cast(Saved, load_record(p))["condition"]
         for p in (run / "key").glob("*.json")
         if "." not in p.stem
     }
     (base,) = (key for key, condition in keys.items() if condition == "unaided")
     for key in keys:
-        response = cast(_Saved, _load(run / "key" / f"{key}.response.json"))
+        response = cast(Saved, load_record(run / "key" / f"{key}.response.json"))
         if tuple(response["modelUsage"]) != (_EDITOR,):
             raise ValueError(f"Unexpected editor in {name} {key}")
     expected = sorted((key, base, value) for key, value in keys.items() if key != base)
     folders = (run / "judgments", run / "judgments-v2")
-    summaries: tuple[list[_Row], ...] = tuple(
-        json.loads(_text(folder / "results.json")) for folder in folders
+    summaries: tuple[list[Row], ...] = tuple(
+        json.loads(read_exact_text(folder / "results.json")) for folder in folders
     )
     for rows in summaries:
         if sorted((r["id"], r["baseline"], r["condition"]) for r in rows) != expected:
             raise ValueError(f"Incomplete or mismatched trial {name}")
     revised = {r["id"]: r for r in summaries[1]}
     return tuple(
-        Pair(
+        _Pair(
             name,
             row["condition"],
-            _votes(folders[0], row, False),
-            _votes(folders[1], revised[row["id"]], True),
+            read_votes(folders[0], row, False),
+            read_votes(folders[1], revised[row["id"]], True),
         )
         for row in summaries[0]
     )
@@ -201,23 +207,23 @@ def _cell(votes: tuple[str, str]) -> str:
     return votes[0] if votes[0] == votes[1] else " · ".join(votes)
 
 
-def _summary(pairs: tuple[Pair, ...], label: str, axis: str) -> str:
+def _summary(pairs: tuple[_Pair, ...], label: str, axis: str) -> str:
     """Count each comparison once, regardless of how many judgments it has."""
-    totals = Counter(_consensus(*p.votes(axis)) for p in pairs)
+    totals = Counter(find_consensus(*p.votes(axis)) for p in pairs)
     return f"| {label} | {totals['guided']} | {totals['unaided']} | {totals['tie']} | {totals['disagreement']} |"
 
 
-def _row(pair: Pair) -> str:
+def _row(pair: _Pair) -> str:
     """Link each comparison to both its saved rewrites and the input code."""
     case = "shipping" if pair.trial == "ship1" else pair.trial[:-1]
     cells = " | ".join(_cell(pair.votes(axis)) for axis in ("original", *_AXES))
     return f"| [{pair.trial}]({pair.trial}.md) · [source](../cases/{case}/source.py) | {pair.style} | {cells} |"
 
 
-def _report(pairs: tuple[Pair, ...]) -> str:
+def _report(pairs: tuple[_Pair, ...]) -> str:
     """Summarize the two reading tasks without collapsing conflicting judgments."""
     changes = Counter(
-        (_consensus(*pair.votes("original")), _consensus(*pair.votes("winner")))
+        (find_consensus(*pair.votes("original")), find_consensus(*pair.votes("winner")))
         for pair in pairs
     )
     changed = tuple(
@@ -288,9 +294,9 @@ def _report(pairs: tuple[Pair, ...]) -> str:
 
 
 if __name__ == "__main__":
-    comparisons = tuple(pair for trial in _TRIALS for pair in _pairs(trial))
+    comparisons = tuple(pair for trial in TRIALS for pair in _pairs(trial))
     if len(comparisons) != 16:
         raise ValueError("Expected 16 pairs")
-    (_OUTPUT / "regrade.md").write_text(
+    (OUTPUT / "regrade.md").write_text(
         _report(comparisons), encoding="utf8", newline="\n"
     )
