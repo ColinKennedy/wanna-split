@@ -6,6 +6,7 @@ isolate the examples from installed Rez packages and the local filesystem.
 
 import ast
 import dataclasses
+import functools
 import pathlib
 import posixpath
 import types
@@ -46,6 +47,123 @@ class _Configuration:
     types: str
     aliases: bool
     continue_on_syntax_error: bool
+
+
+@dataclasses.dataclass(eq=False)
+class _Name:
+    """Two equal spellings can refer to different syntax nodes."""
+
+    value: str
+    parent: SimpleNamespace = dataclasses.field(repr=False)
+
+
+class _NoGitRepository(Exception):
+    """The caller can distinguish a missing repository from a network failure."""
+
+
+@functools.cache
+def _case_table() -> "types.MappingProxyType[str, _Case]":
+    """Index the behavior checks by case name."""
+    return types.MappingProxyType(
+        {
+            "move-options": _Case(
+                "parse_arguments",
+                _move,
+                (
+                    ((), "", False),
+                    (("a",), "from", True),
+                    (("a", "b", "a"), "from", False),
+                    (("a",), "unknown", False),
+                    (("a",), "from,unknown", True),
+                    (("a", "missing", "b"), "from", True),
+                ),
+            ),
+            "replacement-span": _Case(
+                "get_replacement_indices",
+                _replacement,
+                (
+                    ((), (), False),
+                    (("a",), (), False),
+                    (("a",), ("b",), False),
+                    (("a", "b"), ("a",), False),
+                    (("a", "b", "c"), ("a", "d", "c"), False),
+                    (("a", "b"), ("a", "b"), True),
+                    (("a", "a"), ("a", "a"), False),
+                    (("a",), ("a", "b"), False),
+                ),
+            ),
+            "expand-paths": _Case(
+                "expand_paths",
+                _expand,
+                (
+                    ("file",),
+                    ("file", "/bad"),
+                    ("missing", "/src"),
+                    ("x/../test.py", "/src"),
+                    ("/src",),
+                    ("/src/empty",),
+                    ("/src/readme", "/bad"),
+                    ("/absent",),
+                ),
+            ),
+            "has-documentation": _Case(
+                "has_documentation",
+                _docs,
+                (
+                    (False, True, "", "", False),
+                    (False, False, "", "", True),
+                    (True, True, "", "", False),
+                    (True, True, "repo", "", False),
+                    (False, False, "repo", "remote", True),
+                    (True, False, "repo", "remote", False),
+                    (False, False, "repo", "offline", True),
+                ),
+            ),
+            "nearest-node": _Case(
+                "_find_nearest_node_index",
+                _node,
+                (
+                    ((), "name"),
+                    ((), "unknown"),
+                    ((), "tests"),
+                    (("unrelated",), "requires"),
+                    (("name", "version", "name"), "tests"),
+                    (("name", "name"), "version"),
+                    (("def requires", "name"), "tests"),
+                    (("version", "requires"), "tests"),
+                ),
+            ),
+            "path-parts": _Case(
+                "split_path_asunder",
+                _parts,
+                (
+                    ("",),
+                    (_PATH_SEPARATOR,),
+                    ("file",),
+                    ("a/b",),
+                    ("a/b/", False),
+                    ("a/../b", False),
+                    ("a/../b", True),
+                    ("/a//b/./c",),
+                    ("//host/foo",),
+                ),
+            ),
+            "repository-guess": _Case(
+                "_guess_repository_from_symlinks",
+                _repository,
+                (
+                    ("", "", ""),
+                    ("one", "", ""),
+                    ("", "one", ""),
+                    ("one", "one", ""),
+                    ("one", "two", ""),
+                    ("one", "", "package"),
+                    ("one", "", "readlink"),
+                    ("", "one", "repo"),
+                ),
+            ),
+        }
+    )
 
 
 def _move(
@@ -89,14 +207,6 @@ def _move(
     )
 
 
-@dataclasses.dataclass(eq=False)
-class _Name:
-    """Two equal spellings can refer to different syntax nodes."""
-
-    value: str
-    parent: SimpleNamespace = dataclasses.field(repr=False)
-
-
 def _replacement(
     _events: Mock, words: tuple[str, ...], parts: tuple[str, ...], reverse: bool
 ) -> "_Prepared":
@@ -134,10 +244,6 @@ def _expand(events: Mock, *args: str) -> "_Prepared":
     )
 
     return args, {"os": SimpleNamespace(path=path, walk=events.walk)}, None
-
-
-class _NoGitRepository(Exception):
-    """The caller can distinguish a missing repository from a network failure."""
 
 
 def _docs(
@@ -233,106 +339,6 @@ def _repository(events: Mock, folder: str, file: str, failure: str) -> "_Prepare
     )
 
 
-_CASES = types.MappingProxyType(
-    {
-        "move-options": _Case(
-            "parse_arguments",
-            _move,
-            (
-                ((), "", False),
-                (("a",), "from", True),
-                (("a", "b", "a"), "from", False),
-                (("a",), "unknown", False),
-                (("a",), "from,unknown", True),
-                (("a", "missing", "b"), "from", True),
-            ),
-        ),
-        "replacement-span": _Case(
-            "get_replacement_indices",
-            _replacement,
-            (
-                ((), (), False),
-                (("a",), (), False),
-                (("a",), ("b",), False),
-                (("a", "b"), ("a",), False),
-                (("a", "b", "c"), ("a", "d", "c"), False),
-                (("a", "b"), ("a", "b"), True),
-                (("a", "a"), ("a", "a"), False),
-                (("a",), ("a", "b"), False),
-            ),
-        ),
-        "expand-paths": _Case(
-            "expand_paths",
-            _expand,
-            (
-                ("file",),
-                ("file", "/bad"),
-                ("missing", "/src"),
-                ("x/../test.py", "/src"),
-                ("/src",),
-                ("/src/empty",),
-                ("/src/readme", "/bad"),
-                ("/absent",),
-            ),
-        ),
-        "has-documentation": _Case(
-            "has_documentation",
-            _docs,
-            (
-                (False, True, "", "", False),
-                (False, False, "", "", True),
-                (True, True, "", "", False),
-                (True, True, "repo", "", False),
-                (False, False, "repo", "remote", True),
-                (True, False, "repo", "remote", False),
-                (False, False, "repo", "offline", True),
-            ),
-        ),
-        "nearest-node": _Case(
-            "_find_nearest_node_index",
-            _node,
-            (
-                ((), "name"),
-                ((), "unknown"),
-                ((), "tests"),
-                (("unrelated",), "requires"),
-                (("name", "version", "name"), "tests"),
-                (("name", "name"), "version"),
-                (("def requires", "name"), "tests"),
-                (("version", "requires"), "tests"),
-            ),
-        ),
-        "path-parts": _Case(
-            "split_path_asunder",
-            _parts,
-            (
-                ("",),
-                (_PATH_SEPARATOR,),
-                ("file",),
-                ("a/b",),
-                ("a/b/", False),
-                ("a/../b", False),
-                ("a/../b", True),
-                ("/a//b/./c",),
-                ("//host/foo",),
-            ),
-        ),
-        "repository-guess": _Case(
-            "_guess_repository_from_symlinks",
-            _repository,
-            (
-                ("", "", ""),
-                ("one", "", ""),
-                ("", "one", ""),
-                ("one", "one", ""),
-                ("one", "two", ""),
-                ("one", "", "package"),
-                ("one", "", "readlink"),
-                ("", "one", "repo"),
-            ),
-        ),
-    }
-)
 
 
 def _observe(
@@ -357,7 +363,7 @@ def _observe(
 
 def _check(slug: str, source: str) -> int:
     """Execute an inspected module and raise on the first mismatch with its original."""
-    case = _CASES[slug]
+    case = _case_table()[slug]
     reference = _ROOT / slug / "source.py"
     original = compile(reference.read_bytes(), str(reference), "exec")
     tree = ast.parse(source)

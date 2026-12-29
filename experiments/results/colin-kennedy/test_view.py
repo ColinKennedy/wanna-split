@@ -44,20 +44,6 @@ _LEAVE_ALONE = frozenset(
 )
 
 
-def _menu_ids(page: Page) -> tuple[str, ...]:
-    """Read the actual menu in navigation order, including duplicate entries."""
-    return tuple(
-        page.locator("#menu .item").evaluate_all("rows => rows.map(r => r.dataset.id)")
-    )
-
-
-def _preview_calls(page: Page) -> tuple[str, ...]:
-    """Read the proposed replacements in caller order, ignoring indentation."""
-    return tuple(
-        line.strip() for line in page.locator(".preview .txt").all_text_contents()
-    )
-
-
 class ViewerTests(unittest.TestCase):
     """Exercise the controls the reader sees without executing any displayed Python."""
 
@@ -1097,6 +1083,20 @@ class ViewerTests(unittest.TestCase):
                     self.assertIn("Behavior differs", page.inner_text("main"))
                     self.assertIn("wanna-split-guided", page.inner_text(".pair"))
                     self.assertIn("Pass 2", page.inner_text("main"))
+
+
+def _menu_ids(page: Page) -> tuple[str, ...]:
+    """Read the actual menu in navigation order, including duplicate entries."""
+    return tuple(
+        page.locator("#menu .item").evaluate_all("rows => rows.map(r => r.dataset.id)")
+    )
+
+
+def _preview_calls(page: Page) -> tuple[str, ...]:
+    """Read the proposed replacements in caller order, ignoring indentation."""
+    return tuple(
+        line.strip() for line in page.locator(".preview .txt").all_text_contents()
+    )
 
 
 if __name__ == "__main__":

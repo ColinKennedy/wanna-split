@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import functools
 import hashlib
 import json
 import unittest
@@ -13,31 +14,6 @@ from typing import Protocol, TypedDict, cast
 _REVISIONS = Path(__file__).parent / "results" / "colin-kennedy" / "revisions.json"
 
 
-def _read_versions() -> tuple[str, str, str]:
-    """Read the original and both rewrites."""
-    (pair,) = json.loads(_REVISIONS.read_bytes())["trials"]["ce577d"]
-    source = pair["baselineRequest"].removeprefix(
-        "revise this function for readability\n\n"
-    )
-    texts = source, pair["versions"]["unaided"], pair["versions"]["guided"]
-
-    return texts
-
-
-def _reviewed_programs() -> tuple[CodeType, ...]:
-    """Run only the three copies reviewed with the gallery, never a fresh model reply."""
-    texts = _read_versions()
-
-    if tuple(hashlib.sha256(text.encode()).hexdigest() for text in texts) != (
-        "492546d64a121939e726a66f1d115b15a7c9d815b9ce58233dec3cc6abbb4db5",
-        "1d47e033284cac924bde07988a51fc19ec5bb8f36596d81aa35add3df45887cc",
-        "e1e4d99c6af8df942a55940cbea06a55608da4065ef05628173003b292251ddc",
-    ):
-        raise ValueError("Review the menu_path examples before executing them.")
-
-    return tuple(compile(text, "menu_path.py", "exec") for text in texts)
-
-
 @dataclass(frozen=True)
 class Case:
     """One menu lookup to replay."""
@@ -47,39 +23,6 @@ class Case:
     action: str
     error: str | None = None
     triggered: str | None = None
-
-
-_CASES = (
-    Case("invalid action first", "missing", "File", "open", "ValueError"),
-    Case("missing reference", "missing", "", "check", "KeyError"),
-    Case("no segments", None, " >  >> ", "trigger"),
-    Case("empty direct", "file", "", "check"),
-    Case("empty bar", "empty", "", "list"),
-    Case("no roots", "empty", "File", "list", "ValueError"),
-    Case("bar title", "bar", "F&ILE", "trigger"),
-    Case("popup owner", "popup", "File > Open", "check"),
-    Case("root check", None, "File", "check"),
-    Case("no items", None, "Edit", "list"),
-    Case("missing root", None, "Save", "trigger", "ValueError"),
-    Case("missing item", "file", "Save", "check", "ValueError"),
-    Case("missing nested", "bar", "File > Export > EPS", "list", "ValueError"),
-    Case("duplicate first wins", "file", "OPEN", "trigger", triggered="open"),
-    Case("direct list fallback", "file", "Open", "list"),
-    Case("direct check", "file", "Open", "check"),
-    Case("unicode casefold", None, "File > STRASSE", "trigger", triggered="street"),
-    Case("sibling after leaf", None, "File > Open > Straße", "check"),
-    Case("disabled", "file", "Delete", "trigger", "ValueError"),
-    Case("disabled check", "file", "Delete", "check"),
-    Case("separator", "file", "&", "trigger", "ValueError"),
-    Case("submenu list", "file", "Export", "list"),
-    Case("submenu check", "file", "Export", "check"),
-    Case("submenu trigger", "file", "Export", "trigger"),
-    Case("scalar submenu", "file", "Odd", "trigger"),
-    Case("deep toggle", None, "  fILE >> &export > png > ", "trigger", triggered="png"),
-    Case("deep list", "bar", "File > Export > PNG", "list"),
-    Case("direct deep check", "file", "Export > PNG", "check"),
-    Case("nested menu title", "file", "More > About", "check"),
-)
 
 
 class Injected(Exception):
@@ -135,31 +78,6 @@ class Item:
         return {"title": self.title, "text": self.text}[name]
 
 
-def _menu_tree(record: _Record) -> tuple[Item, Item]:
-    """Give File duplicate labels and nested menus, and leave Edit empty."""
-    export = Item("export", record, "Export", items=(Item("png", record, text="PNG"),))
-    file = Item(
-        "file",
-        record,
-        " &File ",
-        items=(
-            Item("open", record, text="&Open"),
-            Item("duplicate", record, text="OPEN"),
-            Item("separator", record),
-            Item("disabled", record, text="Delete"),
-            Item("street", record, text="Straße"),
-            Item("link", record, text="E&xport", sub=export),
-            Item("odd", record, text="Odd", sub="scalar"),
-            Item(
-                "more", record, "Help", "More", (Item("about", record, text="About"),)
-            ),
-        ),
-    )
-    edit = Item("edit", record, "&Edit", items=())
-
-    return file, edit
-
-
 class MenuHost:
     """Act as the registry and record the effects of one menu_path request."""
 
@@ -199,7 +117,7 @@ class MenuHost:
         """Record the root lookup."""
         self.record("root", receiver is self, ref)
 
-        if ref is not None:
+        if isinstance(ref, str):
             obj = receiver.resolve_or_raise(ref)
 
             if obj.key in ("file", "popup"):
@@ -313,33 +231,6 @@ class MenuHost:
         return cast("_MenuPath", scope["menu_path"])
 
 
-def _call_menu(case: Case, code: CodeType, host: MenuHost) -> _Outcome:
-    """Run the snippet and keep its reply or error."""
-    menu_path = host.load_menu_path(code)
-
-    try:
-        result = menu_path(host.quick, host, case.ref, case.path, case.action)
-    except (ValueError, KeyError, Injected) as error:
-        outcome: _Outcome = {"error": type(error).__name__, "args": error.args}
-    else:
-        outcome = {"result": result}
-
-    return outcome
-
-
-def _probe(code: CodeType, case: Case, failure: int | None) -> _Outcome:
-    """Capture the reply or error and all effects up to that point."""
-    host = MenuHost(failure)
-    outcome = _call_menu(case, code, host)
-
-    return {
-        **outcome,
-        "calls": host.calls,
-        "triggers": host.triggers,
-        "checked": sorted(host.checked),
-    }
-
-
 class MenuPathTests(unittest.TestCase):
     """Verify what the client sees, including any partial state on failure."""
 
@@ -348,7 +239,7 @@ class MenuPathTests(unittest.TestCase):
         original, unaided, guided = _reviewed_programs()
         checks = 0
 
-        for case in _CASES:
+        for case in _all_cases():
             normal = _probe(original, case, None)
             self.assertEqual(normal.get("error"), case.error, case.name)
             self.assertEqual(
@@ -380,6 +271,121 @@ class MenuPathTests(unittest.TestCase):
 
         (trial,) = json.loads(_REVISIONS.read_bytes())["trials"]["ce577d"]
         self.assertEqual(checks, trial["checks"])
+
+
+@functools.cache
+def _all_cases() -> tuple[Case, ...]:
+    """The menu lookups to replay."""
+    return (
+        Case("invalid action first", "missing", "File", "open", "ValueError"),
+        Case("missing reference", "missing", "", "check", "KeyError"),
+        Case("no segments", None, " >  >> ", "trigger"),
+        Case("empty direct", "file", "", "check"),
+        Case("empty bar", "empty", "", "list"),
+        Case("no roots", "empty", "File", "list", "ValueError"),
+        Case("bar title", "bar", "F&ILE", "trigger"),
+        Case("popup owner", "popup", "File > Open", "check"),
+        Case("root check", None, "File", "check"),
+        Case("no items", None, "Edit", "list"),
+        Case("missing root", None, "Save", "trigger", "ValueError"),
+        Case("missing item", "file", "Save", "check", "ValueError"),
+        Case("missing nested", "bar", "File > Export > EPS", "list", "ValueError"),
+        Case("duplicate first wins", "file", "OPEN", "trigger", triggered="open"),
+        Case("direct list fallback", "file", "Open", "list"),
+        Case("direct check", "file", "Open", "check"),
+        Case("unicode casefold", None, "File > STRASSE", "trigger", triggered="street"),
+        Case("sibling after leaf", None, "File > Open > Straße", "check"),
+        Case("disabled", "file", "Delete", "trigger", "ValueError"),
+        Case("disabled check", "file", "Delete", "check"),
+        Case("separator", "file", "&", "trigger", "ValueError"),
+        Case("submenu list", "file", "Export", "list"),
+        Case("submenu check", "file", "Export", "check"),
+        Case("submenu trigger", "file", "Export", "trigger"),
+        Case("scalar submenu", "file", "Odd", "trigger"),
+        Case("deep toggle", None, "  fILE >> &export > png > ", "trigger", triggered="png"),
+        Case("deep list", "bar", "File > Export > PNG", "list"),
+        Case("direct deep check", "file", "Export > PNG", "check"),
+        Case("nested menu title", "file", "More > About", "check"),
+    )
+
+
+def _read_versions() -> tuple[str, str, str]:
+    """Read the original and both rewrites."""
+    (pair,) = json.loads(_REVISIONS.read_bytes())["trials"]["ce577d"]
+    source = pair["baselineRequest"].removeprefix(
+        "revise this function for readability\n\n"
+    )
+    texts = source, pair["versions"]["unaided"], pair["versions"]["guided"]
+
+    return texts
+
+
+def _reviewed_programs() -> tuple[CodeType, ...]:
+    """Run only the three copies reviewed with the gallery, never a fresh model reply."""
+    texts = _read_versions()
+
+    if tuple(hashlib.sha256(text.encode()).hexdigest() for text in texts) != (
+        "492546d64a121939e726a66f1d115b15a7c9d815b9ce58233dec3cc6abbb4db5",
+        "1d47e033284cac924bde07988a51fc19ec5bb8f36596d81aa35add3df45887cc",
+        "e1e4d99c6af8df942a55940cbea06a55608da4065ef05628173003b292251ddc",
+    ):
+        raise ValueError("Review the menu_path examples before executing them.")
+
+    return tuple(compile(text, "menu_path.py", "exec") for text in texts)
+
+
+
+
+def _menu_tree(record: _Record) -> tuple[Item, Item]:
+    """Give File duplicate labels and nested menus, and leave Edit empty."""
+    export = Item("export", record, "Export", items=(Item("png", record, text="PNG"),))
+    file = Item(
+        "file",
+        record,
+        " &File ",
+        items=(
+            Item("open", record, text="&Open"),
+            Item("duplicate", record, text="OPEN"),
+            Item("separator", record),
+            Item("disabled", record, text="Delete"),
+            Item("street", record, text="Straße"),
+            Item("link", record, text="E&xport", sub=export),
+            Item("odd", record, text="Odd", sub="scalar"),
+            Item(
+                "more", record, "Help", "More", (Item("about", record, text="About"),)
+            ),
+        ),
+    )
+    edit = Item("edit", record, "&Edit", items=())
+
+    return file, edit
+
+
+def _call_menu(case: Case, code: CodeType, host: MenuHost) -> _Outcome:
+    """Run the snippet and keep its reply or error."""
+    menu_path = host.load_menu_path(code)
+
+    try:
+        result = menu_path(host.quick, host, case.ref, case.path, case.action)
+    except (ValueError, KeyError, Injected) as error:
+        outcome: _Outcome = {"error": type(error).__name__, "args": error.args}
+    else:
+        outcome = {"result": result}
+
+    return outcome
+
+
+def _probe(code: CodeType, case: Case, failure: int | None) -> _Outcome:
+    """Capture the reply or error and all effects up to that point."""
+    host = MenuHost(failure)
+    outcome = _call_menu(case, code, host)
+
+    return {
+        **outcome,
+        "calls": host.calls,
+        "triggers": host.triggers,
+        "checked": sorted(host.checked),
+    }
 
 
 if __name__ == "__main__":

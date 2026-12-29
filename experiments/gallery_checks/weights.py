@@ -1,11 +1,12 @@
 """Compare reviewed minimal_branching edits using observable graph operations."""
 
+import functools
 from collections.abc import Iterable, Iterator
 from types import CodeType, SimpleNamespace
 from typing import NamedTuple, Protocol, cast
 
 # test_rewrites reads these through whichever module a comparison names.
-__all__ = ("CASES", "observe")
+__all__ = ("all_cases", "observe")
 
 _MISSING = object()
 
@@ -23,29 +24,6 @@ class _Case(NamedTuple):
     partition: str | None = None
 
 
-CASES = (
-    _Case("empty", (), nodes=0),
-    _Case("isolates", ()),
-    _Case("singleton", (0,), nodes=2),
-    _Case("ties", (5, 5, 5)),
-    _Case("missing", (_MISSING, _MISSING), default=-3),
-    _Case("mixed", (-7, 0, 9, _MISSING)),
-    _Case(
-        "custom",
-        (-2.5, _MISSING, 4.5),
-        attr="cost",
-        default=0.25,
-        preserve_attrs=True,
-        partition="gate",
-    ),
-    _Case("invalid", (2, None)),
-    _Case("empty result", (5, -3), "empty"),
-    # Stress the caller's assumptions about the collaborator.
-    _Case("same graph", (-4, 2), "same"),
-    _Case("shared attributes", (2, 7, -1), "shared"),
-    _Case("modified input", (3, 6), "mutate"),
-    _Case("missing result weight", (9, 1), "omit", default=4),
-)
 
 
 class _Observation(NamedTuple):
@@ -70,6 +48,34 @@ class _Branching(Protocol):
         preserve_attrs: bool = ...,
         partition: str | None = ...,
     ) -> object: ...
+
+
+@functools.cache
+def all_cases() -> tuple[_Case, ...]:
+    """The graphs that both rewrites must handle alike."""
+    return (
+        _Case("empty", (), nodes=0),
+        _Case("isolates", ()),
+        _Case("singleton", (0,), nodes=2),
+        _Case("ties", (5, 5, 5)),
+        _Case("missing", (_MISSING, _MISSING), default=-3),
+        _Case("mixed", (-7, 0, 9, _MISSING)),
+        _Case(
+            "custom",
+            (-2.5, _MISSING, 4.5),
+            attr="cost",
+            default=0.25,
+            preserve_attrs=True,
+            partition="gate",
+        ),
+        _Case("invalid", (2, None)),
+        _Case("empty result", (5, -3), "empty"),
+        # Stress the caller's assumptions about the collaborator.
+        _Case("same graph", (-4, 2), "same"),
+        _Case("shared attributes", (2, 7, -1), "shared"),
+        _Case("modified input", (3, 6), "mutate"),
+        _Case("missing result weight", (9, 1), "omit", default=4),
+    )
 
 
 def observe(program: CodeType, case: _Case, fail_at: int = 0) -> _Observation:

@@ -22,23 +22,6 @@ else:
     import fresh_sample
 
 
-def _function(size: int) -> str:
-    """Repeat a name and pad the body with lines that should not count."""
-    return (
-        'def read():\n    """Read the next value."""\n\n    # Skip padding.\n'
-        + "    advance()\n" * (size - 1)
-        + "    return value\n"
-    )
-
-
-def _finding(name: str, *lines: int) -> cli_report.Finding:
-    """Represent each alternative as one single-line extraction."""
-    return {
-        "function": name,
-        "plans": [[{"start": line, "end": line}] for line in lines],
-    }
-
-
 class FreshSampleTests(unittest.TestCase):
     """The fresh sample survey, run in a temporary folder."""
     def setUp(self) -> None:
@@ -64,14 +47,14 @@ class FreshSampleTests(unittest.TestCase):
     def test_second_batch_is_disjoint_and_preserves_the_first_selection(self) -> None:
         """A rerun on eight new projects leaves the original review material alone."""
         self.assertTrue(
-            {p.name for p in fresh_sample._SECOND}.isdisjoint(
-                p.name for p in fresh_sample._SURVEY_PROJECTS
+            {p.name for p in fresh_sample._second_batch()}.isdisjoint(
+                p.name for p in fresh_sample._survey_batch()
             )
         )
         original = self.work / "sample.json"
         original.write_bytes(b"frozen")
 
-        for project in fresh_sample._SECOND:
+        for project in fresh_sample._second_batch():
             self._source(project, "".join(map(_function, (12, 19, 20, 34, 35, 60))))
 
         fresh_sample._main(("--batch", "second"))
@@ -80,13 +63,13 @@ class FreshSampleTests(unittest.TestCase):
         self.assertEqual(len(selected), 48)
         self.assertEqual(len({row["rank"] for row in selected}), 48)
 
-        for project in fresh_sample._SECOND:
+        for project in fresh_sample._second_batch():
             self.assertEqual(sum(row["project"] == project.name for row in selected), 6)
 
     def test_third_batch_samples_new_projects_and_leaves_batch_two_alone(self) -> None:
         """The third batch uses new projects and keeps batch two."""
-        earlier = fresh_sample._SURVEY_PROJECTS + fresh_sample._SECOND
-        latest = fresh_sample._THIRD
+        earlier = fresh_sample._survey_batch() + fresh_sample._second_batch()
+        latest = fresh_sample._third_batch()
         self.assertEqual(len({project.name for project in latest}), 16)
         self.assertTrue({p.name for p in latest}.isdisjoint(p.name for p in earlier))
         second = self.work / "second" / "sample.json"
@@ -105,7 +88,7 @@ class FreshSampleTests(unittest.TestCase):
         """Rank within each band first. Only the separate review admits extra flags."""
         sizes = (11, 12, 14, 16, 19, 20, 24, 30, 34, 35, 44, 50, 60, 61)
 
-        for project in fresh_sample._PROJECTS:
+        for project in fresh_sample._first_batch():
             self._source(project, "".join(map(_function, sizes)))
 
         fresh_sample._main(())
@@ -124,7 +107,7 @@ class FreshSampleTests(unittest.TestCase):
         plans: dict[str, list[list[cli_report.OperationReport]]] = {row.rank: [] for row in candidates}
         expected = frozenset(chosen)
 
-        for project in fresh_sample._PROJECTS:
+        for project in fresh_sample._first_batch():
             rows = tuple(row for row in candidates if row.project == project.name)
             self.assertEqual(tuple(row.size for row in rows), sizes[1:-1])
             ranked = sorted(rows, key=lambda row: row.rank)
@@ -146,7 +129,7 @@ class FreshSampleTests(unittest.TestCase):
 
     def test_second_batch_keeps_changed_plans_outside_the_sample(self) -> None:
         """Reproduce the extra blind packet for a new and a withdrawn recommendation."""
-        project = fresh_sample._SECOND[0]
+        project = fresh_sample._second_batch()[0]
         self._source(
             project, "".join(map(_function, (12, 14, 15, 16, 17, 19, 20, 34, 35, 60)))
         )
@@ -173,7 +156,7 @@ class FreshSampleTests(unittest.TestCase):
         binary.write_bytes(b"binary")
 
         with (
-            mock.patch.object(fresh_sample, "_SECOND", (project,)),
+            mock.patch.object(fresh_sample, "_second_batch", return_value=(project,)),
             mock.patch.object(fresh_sample, "_plans", side_effect=(after, before)),
         ):
             fresh_sample._main(
@@ -196,7 +179,7 @@ class FreshSampleTests(unittest.TestCase):
 
     def test_package_and_scope_exclusions(self) -> None:
         """Skip test and vendor files, async functions and local definitions."""
-        project = fresh_sample._PROJECTS[0]
+        project = fresh_sample._first_batch()[0]
         source = _function(12)
         nested = textwrap.indent(source, "    ")
         path = self._source(
@@ -225,7 +208,7 @@ class FreshSampleTests(unittest.TestCase):
 
     def test_same_named_definitions(self) -> None:
         """A finding for the second read must leave the first one quiet."""
-        project = fresh_sample._PROJECTS[0]
+        project = fresh_sample._first_batch()[0]
         path = self._source(project, _function(12) * 2)
         first, second = fresh_sample._examples(project)
         finding = _finding("read", second.hi, second.hi - 1)
@@ -254,7 +237,7 @@ class FreshSampleTests(unittest.TestCase):
 
     def _write_sources(self) -> pathlib.Path:
         """Write one project with repeated names and several quiet ones."""
-        first, *others = fresh_sample._SURVEY_PROJECTS
+        first, *others = fresh_sample._survey_batch()
         path = self._source(
             first,
             "raise AssertionError('never import')\n"
@@ -327,7 +310,7 @@ class FreshSampleTests(unittest.TestCase):
                 fresh_sample._main((*args, *flags))
                 self.assertCountEqual(
                     (call.args[0] for call in fetch.call_args_list),
-                    fresh_sample._SURVEY_PROJECTS if flags else (),
+                    fresh_sample._survey_batch() if flags else (),
                 )
 
         self.assertFalse((self.work / "sample.json").exists())
@@ -346,7 +329,7 @@ class FreshSampleTests(unittest.TestCase):
 
     def _report_unknown_line(self) -> Sequence[object]:
         """Report a finding on a line that has no definition."""
-        project = fresh_sample._SURVEY_PROJECTS[0]
+        project = fresh_sample._survey_batch()[0]
         path = self._source(project, "def read(): pass\n")
         report = [{"file": str(path), "findings": [_finding("read", 2)]}]
 
@@ -378,6 +361,23 @@ class FreshSampleTests(unittest.TestCase):
                     fresh_sample._main(args)
 
                 self.assertEqual(error.exception.code, 2)
+
+
+def _function(size: int) -> str:
+    """Repeat a name and pad the body with lines that should not count."""
+    return (
+        'def read():\n    """Read the next value."""\n\n    # Skip padding.\n'
+        + "    advance()\n" * (size - 1)
+        + "    return value\n"
+    )
+
+
+def _finding(name: str, *lines: int) -> cli_report.Finding:
+    """Represent each alternative as one single-line extraction."""
+    return {
+        "function": name,
+        "plans": [[{"start": line, "end": line}] for line in lines],
+    }
 
 
 if __name__ == "__main__":

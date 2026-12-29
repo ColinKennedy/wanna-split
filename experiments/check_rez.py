@@ -17,6 +17,15 @@ class _Function(Protocol):
     def __call__(self, *args: object) -> object: ...
 
 
+class _Package:
+    """Stand in for a hashable Rez package in trace comparisons."""
+
+    name = "x"
+
+    def __repr__(self) -> str:
+        return "Package(x)"
+
+
 def _inputs(
     case: str, flags: tuple[bool, ...], events: Mock
 ) -> tuple[str, tuple[object, ...], dict[str, object]]:
@@ -139,15 +148,6 @@ def _inputs(
     )
 
 
-class _Package:
-    """Stand in for a hashable Rez package in trace comparisons."""
-
-    name = "x"
-
-    def __repr__(self) -> str:
-        return "Package(x)"
-
-
 def observe(
     path: pathlib.Path, case: str, flags: tuple[bool, ...]
 ) -> tuple[object, ...]:
@@ -186,7 +186,7 @@ def check(case: str, run: pathlib.Path | None = None) -> None:
     directory = ROOT / case
     paths = [directory / "source.py"]
 
-    if run is not None:
+    if run:
         if (run / "source.py").read_text() != paths[0].read_text():
             raise ValueError("Source changed since generation")
 

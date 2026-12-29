@@ -45,6 +45,9 @@ _CONFIRM_SHARE = 0.4
 _NAMELESS = re.compile(r"Name the result with '# inline: (\w+) =>")
 
 
+_Member = tuple[ast.Module | ast.ClassDef, ast.FunctionDef]
+
+
 @dataclasses.dataclass(frozen=True)
 class _Sample:
     """One function with its helpers expanded, and as the author left it."""
@@ -56,7 +59,30 @@ class _Sample:
     expected: tuple[tuple[int, int], ...]
 
 
-_Member = tuple[ast.Module | ast.ClassDef, ast.FunctionDef]
+class _Substitute(ast.NodeTransformer):
+    """Write arguments and results the way the caller spells them."""
+
+    def __init__(self, values: dict[str, ast.expr]) -> None:
+        self._values = values
+
+    def visit_Name(self, node: ast.Name) -> ast.expr:
+        """Replace a parameter or rename a local."""
+        value = self._values.get(node.id)
+
+        if value is None:
+            return node
+
+        if isinstance(value, ast.Name):
+            return ast.Name(value.id, node.ctx)
+
+        return copy.deepcopy(value)
+
+    def visit_ExceptHandler(self, node: ast.ExceptHandler) -> ast.AST:
+        """Rename ``except ... as name``, which is a plain string in the tree."""
+        value = self._values.get(node.name or "")
+        node.name = value.id if isinstance(value, ast.Name) else node.name
+
+        return self.generic_visit(node)
 
 
 def _body(function: ast.FunctionDef) -> list[ast.stmt]:
@@ -103,32 +129,6 @@ def _write_reference(
     nodes.extend(helper for _, helper in helpers)
 
     return "\n".join([*notes, "\n\n\n".join(map(ast.unparse, nodes)), ""])
-
-
-class _Substitute(ast.NodeTransformer):
-    """Write arguments and results the way the caller spells them."""
-
-    def __init__(self, values: dict[str, ast.expr]) -> None:
-        self._values = values
-
-    def visit_Name(self, node: ast.Name) -> ast.expr:
-        """Replace a parameter or rename a local."""
-        value = self._values.get(node.id)
-
-        if value is None:
-            return node
-
-        if isinstance(value, ast.Name):
-            return ast.Name(value.id, node.ctx)
-
-        return copy.deepcopy(value)
-
-    def visit_ExceptHandler(self, node: ast.ExceptHandler) -> ast.AST:
-        """Rename ``except ... as name``, which is a plain string in the tree."""
-        value = self._values.get(node.name or "")
-        node.name = value.id if isinstance(value, ast.Name) else node.name
-
-        return self.generic_visit(node)
 
 
 def _is_plain(value: ast.expr) -> bool:

@@ -265,6 +265,48 @@ class WritingTests(unittest.TestCase):
         )
 
 
+class CaseTests(unittest.TestCase):
+    """Run the recovery cases, which only talk to fakes."""
+
+    def test_faults(self) -> None:
+        """Every dropped name is noticed, and nothing slips past the static check."""
+        counts: collections.Counter[tuple[str, str]] = collections.Counter()
+
+        with concurrent.futures.ProcessPoolExecutor(8) as pool:
+            for found, missed in pool.map(_try_faults, recovery_cases()):
+                counts.update(found)
+                self.assertEqual(missed, ())
+
+        for kind in ("input", "output"):
+            self.assertEqual(counts[kind, "static"], counts[kind, "tried"])
+
+        for kind in ("input", "output", "shift", "swap"):
+            with self.subTest(kind):
+                self.assertGreater(counts[kind, "behavior"], 0)
+
+        self.assertGreater(counts["shift", "static"], 0)
+
+    def test_author_ranges(self) -> None:
+        """Every range that an author chose can move without a change."""
+        outcome = check_extraction._check_boundaries()
+        self.assertGreater(outcome.total, 0)
+        self.assertEqual((outcome.failures, outcome.refusals), ((), ()))
+
+    def test_suggestions(self) -> None:
+        """So can every range that wanna-split suggests, with the interface it reports."""
+        outcome = check_extraction._check_suggestions(_CLI)
+        self.assertEqual((outcome.failures, outcome.refusals), ((), ()))
+        paths = tuple(
+            ROOT / case / name
+            for case in recovery_cases()
+            for name in ("source.py", "reference.py")
+        )
+
+        for suggestion in extract.suggest(_CLI, paths):
+            with self.subTest(path=suggestion.path):
+                self.assertEqual(extract._check(suggestion), ())
+
+
 def _sabotage(
     operation: Operation,
 ) -> collections.abc.Iterator[tuple[str, Operation]]:
@@ -344,48 +386,6 @@ def _try_faults(case: str) -> tuple[collections.Counter[tuple[str, str]], tuple[
             missed.append(f"{case} {kind} {text}: {difference}")
 
     return counts, tuple(missed)
-
-
-class CaseTests(unittest.TestCase):
-    """Run the recovery cases, which only talk to fakes."""
-
-    def test_faults(self) -> None:
-        """Every dropped name is noticed, and nothing slips past the static check."""
-        counts: collections.Counter[tuple[str, str]] = collections.Counter()
-
-        with concurrent.futures.ProcessPoolExecutor(8) as pool:
-            for found, missed in pool.map(_try_faults, recovery_cases()):
-                counts.update(found)
-                self.assertEqual(missed, ())
-
-        for kind in ("input", "output"):
-            self.assertEqual(counts[kind, "static"], counts[kind, "tried"])
-
-        for kind in ("input", "output", "shift", "swap"):
-            with self.subTest(kind):
-                self.assertGreater(counts[kind, "behavior"], 0)
-
-        self.assertGreater(counts["shift", "static"], 0)
-
-    def test_author_ranges(self) -> None:
-        """Every range that an author chose can move without a change."""
-        outcome = check_extraction._check_boundaries()
-        self.assertGreater(outcome.total, 0)
-        self.assertEqual((outcome.failures, outcome.refusals), ((), ()))
-
-    def test_suggestions(self) -> None:
-        """So can every range that wanna-split suggests, with the interface it reports."""
-        outcome = check_extraction._check_suggestions(_CLI)
-        self.assertEqual((outcome.failures, outcome.refusals), ((), ()))
-        paths = tuple(
-            ROOT / case / name
-            for case in recovery_cases()
-            for name in ("source.py", "reference.py")
-        )
-
-        for suggestion in extract.suggest(_CLI, paths):
-            with self.subTest(path=suggestion.path):
-                self.assertEqual(extract._check(suggestion), ())
 
 
 if __name__ == "__main__":

@@ -14,6 +14,7 @@ version](documentation/designs/releases.md) and commit the updated lockfile.
 - `cargo clippy --all-targets -- -D warnings`
 - `cargo test`
 - `ruff check .`
+- `colint .`, after `deadcode` and `privata` pass
 - `cargo run --release --locked -p wanna-split -- .`
 - `make-space check .`
 - `python .github/scripts/run_privata.py` (runs `privata` from `privatable`)

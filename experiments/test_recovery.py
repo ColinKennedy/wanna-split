@@ -17,23 +17,6 @@ from inline import CASES, ROOT, inline, recovery_cases
 from structure import _compare
 
 
-def _analyze(sources: tuple[str, ...]) -> tuple[list[cli_report.Finding], ...]:
-    """Lint exactly the bytes produced by the inliner, with one start of Cargo."""
-    with tempfile.TemporaryDirectory() as folder:
-        paths = tuple(
-            pathlib.Path(folder) / f"inlined_{index}.py"
-            for index in range(len(sources))
-        )
-
-        for path, source in zip(paths, sources, strict=True):
-            path.write_text(source, encoding="utf8")
-
-        command = ("cargo", "run", "--quiet", "-p", "wanna-split", "--", "--json")
-        report = cli_report.lint((*command, *paths))
-
-    return tuple(file["findings"] for file in report)
-
-
 class BoundaryTests(unittest.TestCase):
     """Compare exact outer ranges and flag extra suggestions as well as misses."""
 
@@ -101,6 +84,23 @@ class BoundaryTests(unittest.TestCase):
         for case, findings in zip(CASES, _analyze(callers), strict=True):
             with self.subTest(case=case):
                 self.assertEqual(findings, [])
+
+
+def _analyze(sources: tuple[str, ...]) -> tuple[list[cli_report.Finding], ...]:
+    """Lint exactly the bytes produced by the inliner, with one start of Cargo."""
+    with tempfile.TemporaryDirectory() as folder:
+        paths = tuple(
+            pathlib.Path(folder) / f"inlined_{index}.py"
+            for index in range(len(sources))
+        )
+
+        for path, source in zip(paths, sources, strict=True):
+            path.write_text(source, encoding="utf8")
+
+        command = ("cargo", "run", "--quiet", "-p", "wanna-split", "--", "--json")
+        report = cli_report.lint((*command, *paths))
+
+    return tuple(file["findings"] for file in report)
 
 
 if __name__ == "__main__":

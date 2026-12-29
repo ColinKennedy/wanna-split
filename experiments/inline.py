@@ -61,92 +61,6 @@ class _Choices:
     result: str | None
 
 
-def recovery_cases() -> tuple[str, ...]:
-    """Find every case whose original boundaries are known."""
-    return tuple(sorted(path.parent.name for path in ROOT.glob("*/expected.json")))
-
-
-def _read_directives(reference: str, helper: str) -> tuple[dict[str, str], str | None]:
-    """Collect the renamed locals and result that the directives choose."""
-    renamed = {}
-    result = None
-
-    for name, local, chosen in _DIRECTIVE.findall(reference):
-        if name != helper:
-            continue
-
-        if local:
-            renamed[local] = chosen
-        else:
-            result = chosen
-
-    return renamed, result
-
-
-def _read_choices(reference: str, helper: str) -> _Choices:
-    """Collect the comments that name locals and results of ``helper``."""
-    renamed, result = _read_directives(reference, helper)
-
-    return _Choices(renamed, result)
-
-
-def _children(node: ast.AST) -> tuple[ast.AST, ...]:
-    return tuple(ast.iter_child_nodes(node))
-
-
-def inspect_names(function: ast.FunctionDef) -> _Names:
-    """Separate a function's own names from the globals it reads.
-
-    Comprehensions, lambdas and nested functions keep their variables to
-    themselves. Those can neither clash with the caller nor count as globals.
-    """
-    bound = {node.arg for node in ast.walk(function.args) if isinstance(node, ast.arg)}
-    loaded: set[str] = set()
-
-    def visit(node: ast.AST, hidden: frozenset[str]) -> None:
-        if isinstance(node, _COMPREHENSIONS):
-            hidden = hidden | {
-                item.id
-                for generator in node.generators
-                for item in ast.walk(generator.target)
-                if isinstance(item, ast.Name)
-            }
-
-        if isinstance(node, ast.Lambda):
-            hidden = hidden | {
-                item.arg for item in ast.walk(node.args) if isinstance(item, ast.arg)
-            }
-
-        if isinstance(node, ast.FunctionDef):
-            bound.add(node.name)
-            loaded.update(inspect_names(node).free - hidden)
-
-            return
-
-        if isinstance(node, ast.Name) and node.id not in hidden:
-            (loaded if isinstance(node.ctx, ast.Load) else bound).add(node.id)
-
-        if isinstance(node, ast.ExceptHandler) and node.name:
-            bound.add(node.name)
-
-        if isinstance(node, (ast.MatchAs, ast.MatchStar)) and node.name:
-            bound.add(node.name)
-
-        if isinstance(node, ast.ClassDef):
-            bound.add(node.name)
-
-        if isinstance(node, ast.alias):
-            bound.add(node.asname or node.name.split(".")[0])
-
-        for child in _children(node):
-            visit(child, hidden)
-
-    for statement in function.body:
-        visit(statement, frozenset())
-
-    return _Names(frozenset(bound), frozenset(loaded - bound))
-
-
 class _Rename(ast.NodeTransformer):
     """Apply the names chosen in ``reference.py`` to a copy of a helper."""
 
@@ -170,90 +84,6 @@ class _Rename(ast.NodeTransformer):
         node.name = self._names.get(node.name, node.name) if node.name else None
 
         return self.generic_visit(node)
-
-
-def _returns(node: ast.AST | list[ast.stmt]) -> bool:
-    """Check for a ``return`` that belongs to the helper itself."""
-    if isinstance(node, list):
-        return any(map(_returns, node))
-
-    if isinstance(node, SCOPES):
-        return False
-
-    return isinstance(node, ast.Return) or any(map(_returns, _children(node)))
-
-
-def _breaks(node: ast.AST) -> bool:
-    """Check for a ``break`` that would leave the loop around ``node``."""
-    if isinstance(node, (*_LOOPS, *SCOPES)):
-        # A loop's ``else`` runs outside of it, so its ``break`` is ours.
-        return any(map(_breaks, getattr(node, "orelse", ())))
-
-    return isinstance(node, ast.Break) or any(map(_breaks, _children(node)))
-
-
-def _is_endless(node: ast.stmt) -> bool:
-    return (
-        isinstance(node, ast.While)
-        and isinstance(node.test, ast.Constant)
-        and bool(node.test.value)
-        and not any(map(_breaks, node.body))
-    )
-
-
-def _ends(body: list[ast.stmt]) -> bool:
-    """Check that no path carries on to the statement after ``body``."""
-    if not body:
-        return False
-
-    last = body[-1]
-
-    if isinstance(last, ast.If):
-        return _ends(last.body) and _ends(last.orelse)
-
-    if isinstance(last, ast.With):
-        return _ends(last.body)
-
-    if isinstance(last, ast.Try):
-        main = _ends(last.orelse) or _ends(last.body)
-        handled = all(_ends(handler.body) for handler in last.handlers)
-
-        return _ends(last.finalbody) or (main and handled)
-
-    if isinstance(last, ast.Match):
-        return _is_exhaustive(last) and all(_ends(case.body) for case in last.cases)
-
-    return isinstance(last, _TERMINATORS) or _is_endless(last)
-
-
-def _is_exhaustive(node: ast.Match) -> bool:
-    last = node.cases[-1]
-
-    return (
-        last.guard is None
-        and isinstance(last.pattern, ast.MatchAs)
-        and last.pattern.pattern is None
-    )
-
-
-def _negate(test: ast.expr) -> ast.expr:
-    """Write the opposite of a condition the way a person would."""
-    if isinstance(test, ast.UnaryOp) and isinstance(test.op, ast.Not):
-        return test.operand
-
-    if isinstance(test, ast.Compare) and len(test.ops) == 1:
-        opposites = {
-            ast.Is: ast.IsNot,
-            ast.IsNot: ast.Is,
-            ast.In: ast.NotIn,
-            ast.NotIn: ast.In,
-        }
-        opposite = opposites.get(type(test.ops[0]))
-
-        if opposite:
-            return ast.Compare(test.left, [opposite()], test.comparators)
-
-    return ast.UnaryOp(ast.Not(), test)
 
 
 class _Returns:
@@ -460,86 +290,6 @@ class _Returns:
         return [node]
 
 
-def _blocks(statement: ast.stmt) -> list[list[ast.stmt]]:
-    """List every suite of a compound statement, to edit in place."""
-    blocks = [
-        getattr(statement, field)
-        for field in ("body", "orelse", "finalbody")
-        if isinstance(getattr(statement, field, None), list)
-    ]
-    blocks.extend(handler.body for handler in getattr(statement, "handlers", ()))
-    blocks.extend(case.body for case in getattr(statement, "cases", ()))
-
-    return blocks
-
-
-def called_name(node: ast.AST) -> str | None:
-    """Name the helper behind ``_find()``, ``self._find()`` or ``cls._find()``."""
-    if not isinstance(node, ast.Call):
-        return None
-
-    function = node.func
-
-    if isinstance(function, ast.Name):
-        return function.id
-
-    if (
-        isinstance(function, ast.Attribute)
-        and isinstance(function.value, ast.Name)
-        and function.value.id in ("self", "cls")
-    ):
-        return function.attr
-
-    return None
-
-
-def _first_call(
-    statement: ast.stmt, helpers: dict[str, ast.FunctionDef]
-) -> ast.Call | None:
-    """Find a helper call that can run just before the rest of ``statement``.
-
-    Moving it earlier is only safe if nothing else happens first and if the
-    statement always gets to it. ``a and _find()`` may never call the helper.
-    """
-    if isinstance(
-        statement, (ast.If, ast.Match, ast.Return, ast.Expr, ast.Assign, ast.AugAssign)
-    ):
-        expression = getattr(statement, "test", None) or getattr(
-            statement, "subject", None
-        )
-        expression = expression or getattr(statement, "value", None)
-    elif isinstance(statement, ast.For):
-        expression = statement.iter
-    else:
-        return None
-
-    def visit(node: ast.AST | None) -> tuple[ast.Call | None, bool]:
-        """Return the call, and whether something with an effect came first."""
-        if node is None or isinstance(node, (ast.Name, ast.Constant)):
-            return None, False
-
-        if called_name(node) in helpers:
-            return typing.cast("ast.Call", node), False
-
-        if isinstance(node, (*_COMPREHENSIONS, ast.Lambda)):
-            return None, True
-
-        ordered = _children(node)
-
-        if isinstance(node, (ast.BoolOp, ast.IfExp)):
-            ordered = (node.test,) if isinstance(node, ast.IfExp) else (node.values[0],)
-
-        for child in ordered:
-            found, blocked = visit(child)
-
-            if found or blocked:
-                return found, blocked
-
-        return None, isinstance(node, (ast.Call, ast.Subscript, ast.BoolOp, ast.IfExp))
-
-    return visit(expression)[0]
-
-
 class _Replace(ast.NodeTransformer):
     """Swap one call for the name that now holds its result."""
 
@@ -740,6 +490,253 @@ class _Inliner:
         ]
 
 
+def recovery_cases() -> tuple[str, ...]:
+    """Find every case whose original boundaries are known."""
+    return tuple(sorted(path.parent.name for path in ROOT.glob("*/expected.json")))
+
+
+def _read_directives(reference: str, helper: str) -> tuple[dict[str, str], str | None]:
+    """Collect the renamed locals and result that the directives choose."""
+    renamed = {}
+    result = None
+
+    for name, local, chosen in _DIRECTIVE.findall(reference):
+        if name != helper:
+            continue
+
+        if local:
+            renamed[local] = chosen
+        else:
+            result = chosen
+
+    return renamed, result
+
+
+def _read_choices(reference: str, helper: str) -> _Choices:
+    """Collect the comments that name locals and results of ``helper``."""
+    renamed, result = _read_directives(reference, helper)
+
+    return _Choices(renamed, result)
+
+
+def _children(node: ast.AST) -> tuple[ast.AST, ...]:
+    return tuple(ast.iter_child_nodes(node))
+
+
+def inspect_names(function: ast.FunctionDef) -> _Names:
+    """Separate a function's own names from the globals it reads.
+
+    Comprehensions, lambdas and nested functions keep their variables to
+    themselves. Those can neither clash with the caller nor count as globals.
+    """
+    bound = {node.arg for node in ast.walk(function.args) if isinstance(node, ast.arg)}
+    loaded: set[str] = set()
+
+    def visit(node: ast.AST, hidden: frozenset[str]) -> None:
+        if isinstance(node, _COMPREHENSIONS):
+            hidden = hidden | {
+                item.id
+                for generator in node.generators
+                for item in ast.walk(generator.target)
+                if isinstance(item, ast.Name)
+            }
+
+        if isinstance(node, ast.Lambda):
+            hidden = hidden | {
+                item.arg for item in ast.walk(node.args) if isinstance(item, ast.arg)
+            }
+
+        if isinstance(node, ast.FunctionDef):
+            bound.add(node.name)
+            loaded.update(inspect_names(node).free - hidden)
+
+            return
+
+        if isinstance(node, ast.Name) and node.id not in hidden:
+            (loaded if isinstance(node.ctx, ast.Load) else bound).add(node.id)
+
+        if isinstance(node, ast.ExceptHandler) and node.name:
+            bound.add(node.name)
+
+        if isinstance(node, (ast.MatchAs, ast.MatchStar)) and node.name:
+            bound.add(node.name)
+
+        if isinstance(node, ast.ClassDef):
+            bound.add(node.name)
+
+        if isinstance(node, ast.alias):
+            bound.add(node.asname or node.name.split(".")[0])
+
+        for child in _children(node):
+            visit(child, hidden)
+
+    for statement in function.body:
+        visit(statement, frozenset())
+
+    return _Names(frozenset(bound), frozenset(loaded - bound))
+
+
+def _returns(node: ast.AST | list[ast.stmt]) -> bool:
+    """Check for a ``return`` that belongs to the helper itself."""
+    if isinstance(node, list):
+        return any(map(_returns, node))
+
+    if isinstance(node, SCOPES):
+        return False
+
+    return isinstance(node, ast.Return) or any(map(_returns, _children(node)))
+
+
+def _breaks(node: ast.AST) -> bool:
+    """Check for a ``break`` that would leave the loop around ``node``."""
+    if isinstance(node, (*_LOOPS, *SCOPES)):
+        # A loop's ``else`` runs outside of it, so its ``break`` is ours.
+        return any(map(_breaks, getattr(node, "orelse", ())))
+
+    return isinstance(node, ast.Break) or any(map(_breaks, _children(node)))
+
+
+def _is_endless(node: ast.stmt) -> bool:
+    return (
+        isinstance(node, ast.While)
+        and isinstance(node.test, ast.Constant)
+        and bool(node.test.value)
+        and not any(map(_breaks, node.body))
+    )
+
+
+def _ends(body: list[ast.stmt]) -> bool:
+    """Check that no path carries on to the statement after ``body``."""
+    if not body:
+        return False
+
+    last = body[-1]
+
+    if isinstance(last, ast.If):
+        return _ends(last.body) and _ends(last.orelse)
+
+    if isinstance(last, ast.With):
+        return _ends(last.body)
+
+    if isinstance(last, ast.Try):
+        main = _ends(last.orelse) or _ends(last.body)
+        handled = all(_ends(handler.body) for handler in last.handlers)
+
+        return _ends(last.finalbody) or (main and handled)
+
+    if isinstance(last, ast.Match):
+        return _is_exhaustive(last) and all(_ends(case.body) for case in last.cases)
+
+    return isinstance(last, _TERMINATORS) or _is_endless(last)
+
+
+def _is_exhaustive(node: ast.Match) -> bool:
+    last = node.cases[-1]
+
+    return (
+        last.guard is None
+        and isinstance(last.pattern, ast.MatchAs)
+        and last.pattern.pattern is None
+    )
+
+
+def _negate(test: ast.expr) -> ast.expr:
+    """Write the opposite of a condition the way a person would."""
+    if isinstance(test, ast.UnaryOp) and isinstance(test.op, ast.Not):
+        return test.operand
+
+    if isinstance(test, ast.Compare) and len(test.ops) == 1:
+        opposites = {
+            ast.Is: ast.IsNot,
+            ast.IsNot: ast.Is,
+            ast.In: ast.NotIn,
+            ast.NotIn: ast.In,
+        }
+        opposite = opposites.get(type(test.ops[0]))
+
+        if opposite:
+            return ast.Compare(test.left, [opposite()], test.comparators)
+
+    return ast.UnaryOp(ast.Not(), test)
+
+
+def _blocks(statement: ast.stmt) -> list[list[ast.stmt]]:
+    """List every suite of a compound statement, to edit in place."""
+    blocks = [
+        getattr(statement, field)
+        for field in ("body", "orelse", "finalbody")
+        if isinstance(getattr(statement, field, None), list)
+    ]
+    blocks.extend(handler.body for handler in getattr(statement, "handlers", ()))
+    blocks.extend(case.body for case in getattr(statement, "cases", ()))
+
+    return blocks
+
+
+def called_name(node: ast.AST) -> str | None:
+    """Name the helper behind ``_find()``, ``self._find()`` or ``cls._find()``."""
+    function = node.func if isinstance(node, ast.Call) else None
+
+    if isinstance(function, ast.Name):
+        return function.id
+
+    if (
+        isinstance(function, ast.Attribute)
+        and isinstance(function.value, ast.Name)
+        and function.value.id in ("self", "cls")
+    ):
+        return function.attr
+
+    return None
+
+
+def _first_call(
+    statement: ast.stmt, helpers: dict[str, ast.FunctionDef]
+) -> ast.Call | None:
+    """Find a helper call that can run just before the rest of ``statement``.
+
+    Moving it earlier is only safe if nothing else happens first and if the
+    statement always gets to it. ``a and _find()`` may never call the helper.
+    """
+    if isinstance(
+        statement, (ast.If, ast.Match, ast.Return, ast.Expr, ast.Assign, ast.AugAssign)
+    ):
+        expression = getattr(statement, "test", None) or getattr(
+            statement, "subject", None
+        )
+        expression = expression or getattr(statement, "value", None)
+    elif isinstance(statement, ast.For):
+        expression = statement.iter
+    else:
+        return None
+
+    def visit(node: ast.AST | None) -> tuple[ast.Call | None, bool]:
+        """Return the call, and whether something with an effect came first."""
+        if not node or isinstance(node, (ast.Name, ast.Constant)):
+            return None, False
+
+        if called_name(node) in helpers:
+            return typing.cast("ast.Call", node), False
+
+        if isinstance(node, (*_COMPREHENSIONS, ast.Lambda)):
+            return None, True
+
+        ordered = _children(node)
+
+        if isinstance(node, (ast.BoolOp, ast.IfExp)):
+            ordered = (node.test,) if isinstance(node, ast.IfExp) else (node.values[0],)
+
+        for child in ordered:
+            found, blocked = visit(child)
+
+            if found or blocked:
+                return found, blocked
+
+        return None, isinstance(node, (ast.Call, ast.Subscript, ast.BoolOp, ast.IfExp))
+
+    return visit(expression)[0]
+
+
 def _drop_docstring(function: ast.FunctionDef) -> None:
     if ast.get_docstring(function, clean=False) is not None:
         function.body = function.body[1:]
@@ -812,9 +809,8 @@ def _locate_groups(
 def inline(reference: str) -> tuple[str, dict[str, list[int]]]:
     """Expand each helper and give the inclusive lines that its body fills.
 
-    Raises:
-        Unsupported: If a rewrite would change behavior, or needs a name that
-            ``reference`` does not provide.
+    A rewrite that would change behavior, or that needs a name that ``reference``
+    does not provide, ends in ``Unsupported``.
     """
     module = ast.parse(reference)
     (_, caller), *helpers = list_functions(module)

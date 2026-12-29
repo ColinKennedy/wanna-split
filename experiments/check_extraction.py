@@ -29,6 +29,14 @@ _Plan = tuple[extract.Operation, ...]
 _FLAGS = tuple(itertools.product((False, True), repeat=3))
 
 
+class _Outcome(typing.NamedTuple):
+    """How many programs were tried, which ones differ and what never moved."""
+
+    total: int
+    failures: tuple[str, ...]
+    refusals: tuple[str, ...] = ()
+
+
 def _observe_flags(
     case: str, path: pathlib.Path, flags: tuple[bool, ...]
 ) -> tuple[object, ...]:
@@ -94,14 +102,6 @@ def _find_differences(
             )
 
     return tuple(differences)
-
-
-class _Outcome(typing.NamedTuple):
-    """How many programs were tried, which ones differ and what never moved."""
-
-    total: int
-    failures: tuple[str, ...]
-    refusals: tuple[str, ...] = ()
 
 
 def _join(outcomes: collections.abc.Iterable[_Outcome]) -> _Outcome:

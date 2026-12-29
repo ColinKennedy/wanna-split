@@ -34,6 +34,31 @@ class _Candidate(Protocol):
     ) -> tuple[dict[str, object] | None, object]: ...
 
 
+class LocatorTests(unittest.TestCase):
+    """The simplest rewrite of the locator case."""
+    def test_each_strategy_preserves_results_and_failed_lookups(self) -> None:
+        """Each strategy keeps its results and failed lookups."""
+        (pair,) = json.loads(_REVISIONS.read_bytes())["trials"]["d56976"]
+        original, *rewrites = _reviewed_programs(pair)
+        checks = 0
+
+        for strategy, value in _CASES:
+            calls, _, _ = _observe(original, strategy, value)
+
+            for failure in range(len(calls) + 1):
+                with self.subTest(strategy=strategy, value=value, failure=failure):
+                    expected = _observe(original, strategy, value, failure)
+
+                    for program in rewrites:
+                        self.assertEqual(
+                            _observe(program, strategy, value, failure), expected
+                        )
+
+                    checks += 1
+
+        self.assertEqual(checks, pair["checks"])
+
+
 def _read_versions(pair: "_Trial") -> tuple[str, str, str]:
     """Take the original and both rewrites from a trial."""
     prompt = pair["baselineRequest"]
@@ -97,28 +122,3 @@ def _observe(
     fields = None if locator is None else tuple(locator.items())
 
     return tuple(calls), fields, why
-
-
-class LocatorTests(unittest.TestCase):
-    """The simplest rewrite of the locator case."""
-    def test_each_strategy_preserves_results_and_failed_lookups(self) -> None:
-        """Each strategy keeps its results and failed lookups."""
-        (pair,) = json.loads(_REVISIONS.read_bytes())["trials"]["d56976"]
-        original, *rewrites = _reviewed_programs(pair)
-        checks = 0
-
-        for strategy, value in _CASES:
-            calls, _, _ = _observe(original, strategy, value)
-
-            for failure in range(len(calls) + 1):
-                with self.subTest(strategy=strategy, value=value, failure=failure):
-                    expected = _observe(original, strategy, value, failure)
-
-                    for program in rewrites:
-                        self.assertEqual(
-                            _observe(program, strategy, value, failure), expected
-                        )
-
-                    checks += 1
-
-        self.assertEqual(checks, pair["checks"])

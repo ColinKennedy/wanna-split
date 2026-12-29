@@ -1,11 +1,12 @@
 """Compare the reviewed merge edits at constructor and callback boundaries."""
 
+import functools
 from collections.abc import Callable, Sequence
 from types import CodeType, SimpleNamespace
 from typing import NamedTuple, cast
 
 # test_rewrites reads these through whichever module a comparison names.
-__all__ = ("CASES", "observe")
+__all__ = ("all_cases", "observe")
 
 
 class _Case(NamedTuple):
@@ -18,14 +19,6 @@ class _Case(NamedTuple):
     copy_on_store: bool = False
 
 
-CASES = (
-    _Case("both", 1, 2),
-    _Case("first", 1, 0),
-    _Case("second", 0, 2),
-    _Case("neither", 0, 0),
-    _Case("empty", 1, 2, empty=True),
-)
-_COPYING_SETTER = _Case("copying setter", 1, 2, copy_on_store=True)
 
 
 class _Observation(NamedTuple):
@@ -42,16 +35,6 @@ class _Injected(RuntimeError):
     pass
 
 
-def _freeze(value: object) -> object:
-    if isinstance(value, SimpleNamespace):
-        return tuple((key, _freeze(item)) for key, item in vars(value).items())
-
-    if isinstance(value, (tuple, list)):
-        return tuple(map(_freeze, value))
-
-    return value
-
-
 class _CopyingTable(SimpleNamespace):
     """A separate sensitivity check for replacing a local alias with a field read."""
 
@@ -60,6 +43,34 @@ class _CopyingTable(SimpleNamespace):
             value = list(cast("list[object]", value))
 
         super().__setattr__(name, value)
+
+
+@functools.cache
+def all_cases() -> tuple[_Case, ...]:
+    """The inputs that both rewrites must handle alike."""
+    return (
+        _Case("both", 1, 2),
+        _Case("first", 1, 0),
+        _Case("second", 0, 2),
+        _Case("neither", 0, 0),
+        _Case("empty", 1, 2, empty=True),
+    )
+
+
+@functools.cache
+def _copying_setter() -> _Case:
+    """An input whose setter stores a copy."""
+    return _Case("copying setter", 1, 2, copy_on_store=True)
+
+
+def _freeze(value: object) -> object:
+    if isinstance(value, SimpleNamespace):
+        return tuple((key, _freeze(item)) for key, item in vars(value).items())
+
+    if isinstance(value, (tuple, list)):
+        return tuple(map(_freeze, value))
+
+    return value
 
 
 def observe(program: CodeType, case: _Case, fail_at: int = 0) -> _Observation:
