@@ -828,8 +828,8 @@ class ViewerTests(unittest.TestCase):
                 self.assertIn("Study · no split", page.inner_text(".stack"))
                 self.assertEqual(page.locator(".op").count(), 0)
 
-    def test_menu_walk_replaces_only_the_lookup_in_the_current_caller(self) -> None:
-        """Only the menu lookup is replaced in the caller."""
+    def _preview_menu_walk(self) -> Page:
+        """Preview the replacement and check the caller it shows."""
         page = self.open_case("ce577d", _SIZES[0])
         highlighted = page.locator(".ln.hi1")
         self.assertEqual(highlighted.count(), 28)
@@ -846,6 +846,12 @@ class ViewerTests(unittest.TestCase):
         self.assertNotIn("candidates", caller)
         page.select_option("#layer", "study")
         self.assertEqual(highlighted.count(), 0)
+
+        return page
+
+    def test_menu_walk_replaces_only_the_lookup_in_the_current_caller(self) -> None:
+        """Only the menu lookup is replaced in the caller."""
+        page = self._preview_menu_walk()
         self.assertIn("Study · no split", page.inner_text(".stack"))
         page.click("#compare")
         page.click("#caller")

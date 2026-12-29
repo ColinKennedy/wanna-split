@@ -147,18 +147,18 @@ def _statement_lines(path: pathlib.Path) -> frozenset[int]:
     )
 
 
-def _check(case: str) -> None:
-    """Compare every scenario of a case and require them to run all of its code."""
-    directory = inline.ROOT / case
-    behavior = runpy.run_path(str(directory / "behavior.py"))
+def _replay(
+    behavior: dict[str, object], case: str, directory: pathlib.Path
+) -> "tuple[frozenset[int], set[_Observation]]":
+    """Require the source to behave like the reference in every scenario."""
     reached = _NO_LINES
     outcomes = set()
 
-    for scenario in behavior["SCENARIOS"]:
-        expected, _ = observe(
-            directory / "reference.py", behavior["prepare"], scenario
-        )
-        actual, lines = observe(directory / "source.py", behavior["prepare"], scenario)
+    prepare = typing.cast("_Prepare", behavior["prepare"])
+
+    for scenario in typing.cast("tuple[object, ...]", behavior["SCENARIOS"]):
+        expected, _ = observe(directory / "reference.py", prepare, scenario)
+        actual, lines = observe(directory / "source.py", prepare, scenario)
 
         if actual != expected:
             raise AssertionError(
@@ -173,7 +173,25 @@ def _check(case: str) -> None:
         reached |= lines
         outcomes.add(expected)
 
+    return reached, outcomes
+
+
+def _run_scenarios(
+    behavior: dict[str, object], case: str, directory: pathlib.Path
+) -> "tuple[frozenset[int], set[_Observation]]":
+    """Compare each scenario and collect the outcomes and the lines never reached."""
+    reached, outcomes = _replay(behavior, case, directory)
+
     missed = _statement_lines(directory / "source.py") - reached
+
+    return missed, outcomes
+
+
+def _check(case: str) -> None:
+    """Compare every scenario of a case and require them to run all of its code."""
+    directory = inline.ROOT / case
+    behavior = runpy.run_path(str(directory / "behavior.py"))
+    missed, outcomes = _run_scenarios(behavior, case, directory)
     code = (directory / "source.py").read_text(encoding="utf8").splitlines()
     texts = sorted(code[line - 1].strip() for line in missed)
 

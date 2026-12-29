@@ -12,7 +12,7 @@ import posixpath
 import types
 import unittest
 import urllib.parse
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from typing import Protocol, cast
 
 _ROOT = pathlib.Path(__file__).resolve().parent
@@ -211,6 +211,31 @@ def _observe(
         yield outcome, lists, tuple(events)
 
 
+def _count_matches(
+    pairs: Iterable[tuple[object, object]], slug: str
+) -> int:
+    """Count the scenarios and stop at the first difference."""
+    count = 0
+
+    for count, (expected, actual) in enumerate(pairs, 1):
+        if expected != actual:
+            raise AssertionError(
+                f"{slug} scenario {count} expected {expected!r}, got {actual!r}"
+            )
+
+    return count
+
+
+def _compare_scenarios(
+    candidate: "_Function", original: "_Function", slug: str
+) -> int:
+    """Require matching observations and count them."""
+    pairs = zip(_observe(slug, original), _observe(slug, candidate), strict=True)
+    count = _count_matches(pairs, slug)
+
+    return count
+
+
 def _check(slug: str, source: str) -> int:
     """Check one reviewed module and return the number of matching scenarios."""
     if slug not in _TARGETS:
@@ -225,14 +250,7 @@ def _check(slug: str, source: str) -> int:
             f"{slug} expected {inspect.signature(original)}, got {inspect.signature(candidate)}"
         )
 
-    pairs = zip(_observe(slug, original), _observe(slug, candidate), strict=True)
-    count = 0
-
-    for count, (expected, actual) in enumerate(pairs, 1):
-        if expected != actual:
-            raise AssertionError(
-                f"{slug} scenario {count} expected {expected!r}, got {actual!r}"
-            )
+    count = _compare_scenarios(candidate, original, slug)
 
     return count
 

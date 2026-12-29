@@ -90,3 +90,11 @@ extend-exclude = [
     "experiments/cases",
     "experiments/holdout/*/*/source.py",
 ]
+
+# CI runs the binary built from this checkout, never a released wanna-split.
+[tool.wanna-split]
+extend-exclude = [
+    "documentation/examples",
+    "experiments/cases",
+    "experiments/holdout/*/*/source.py",
+]

@@ -13,6 +13,28 @@ from regrade import _JUDGE, find_consensus, read_exact_text, read_votes
 class RegradeTests(unittest.TestCase):
     """Recreate both orders for one pair without needing the private run files."""
 
+    def _write_judgments(self, rubric: str) -> None:
+        """Save one judgment for each presentation order."""
+        for index, (a, b, letter) in enumerate(
+            (("baseline", "guided", "B"), ("guided", "baseline", "A"))
+        ):
+            verdict = {
+                "caller": letter,
+                "implementation": "tie",
+                "winner": letter,
+                "caller_reason": "clear",
+                "implementation_reason": "equal",
+                "reason": "clear",
+                "risk": "none",
+            }
+            record = {
+                "prompt": f"{rubric}\nOriginal\ninput\nA\n{a}\nB\n{b}",
+                "guided_first": bool(index),
+                "condition": "Review",
+                "response": {"result": json.dumps(verdict), "modelUsage": {_JUDGE: {}}},
+            }
+            (self.folder / f"1-2-{index}.json").write_bytes(json.dumps(record).encode())
+
     def setUp(self) -> None:
         """Record opposite presentation orders with the same overall preference."""
         directory = tempfile.TemporaryDirectory()
@@ -34,25 +56,7 @@ class RegradeTests(unittest.TestCase):
             "outcome": "guided",
         }
 
-        for index, (a, b, letter) in enumerate(
-            (("baseline", "guided", "B"), ("guided", "baseline", "A"))
-        ):
-            verdict = {
-                "caller": letter,
-                "implementation": "tie",
-                "winner": letter,
-                "caller_reason": "clear",
-                "implementation_reason": "equal",
-                "reason": "clear",
-                "risk": "none",
-            }
-            record = {
-                "prompt": f"{rubric}\nOriginal\ninput\nA\n{a}\nB\n{b}",
-                "guided_first": bool(index),
-                "condition": "Review",
-                "response": {"result": json.dumps(verdict), "modelUsage": {_JUDGE: {}}},
-            }
-            (self.folder / f"1-2-{index}.json").write_bytes(json.dumps(record).encode())
+        self._write_judgments(rubric)
 
     def test_decode(self) -> None:
         """The candidate letters change places but the guided candidate wins both."""

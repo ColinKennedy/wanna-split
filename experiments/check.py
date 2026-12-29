@@ -116,6 +116,16 @@ def _outcome(
     return type(result), result, tuple(calls)
 
 
+def _find_candidates(run: pathlib.Path) -> list[pathlib.Path]:
+    """List the reviewed candidates and require at least one."""
+    paths = sorted((run / "review").glob("*.py"))
+
+    if not paths:
+        raise SystemExit("No candidates")
+
+    return paths
+
+
 def _main(run: pathlib.Path, case: str) -> None:
     """Run only on inspected Python modules in a trusted directory."""
     name = {"alerts": "send_alerts", "booking": "reserve"}[case]
@@ -125,10 +135,7 @@ def _main(run: pathlib.Path, case: str) -> None:
         raise SystemExit("The fixture changed since generation")
 
     original = runpy.run_path(str(source))[name]
-    paths = sorted((run / "review").glob("*.py"))
-
-    if not paths:
-        raise SystemExit("No candidates")
+    paths = _find_candidates(run)
 
     for path in paths:
         candidate = runpy.run_path(str(path))[name]

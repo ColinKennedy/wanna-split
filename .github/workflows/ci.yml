@@ -137,3 +137,17 @@ jobs:
           python-version: "3.13"
       - run: python -m pip install make-space==0.1.0
       - run: make-space check .
+
+  wanna-split:
+    name: Wanna split
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install Rust
+        run: |
+          rustup toolchain install 1.99.0 --profile minimal --no-self-update
+          rustup default 1.99.0
+      # This repository checks itself with its own code, not a release.
+      - run: cargo run --release --locked -p wanna-split -- .

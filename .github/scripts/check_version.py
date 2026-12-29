@@ -37,10 +37,8 @@ def _numbers(version: str) -> tuple[int, ...]:
     return tuple(int(part) for part in version.split("."))
 
 
-def _main() -> None:
-    """Compare the proposed tree to the exact revision that received the change."""
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("base", help="Git revision before the pull request")
+def _compare_base(parser: argparse.ArgumentParser) -> tuple[str, str | None]:
+    """Read both versions for the base revision on the command line."""
     args = parser.parse_args()
 
     try:
@@ -48,6 +46,22 @@ def _main() -> None:
         current = _read_version(_MANIFEST.read_text(encoding="utf-8"))
     except (OSError, ValueError, subprocess.CalledProcessError) as error:
         raise SystemExit(str(error)) from error
+
+    return current, previous
+
+
+def _read_versions() -> tuple[str, str | None]:
+    """Read the proposed version and the one on the base revision."""
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("base", help="Git revision before the pull request")
+    current, previous = _compare_base(parser)
+
+    return current, previous
+
+
+def _main() -> None:
+    """Compare the proposed tree to the exact revision that received the change."""
+    current, previous = _read_versions()
 
     if previous is not None and _numbers(current) <= _numbers(previous):
         raise SystemExit(

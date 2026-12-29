@@ -106,12 +106,19 @@ def _module(source: str, function: str) -> dict[str, object]:
     }
 
 
-def _case(record: "_Record") -> dict[str, object]:
-    """Keep the source and findings visible even when no valid pair exists."""
+def _require_slug(record: "_Record") -> str:
+    """Accept only a slug that is safe to use in the page."""
     slug = record["slug"]
 
     if not re.fullmatch(r"[a-zA-Z0-9_.-]+", slug):
         raise ValueError(f"Invalid case slug {slug!r}")
+
+    return slug
+
+
+def _case(record: "_Record") -> dict[str, object]:
+    """Keep the source and findings visible even when no valid pair exists."""
+    slug = _require_slug(record)
 
     values = cast("dict[str, object]", record)
     case = {
@@ -162,14 +169,20 @@ def _case(record: "_Record") -> dict[str, object]:
     return case
 
 
-def _build(data: "_Data") -> str:
-    """Embed only display data, escaping every less-than sign in the JSON payload."""
+def _read_cases(data: "_Data") -> list[dict[str, object]]:
+    """Read the cases and require unique slugs."""
     cases = [_case(item) for item in data["cases"]]
 
     if not cases or len({item["slug"] for item in cases}) != len(cases):
         raise ValueError("Expected one or more unique cases")
 
-    settings = cast("dict[str, object]", data)
+    return cases
+
+
+def _serialize(
+    cases: list[dict[str, object]], settings: dict[str, object]
+) -> str:
+    """Add the license and escape the JSON for a script element."""
     report = {key: settings[key] for key in ("editor", "judge", "style")}
     report["cases"] = cases
     report["license"] = (_HERE.parent / "holdout" / "stdlib" / "LICENSE.txt").read_text(
@@ -178,13 +191,30 @@ def _build(data: "_Data") -> str:
     payload = json.dumps(report, ensure_ascii=False, separators=(",", ":")).replace(
         "<", "\\u003c"
     )
+
+    return payload
+
+
+def _encode_report(cases: list[dict[str, object]], data: "_Data") -> str:
+    """Encode the report so that it can sit inside a script element."""
+    settings = cast("dict[str, object]", data)
+    payload = _serialize(cases, settings)
+
+    return payload
+
+
+def _build(data: "_Data") -> str:
+    """Embed only display data, escaping every less-than sign in the JSON payload."""
+    cases = _read_cases(data)
+
+    payload = _encode_report(cases, data)
     template = (_HERE / "holdout_view.html.template").read_text(encoding="utf8")
 
     return template.replace("__DATA__", payload)
 
 
-def _main() -> None:
-    """Publish the report next to the input, or at a supplied output path."""
+def _read_report() -> tuple[Path, str]:
+    """Read the command line and build the page from its input."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--input", type=Path, default=_HERE / "holdout.json")
     parser.add_argument("--output", type=Path)
@@ -195,6 +225,13 @@ def _main() -> None:
         parser.error("Output must be different from input")
 
     report = _build(json.loads(args.input.read_text(encoding="utf-8-sig")))
+
+    return output, report
+
+
+def _main() -> None:
+    """Publish the report next to the input, or at a supplied output path."""
+    output, report = _read_report()
     output.write_text(report, encoding="utf8", newline="\n")
     print(f"Wrote {output}")
 

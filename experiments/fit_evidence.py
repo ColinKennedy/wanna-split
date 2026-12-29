@@ -80,26 +80,44 @@ class _Function:
     is_caller: bool
 
 
+def _run_evidence(paths: list[pathlib.Path], start: int) -> str:
+    """Run the example program on one batch."""
+    command = ("cargo", "run", "--quiet", "--release", "-p", "wanna-split")
+    files = map(str, paths[start : start + _FILES_PER_RUN])
+    output = subprocess.check_output(
+        (*command, "--example", "evidence", "--", *files), cwd=_ROOT, text=True
+    )
+
+    return output
+
+
+def _list_batch(
+    paths: list[pathlib.Path], start: int
+) -> tuple[list[str], list[str]]:
+    """Ask the example program for the facts about one batch of files."""
+    output = _run_evidence(paths, start)
+    header, *lines = output.splitlines()
+    names = json.loads(header)
+
+    return names, lines
+
+
 def _list_facts(paths: list[pathlib.Path]) -> tuple[list[str], list[_Survey]]:
     """Ask the planner about the first function of each file."""
     names: list[str] = []
     rows: list[_Survey] = []
 
     for start in range(0, len(paths), _FILES_PER_RUN):
-        command = ("cargo", "run", "--quiet", "--release", "-p", "wanna-split")
-        files = map(str, paths[start : start + _FILES_PER_RUN])
-        output = subprocess.check_output(
-            (*command, "--example", "evidence", "--", *files), cwd=_ROOT, text=True
-        )
-        header, *lines = output.splitlines()
-        names = json.loads(header)
+        names, lines = _list_batch(paths, start)
         rows.extend(map(json.loads, lines))
 
     return names, rows
 
 
-def _read(folders: list[pathlib.Path]) -> tuple[list[str], list[_Function]]:
-    """Read each function twice: with its helpers inlined and as it was."""
+def _index_entries(
+    folders: list[pathlib.Path],
+) -> dict[str, tuple[pathlib.Path, _Entry]]:
+    """Keep the first copy of each entry named by the indexes."""
     entries: dict[str, tuple[pathlib.Path, _Entry]] = {}
 
     for folder in folders:
@@ -110,6 +128,13 @@ def _read(folders: list[pathlib.Path]) -> tuple[list[str], list[_Function]]:
             path = folder.resolve() / f"{number:04}"
             entries.setdefault(entry["name"], (path, entry))
 
+    return entries
+
+
+def _read_functions(
+    entries: dict[str, tuple[pathlib.Path, _Entry]],
+) -> tuple[list[str], list[_Function]]:
+    """Read the facts about the source and caller of every entry."""
     names: list[str] = []
     functions: list[_Function] = []
 
@@ -138,6 +163,15 @@ def _read(folders: list[pathlib.Path]) -> tuple[list[str], list[_Function]]:
                     suffix == "caller",
                 )
             )
+
+    return names, functions
+
+
+def _read(folders: list[pathlib.Path]) -> tuple[list[str], list[_Function]]:
+    """Read each function twice: with its helpers inlined and as it was."""
+    entries = _index_entries(folders)
+
+    names, functions = _read_functions(entries)
 
     return names, functions
 
@@ -234,19 +268,31 @@ def _write(names: list[str], weights: _Floats) -> None:
     subprocess.check_call(("rustfmt", str(_WEIGHTS)))
 
 
-def _main() -> None:
-    """Print how well the weights carry over, and save them if asked to."""
+def _parse_arguments() -> argparse.Namespace:
+    """Read the command line."""
     parser = argparse.ArgumentParser(description=__doc__.split("\n", 1)[0])
     parser.add_argument("folders", type=pathlib.Path, nargs="+")
     parser.add_argument("--write", action="store_true")
     namespace = parser.parse_args()
-    names, functions = _read(namespace.folders)
+
+    return namespace
+
+
+def _report_bars(functions: list[_Function]) -> None:
+    """Fit each fold and report the scores near the current bar."""
     weights = [
         _fit([one for one in functions if _fold(one) != fold]) for fold in range(_FOLDS)
     ]
 
     for step in (-0.5, -0.25, 0, 0.25, 0.5):
         _report(functions, weights, _BAR + step)
+
+
+def _main() -> None:
+    """Print how well the weights carry over, and save them if asked to."""
+    namespace = _parse_arguments()
+    names, functions = _read(namespace.folders)
+    _report_bars(functions)
 
     if namespace.write:
         _write(names, _fit(functions))

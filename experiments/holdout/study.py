@@ -58,10 +58,8 @@ def _request_digest(out: Path) -> str:
     return hashlib.sha256(json.dumps(prompts).encode()).hexdigest()
 
 
-def verify_inputs(out: Path) -> Frozen:
-    """Require the same prompts even when replaying with a later linter build."""
-    frozen = cast("Frozen", _read(_LOCK))
-
+def _check_frozen(frozen: Frozen, out: Path) -> None:
+    """Require the settings, inputs and prompts that were frozen."""
     if _read(out / _LOCK.name) != frozen:
         raise ValueError("Run uses different settings")
 
@@ -76,6 +74,13 @@ def verify_inputs(out: Path) -> Frozen:
 
     if _request_digest(out) != (_HERE / "requests.sha256").read_text().strip():
         raise ValueError("The prompts differ from the frozen sample")
+
+
+def verify_inputs(out: Path) -> Frozen:
+    """Require the same prompts even when replaying with a later linter build."""
+    frozen = cast("Frozen", _read(_LOCK))
+
+    _check_frozen(frozen, out)
 
     return frozen
 
@@ -247,8 +252,8 @@ def _judge(trial: Path) -> bool:
     return False
 
 
-def _main() -> int:
-    """Keep all code execution separate from editing and anonymous judging."""
+def _parse_options() -> argparse.Namespace:
+    """Read the command line."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         "stage", choices=("preview", "generate", "check-reviewed", "judge")
@@ -256,6 +261,13 @@ def _main() -> int:
     parser.add_argument("--out", required=True, type=Path)
     parser.add_argument("--jobs", type=int, default=3)
     options = parser.parse_args()
+
+    return options
+
+
+def _main() -> int:
+    """Keep all code execution separate from editing and anonymous judging."""
+    options = _parse_options()
     out = options.out.resolve()
 
     if options.stage != "check-reviewed":

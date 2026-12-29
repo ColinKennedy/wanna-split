@@ -29,13 +29,27 @@ def _installed_binary(version: str) -> pathlib.Path:
     return binary
 
 
-def _archive(binary: pathlib.Path, version: str) -> None:
-    """Preserve the executable bit when unpacking on Linux and macOS."""
-    system = platform.system()
-    os_name = "macos" if system == "Darwin" else system.lower()
+def _platform_name(os_name: str, version: str) -> str:
+    """Finish the archive name with the processor."""
     machine = platform.machine().lower()
     cpu = {"amd64": "x86_64", "aarch64": "arm64"}.get(machine, machine)
     name = f"{_CLI}-{version}-{os_name}-{cpu}"
+
+    return name
+
+
+def _archive_name(system: str, version: str) -> str:
+    """Name the archive after the version, system and processor."""
+    os_name = "macos" if system == "Darwin" else system.lower()
+    name = _platform_name(os_name, version)
+
+    return name
+
+
+def _archive(binary: pathlib.Path, version: str) -> None:
+    """Preserve the executable bit when unpacking on Linux and macOS."""
+    system = platform.system()
+    name = _archive_name(system, version)
     folder = pathlib.Path("artifacts", "bin")
     folder.mkdir(parents=True, exist_ok=True)
 

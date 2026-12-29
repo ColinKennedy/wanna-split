@@ -94,6 +94,48 @@ def _snapshot(table: dict[str, object]) -> tuple[object, ...]:
     return getattr(table, "label", "copy"), fields
 
 
+class _MakeTable(Protocol):
+    def __call__(self, label: str, **fields: object) -> dict[str, object]: ...
+
+
+def _build_tables(
+    table: "_MakeTable", layout: str
+) -> tuple[dict[str, object], dict[str, object]]:
+    """Fill the tables and drop the version fields."""
+    project = table("project", name="demo", version="1.2.3")
+    poetry = (
+        project
+        if layout == "shared"
+        else table("poetry", version="", description="keep")
+    )
+    tool = table("tool", poetry=poetry)
+    root = table("root", project=project, tool=tool, untouched=True)
+
+    if layout in ("poetry-only", "neither"):
+        del project["version"]
+
+    if layout in ("project-only", "neither"):
+        del poetry["version"]
+
+    return root, tool
+
+
+def _build_document(table: "_MakeTable", layout: str) -> dict[str, object]:
+    """Fill the tables and drop the parts that the layout leaves out."""
+    root, tool = _build_tables(table, layout)
+
+    if layout == "no-project":
+        del root["project"]
+
+    if layout == "no-tool":
+        del root["tool"]
+
+    if layout == "no-poetry":
+        del tool["poetry"]
+
+    return root
+
+
 def _document(layout: str, record: "_Record") -> dict[str, object]:
     """Make fresh metadata with optional fields and a shared-table case."""
 
@@ -119,29 +161,7 @@ def _document(layout: str, record: "_Record") -> dict[str, object]:
     if layout == "empty":
         return Table("root")
 
-    project = Table("project", name="demo", version="1.2.3")
-    poetry = (
-        project
-        if layout == "shared"
-        else Table("poetry", version="", description="keep")
-    )
-    tool = Table("tool", poetry=poetry)
-    root = Table("root", project=project, tool=tool, untouched=True)
-
-    if layout in ("poetry-only", "neither"):
-        del project["version"]
-
-    if layout in ("project-only", "neither"):
-        del poetry["version"]
-
-    if layout == "no-project":
-        del root["project"]
-
-    if layout == "no-tool":
-        del root["tool"]
-
-    if layout == "no-poetry":
-        del tool["poetry"]
+    root = _build_document(Table, layout)
 
     return root
 
