@@ -137,7 +137,7 @@ class _Package:
         return "Package(x)"
 
 
-def _observe(
+def observe(
     path: pathlib.Path, case: str, flags: tuple[bool, ...]
 ) -> tuple[object, ...]:
     """Compare result, exception details and ordered external calls."""
@@ -168,9 +168,9 @@ def check(case: str, run: pathlib.Path | None = None) -> None:
             raise ValueError("Missing rewrites")
         paths.extend(reviews)
     for flags in itertools.product((False, True), repeat=3):
-        expected = _observe(directory / "reference.py", case, flags)
+        expected = observe(directory / "reference.py", case, flags)
         for path in paths:
-            actual = _observe(path, case, flags)
+            actual = observe(path, case, flags)
             if actual != expected:
                 raise AssertionError((path, flags, expected, actual))
 

@@ -6,6 +6,9 @@ from itertools import product
 from types import CodeType, MappingProxyType, SimpleNamespace
 from typing import Protocol, cast
 
+# test_rewrites reads these through whichever module a comparison names.
+__all__ = ("CASES", "observe")
+
 _BUILTINS = MappingProxyType(
     {
         "__build_class__": __build_class__,
@@ -18,7 +21,7 @@ _BUILTINS = MappingProxyType(
 
 
 @dataclass(frozen=True)
-class Case:
+class _Case:
     """Select command flags, document layout and optional observable fields."""
 
     request: str | None
@@ -43,17 +46,17 @@ _LAYOUTS = (
     "shared",
 )
 CASES = (
-    *(Case(request, short) for request, short in product((None, ""), _FLAGS)),
-    *(Case("minor", short, True, phase) for short, phase in product(_FLAGS, repeat=2)),
+    *(_Case(request, short) for request, short in product((None, ""), _FLAGS)),
+    *(_Case("minor", short, True, phase) for short, phase in product(_FLAGS, repeat=2)),
     *(
-        Case("patch", short, False, phase, layout)
+        _Case("patch", short, False, phase, layout)
         for short, phase, layout in product(_FLAGS, _FLAGS, _LAYOUTS)
     ),
 )
 
 
 @dataclass(frozen=True)
-class Observation:
+class _Observation:
     """Save ordered calls and state even on a partial failure."""
 
     outcome: tuple[object, ...]
@@ -63,7 +66,7 @@ class Observation:
     writes: tuple[tuple[object, ...], ...]
 
 
-class Injected(Exception):
+class _Injected(Exception):
     """Fail just before the selected callback takes effect."""
 
 
@@ -133,7 +136,7 @@ def _document(layout: str, record: "_Record") -> dict[str, object]:
     return root
 
 
-def observe(program: CodeType, case: Case, fail_at: int = 0) -> Observation:
+def observe(program: CodeType, case: _Case, fail_at: int = 0) -> _Observation:
     """Run one verified command with fresh inputs, retaining partial state on failure."""
     events: list[tuple[object, ...]] = []
     messages: list[str] = []
@@ -142,7 +145,7 @@ def observe(program: CodeType, case: Case, fail_at: int = 0) -> Observation:
     def record(*event: object) -> None:
         events.append(event)
         if len(events) == fail_at:
-            raise Injected(event[0])
+            raise _Injected(event[0])
 
     document = _document(case.layout, record)
     options = {
@@ -208,8 +211,8 @@ def observe(program: CodeType, case: Case, fail_at: int = 0) -> Observation:
     try:
         result = command.handle()
         outcome: tuple[object, ...] = ("return", type(result).__name__, result)
-    except Injected as error:
+    except _Injected as error:
         outcome = ("raise", type(error).__name__, str(error))
-    return Observation(
+    return _Observation(
         outcome, tuple(events), tuple(messages), _snapshot(document), tuple(writes)
     )

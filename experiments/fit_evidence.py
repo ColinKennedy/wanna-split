@@ -68,7 +68,7 @@ class _Entry(typing.TypedDict):
 
 
 @dataclasses.dataclass(frozen=True)
-class Function:
+class _Function:
     """The ranges that the planner allows in one function."""
 
     name: str
@@ -96,7 +96,7 @@ def _list_facts(paths: list[pathlib.Path]) -> tuple[list[str], list[_Survey]]:
     return names, rows
 
 
-def read(folders: list[pathlib.Path]) -> tuple[list[str], list[Function]]:
+def _read(folders: list[pathlib.Path]) -> tuple[list[str], list[_Function]]:
     """Read each function twice: with its helpers inlined and as it was."""
     entries: dict[str, tuple[pathlib.Path, _Entry]] = {}
     for folder in folders:
@@ -106,7 +106,7 @@ def read(folders: list[pathlib.Path]) -> tuple[list[str], list[Function]]:
             path = folder.resolve() / f"{number:04}"
             entries.setdefault(entry["name"], (path, entry))
     names: list[str] = []
-    functions: list[Function] = []
+    functions: list[_Function] = []
     for suffix in ("source", "caller"):
         paths = [
             path.with_name(f"{path.name}_{suffix}.py") for path, _ in entries.values()
@@ -119,7 +119,7 @@ def read(folders: list[pathlib.Path]) -> tuple[list[str], list[Function]]:
             expected = entry["expected"] if suffix == "source" else []
             ranges = tuple((row["start"], row["end"]) for row in rows)
             functions.append(
-                Function(
+                _Function(
                     entry["name"],
                     survey["lines"],
                     ranges,
@@ -132,7 +132,7 @@ def read(folders: list[pathlib.Path]) -> tuple[list[str], list[Function]]:
     return names, functions
 
 
-def fit(functions: list[Function]) -> _Floats:
+def _fit(functions: list[_Function]) -> _Floats:
     """Find the weights that put the author's ranges first in their function."""
     facts = numpy.concatenate([one.facts for one in functions])
     is_author = numpy.concatenate([one.is_author for one in functions])
@@ -163,13 +163,13 @@ def fit(functions: list[Function]) -> _Floats:
     return weights / scale
 
 
-def _fold(function: Function) -> int:
+def _fold(function: _Function) -> int:
     """Keep the functions of one module together."""
     module = function.name.rsplit(":", 1)[0]
     return hashlib.sha256(module.encode()).digest()[1] % _FOLDS
 
 
-def choose(function: Function, scores: _Floats) -> list[tuple[int, int]]:
+def _choose(function: _Function, scores: _Floats) -> list[tuple[int, int]]:
     """Pick the disjoint ranges with the highest total, as the planner does."""
     order = sorted(
         (at for at, score in enumerate(scores) if score > 0),
@@ -185,12 +185,12 @@ def choose(function: Function, scores: _Floats) -> list[tuple[int, int]]:
 
 
 def _report(
-    functions: list[Function], weights: list[_Floats], bar: float
+    functions: list[_Function], weights: list[_Floats], bar: float
 ) -> None:
     """Score each module with weights fitted on the other modules."""
     found = wrong = noisy = 0
     for one in functions:
-        picked = choose(one, one.facts @ weights[_fold(one)] + one.bonus - bar)
+        picked = _choose(one, one.facts @ weights[_fold(one)] + one.bonus - bar)
         wanted = {pair for pair, right in zip(one.ranges, one.is_author) if right}
         found += len(wanted.intersection(picked))
         wrong += len(set(picked) - wanted)
@@ -217,21 +217,21 @@ def _write(names: list[str], weights: _Floats) -> None:
     subprocess.check_call(("rustfmt", str(_WEIGHTS)))
 
 
-def main() -> None:
+def _main() -> None:
     """Print how well the weights carry over, and save them if asked to."""
     parser = argparse.ArgumentParser(description=__doc__.split("\n", 1)[0])
     parser.add_argument("folders", type=pathlib.Path, nargs="+")
     parser.add_argument("--write", action="store_true")
     namespace = parser.parse_args()
-    names, functions = read(namespace.folders)
+    names, functions = _read(namespace.folders)
     weights = [
-        fit([one for one in functions if _fold(one) != fold]) for fold in range(_FOLDS)
+        _fit([one for one in functions if _fold(one) != fold]) for fold in range(_FOLDS)
     ]
     for step in (-0.5, -0.25, 0, 0.25, 0.5):
         _report(functions, weights, _BAR + step)
     if namespace.write:
-        _write(names, fit(functions))
+        _write(names, _fit(functions))
 
 
 if __name__ == "__main__":
-    main()
+    _main()

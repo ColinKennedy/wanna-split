@@ -342,7 +342,7 @@ def _observe(
     return outcome, tuple(events.mock_calls), repr((args, state))
 
 
-def check(slug: str, source: str) -> int:
+def _check(slug: str, source: str) -> int:
     """Execute an inspected module and raise on the first mismatch with its original."""
     case = _CASES[slug]
     reference = _ROOT / slug / "source.py"

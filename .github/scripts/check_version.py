@@ -32,7 +32,7 @@ def _numbers(version: str) -> tuple[int, ...]:
     return tuple(int(part) for part in version.split("."))
 
 
-def main() -> None:
+def _main() -> None:
     """Compare the proposed tree to the exact revision that received the change."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("base", help="Git revision before the pull request")
@@ -51,4 +51,4 @@ def main() -> None:
 
 
 if __name__ == "__main__":
-    main()
+    _main()

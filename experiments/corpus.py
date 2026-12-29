@@ -46,7 +46,7 @@ _NAMELESS = re.compile(r"Name the result with '# inline: (\w+) =>")
 
 
 @dataclasses.dataclass(frozen=True)
-class Sample:
+class _Sample:
     """One function with its helpers expanded, and as the author left it."""
 
     name: str
@@ -190,7 +190,7 @@ def _own_nodes(function: ast.FunctionDef) -> list[ast.AST]:
     while pending:
         node = pending.pop()
         found.append(node)
-        if not isinstance(node, inline._SCOPES):
+        if not isinstance(node, inline.SCOPES):
             pending.extend(ast.iter_child_nodes(node))
     return found
 
@@ -217,14 +217,14 @@ def _blend(
     # Copying the owners as well would copy the whole module every time.
     caller, function = copy.deepcopy(entry[1]), copy.deepcopy(helper[1])
     (call,) = (
-        node for node in ast.walk(caller) if inline._called(node) == function.name
+        node for node in ast.walk(caller) if inline.called_name(node) == function.name
     )
     given = _match_arguments(function, cast("ast.Call", call))
     if given is None or any(
-        isinstance(node, inline._SCOPES) for node in ast.walk(ast.Module(function.body))
+        isinstance(node, inline.SCOPES) for node in ast.walk(ast.Module(function.body))
     ):
         return None
-    names = inline._inspect(function)
+    names = inline.inspect_names(function)
     stored = {
         node.id
         for node in ast.walk(function)
@@ -316,7 +316,7 @@ def _find_helpers(
 ) -> list["_Member"]:
     """List the functions that ``entry`` calls and that could be expanded."""
     owner, function = entry
-    calls = collections.Counter(map(inline._called, ast.walk(function)))
+    calls = collections.Counter(map(inline.called_name, ast.walk(function)))
     names = collections.Counter(other.name for _, other in functions)
     return [
         (home, other)
@@ -329,11 +329,11 @@ def _find_helpers(
     ]
 
 
-def _sample_module(job: tuple[str, pathlib.Path, frozenset[str]]) -> list[Sample]:
+def _sample_module(job: tuple[str, pathlib.Path, frozenset[str]]) -> list[_Sample]:
     """Expand every function of one module, using each helper only once."""
     module, path, reserved = job
     try:
-        functions = inline._functions(ast.parse(path.read_text(encoding="utf8")))
+        functions = inline.list_functions(ast.parse(path.read_text(encoding="utf8")))
     except (SyntaxError, UnicodeDecodeError):
         return []
     samples = []
@@ -355,7 +355,7 @@ def _sample_module(job: tuple[str, pathlib.Path, frozenset[str]]) -> list[Sample
         reference, source, expected = best
         used.update([name, *(helper.name for _, helper in kept)])
         ranges = tuple(sorted((first, last) for first, last in expected.values()))
-        samples.append(Sample(f"{module}:{name}", module, source, reference, ranges))
+        samples.append(_Sample(f"{module}:{name}", module, source, reference, ranges))
     return samples
 
 
@@ -364,7 +364,7 @@ def _is_for_confirmation(module: str) -> bool:
     return digest[0] < _CONFIRM_SHARE * 256
 
 
-def _drop_repeats(samples: list[Sample]) -> list[Sample]:
+def _drop_repeats(samples: list[_Sample]) -> list[_Sample]:
     """Keep one function per helper text.
 
     Some modules start dozens of functions with the same helper. Counting each
@@ -384,7 +384,7 @@ def _drop_repeats(samples: list[Sample]) -> list[Sample]:
     return kept
 
 
-def collect(roots: list[pathlib.Path]) -> list[Sample]:
+def _collect(roots: list[pathlib.Path]) -> list[_Sample]:
     """Expand what can be expanded in every module below ``roots``."""
     reserved = _reserved_names()
     jobs = [
@@ -398,7 +398,7 @@ def collect(roots: list[pathlib.Path]) -> list[Sample]:
         return _drop_repeats([sample for samples in found for sample in samples])
 
 
-def write(samples: list[Sample], folder: pathlib.Path) -> None:
+def _write(samples: list[_Sample], folder: pathlib.Path) -> None:
     """Save the sources next to an index that holds the boundaries."""
     folder.mkdir(parents=True)
     index = []
@@ -411,17 +411,17 @@ def write(samples: list[Sample], folder: pathlib.Path) -> None:
     print(f"{folder}: {len(samples)} functions")
 
 
-def main() -> None:
+def _main() -> None:
     """Build both halves in a fresh folder."""
     parser = argparse.ArgumentParser(description=__doc__.split("\n", 1)[0])
     parser.add_argument("roots", nargs="+", type=pathlib.Path)
     parser.add_argument("--out", required=True, type=pathlib.Path)
     namespace = parser.parse_args()
-    samples = collect(namespace.roots)
+    samples = _collect(namespace.roots)
     for name, wanted in (("tune", False), ("confirm", True)):
         chosen = [one for one in samples if _is_for_confirmation(one.module) is wanted]
-        write(chosen, namespace.out / name)
+        _write(chosen, namespace.out / name)
 
 
 if __name__ == "__main__":
-    main()
+    _main()

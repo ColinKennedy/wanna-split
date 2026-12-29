@@ -39,7 +39,7 @@ def _groups(path: pathlib.Path, entry: str) -> dict[str, tuple[str, ...]]:
     return groups
 
 
-def compare(reference: pathlib.Path, candidate: pathlib.Path) -> dict[str, object]:
+def _compare(reference: pathlib.Path, candidate: pathlib.Path) -> dict[str, object]:
     """Match call and loop multisets one-to-one, keeping the entry point distinct."""
     first = ast.parse(reference.read_text(encoding="utf8")).body[0]
     entry = cast("ast.FunctionDef", first).name
@@ -59,7 +59,7 @@ def compare(reference: pathlib.Path, candidate: pathlib.Path) -> dict[str, objec
 def main(case: str, run: pathlib.Path) -> None:
     """Save structural results separately from the blind vote."""
     results = {
-        path.stem: compare(ROOT / case / "reference.py", path)
+        path.stem: _compare(ROOT / case / "reference.py", path)
         for path in sorted((run / "review").glob("*.py"))
     }
     report = json.dumps(results, indent=2)

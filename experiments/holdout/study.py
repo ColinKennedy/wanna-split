@@ -19,7 +19,9 @@ _LOCK = _HERE / "frozen.json"
 _BIN = _ROOT / "target" / "debug"
 
 
-class _Frozen(TypedDict):
+class Frozen(TypedDict):
+    """The settings and input hashes fixed before the comparison."""
+
     editor: str
     judge: str
     style: str
@@ -55,9 +57,9 @@ def _request_digest(out: Path) -> str:
     return hashlib.sha256(json.dumps(prompts).encode()).hexdigest()
 
 
-def verify_inputs(out: Path) -> _Frozen:
+def verify_inputs(out: Path) -> Frozen:
     """Require the same prompts even when replaying with a later linter build."""
-    frozen = cast("_Frozen", _read(_LOCK))
+    frozen = cast("Frozen", _read(_LOCK))
     if _read(out / _LOCK.name) != frozen:
         raise ValueError("Run uses different settings")
     for relative, expected in frozen["sha256_lf"].items():
@@ -119,7 +121,7 @@ def _signature(text: str, name: str) -> str:
     return ast.dump(args)
 
 
-def check_reviewed(case: Case, trial: Path) -> None:
+def _check_reviewed(case: Case, trial: Path) -> None:
     """Execute inspected Python only in this stage. Record both outcomes on failure."""
     original = (case.directory() / "source.py").read_text(encoding="utf8")
     if (trial / "source.py").read_text(encoding="utf8") != original:
@@ -137,7 +139,7 @@ def check_reviewed(case: Case, trial: Path) -> None:
         try:
             if _signature(text, case.function) != signature:
                 raise ValueError(f"Changed parameter list for {case.function}")
-            record["checks"] = checks.check(case.slug, text)
+            record["checks"] = checks._check(case.slug, text)
         except Exception as error:  # noqa: BLE001 - record one failed candidate and check its partner
             record["error"] = f"{type(error).__name__}: {error}"
         result[key] = record
@@ -195,7 +197,7 @@ def _judge(trial: Path) -> bool:
         "sonnet",
         "--reverse",
         "--rubric",
-        str(_ROOT / cast("_Frozen", _read(_LOCK))["rubric"]),
+        str(_ROOT / cast("Frozen", _read(_LOCK))["rubric"]),
     )
     for folder in ("judgments", "judgments-retry"):
         directory = trial / folder
@@ -212,7 +214,7 @@ def _judge(trial: Path) -> bool:
     return False
 
 
-def main() -> int:
+def _main() -> int:
     """Keep all code execution separate from editing and anonymous judging."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
@@ -247,7 +249,7 @@ def main() -> int:
         return 0
     if options.stage == "check-reviewed":
         for case in eligible:
-            check_reviewed(case, out / case.name())
+            _check_reviewed(case, out / case.name())
         return int(not all(passed(out / case.name()) for case in eligible))
     with ThreadPoolExecutor(max_workers=options.jobs) as workers:
         if options.stage == "generate":
@@ -262,4 +264,4 @@ def main() -> int:
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    raise SystemExit(_main())

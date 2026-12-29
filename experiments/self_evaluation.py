@@ -65,7 +65,7 @@ def _judge(options: argparse.Namespace, case: str, run: pathlib.Path) -> None:
     structure.main(case, run)
 
 
-def main() -> int:
+def _main() -> int:
     """Continue independent cases on failure and return a failing status."""
     parser = argparse.ArgumentParser(description=__doc__)
     actions = parser.add_subparsers(dest="action", required=True)
@@ -104,4 +104,4 @@ def main() -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(_main())

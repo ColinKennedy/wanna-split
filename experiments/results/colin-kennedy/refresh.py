@@ -10,6 +10,9 @@ import sys
 import tempfile
 from typing import NotRequired, TypedDict
 
+# test_gallery_refresh loads this script with runpy.
+__all__ = ("main",)
+
 _GALLERY = pathlib.Path(__file__).with_name("index.html")
 _RELEASE = _GALLERY.resolve().parents[3] / "target" / "release"
 _BINARY = _RELEASE / (

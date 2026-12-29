@@ -4,9 +4,9 @@ import json
 from collections import Counter
 from pathlib import Path
 
-_OUTPUT = Path(__file__).resolve().parent
-_RUNS = _OUTPUT.parents[1] / "runs"
-_TRIALS = (
+OUTPUT = Path(__file__).resolve().parent
+RUNS = OUTPUT.parents[1] / "runs"
+TRIALS = (
     "ship1",
     "alerts1",
     "booking1",
@@ -68,7 +68,7 @@ def _judgment(path: Path, vote: str) -> str:
 
 def _export(name: str) -> tuple[str, tuple[str, ...], tuple[str, ...]]:
     """Share each baseline across the trial's comparisons without copying raw logs."""
-    run = _RUNS / name
+    run = RUNS / name
     case = "shipping" if name == "ship1" else name[:-1]
     source = _read(run / "source.py")
     judgments = run / "judgments"
@@ -81,10 +81,10 @@ def _export(name: str) -> tuple[str, tuple[str, ...], tuple[str, ...]]:
     if (
         not separator
         or remainder
-        or source != _read(_OUTPUT.parent / "cases" / case / "source.py")
+        or source != _read(OUTPUT.parent / "cases" / case / "source.py")
     ):
         raise ValueError(f"Source mismatch in {name}")
-    if _read(judgments / "rubric.md") != _read(_OUTPUT.parent / "judge.md"):
+    if _read(judgments / "rubric.md") != _read(OUTPUT.parent / "judge.md"):
         raise ValueError(f"Rubric mismatch in {name}")
     structure = json.loads(_read(run / "structure.json")) if name[-1] != "1" else {}
     text = f"# {case.capitalize()} · {name}\n\n[Source](../cases/{case}/source.py)"
@@ -97,7 +97,7 @@ def _export(name: str) -> tuple[str, tuple[str, ...], tuple[str, ...]]:
         text += _rewrite(run, identifier, structure, baseline)
         for index, vote in enumerate(result["votes"]):
             text += _judgment(judgments / f"{identifier}-{index}.json", vote)
-    (_OUTPUT / f"{name}.md").write_text(
+    (OUTPUT / f"{name}.md").write_text(
         text.rstrip() + "\n", encoding="utf8", newline="\n"
     )
     rows = tuple(
@@ -106,9 +106,9 @@ def _export(name: str) -> tuple[str, tuple[str, ...], tuple[str, ...]]:
     return instructions.strip(), rows, tuple(r["outcome"] for r in results)
 
 
-def main() -> None:
+def _main() -> None:
     """Regenerate the snapshot and report paired outcomes, counting each pair once."""
-    exports = tuple(_export(name) for name in _TRIALS)
+    exports = tuple(_export(name) for name in TRIALS)
     totals = Counter(outcome for _, _, outcomes in exports for outcome in outcomes)
     rows = "\n".join(row for _, table, _ in exports for row in table)
     synthetic, rez = dict.fromkeys(prompt for prompt, _, _ in exports)
@@ -145,8 +145,8 @@ which function owns each call and loop separately from readability.
 Rebuild with `python experiments/results/export.py` using the original
 local run directories. The exporter makes no model requests.
 """
-    (_OUTPUT / "pilot.md").write_text(summary, encoding="utf8", newline="\n")
+    (OUTPUT / "pilot.md").write_text(summary, encoding="utf8", newline="\n")
 
 
 if __name__ == "__main__":
-    main()
+    _main()

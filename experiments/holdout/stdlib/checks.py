@@ -180,7 +180,7 @@ def _observe(
         yield outcome, lists, tuple(events)
 
 
-def check(slug: str, source: str) -> int:
+def _check(slug: str, source: str) -> int:
     """Check one reviewed module and return the number of matching scenarios."""
     if slug not in _TARGETS:
         raise ValueError(f"No behavior checks for {slug!r}")
@@ -201,7 +201,7 @@ def check(slug: str, source: str) -> int:
     return count
 
 
-class CheckTests(unittest.TestCase):
+class _CheckTests(unittest.TestCase):
     """Prove the controls work without reading or executing any model output."""
 
     def test_originals(self) -> None:
@@ -209,7 +209,7 @@ class CheckTests(unittest.TestCase):
         for slug in _TARGETS:
             with self.subTest(slug=slug):
                 source = (_ROOT / slug / "source.py").read_text(encoding="utf8")
-                self.assertGreaterEqual(check(slug, source), 6)
+                self.assertGreaterEqual(_check(slug, source), 6)
 
     def test_negative_controls(self) -> None:
         """Detect changed callback order, whitespace, score thresholds and URL rules."""
@@ -232,7 +232,7 @@ class CheckTests(unittest.TestCase):
             with self.subTest(slug=slug):
                 source = (_ROOT / slug / "source.py").read_text(encoding="utf8")
                 with self.assertRaisesRegex(AssertionError, "scenario"):
-                    check(slug, source.replace(before, after))
+                    _check(slug, source.replace(before, after))
 
 
 if __name__ == "__main__":

@@ -34,7 +34,7 @@ def _observe_flags(
 ) -> tuple[object, ...]:
     """Include the errors that ``check_rez`` leaves alone, such as a lost name."""
     try:
-        return check_rez._observe(path, case, flags)
+        return check_rez.observe(path, case, flags)
     except Exception as error:  # noqa: BLE001 - a broken helper can raise anything
         return type(error), error.args
 
@@ -45,12 +45,12 @@ def _observe(case: str, path: pathlib.Path) -> tuple[object, ...]:
         return tuple(_observe_flags(case, path, flags) for flags in _FLAGS)
     behavior = runpy.run_path(str(ROOT / case / "behavior.py"))
     return tuple(
-        check_recovery._observe(path, behavior["prepare"], scenario)[0]
+        check_recovery.observe(path, behavior["prepare"], scenario)[0]
         for scenario in behavior["SCENARIOS"]
     )
 
 
-def name_entry_point(source: str) -> str:
+def _name_entry_point(source: str) -> str:
     """Name the first function of a case like wanna-split does, e.g. ``Registry.find``."""
     first = next(
         node
@@ -63,7 +63,7 @@ def name_entry_point(source: str) -> str:
     return f"{first.name}.{method.name}"
 
 
-def find_differences(
+def _find_differences(
     case: str, candidates: collections.abc.Sequence[str]
 ) -> tuple[str, ...]:
     """Describe the first difference of each candidate, or give an empty text."""
@@ -89,7 +89,7 @@ def find_differences(
     return tuple(differences)
 
 
-class Outcome(typing.NamedTuple):
+class _Outcome(typing.NamedTuple):
     """How many programs were tried, which ones differ and what never moved."""
 
     total: int
@@ -97,15 +97,15 @@ class Outcome(typing.NamedTuple):
     refusals: tuple[str, ...] = ()
 
 
-def _join(outcomes: collections.abc.Iterable[Outcome]) -> Outcome:
+def _join(outcomes: collections.abc.Iterable[_Outcome]) -> _Outcome:
     totals, failures, refusals = zip(*outcomes, strict=True)
     chain = itertools.chain.from_iterable
-    return Outcome(sum(totals), tuple(chain(failures)), tuple(chain(refusals)))
+    return _Outcome(sum(totals), tuple(chain(failures)), tuple(chain(refusals)))
 
 
 def _try_plans(
     case: str, function: str, plans: collections.abc.Sequence[_Plan]
-) -> Outcome:
+) -> _Outcome:
     """Carry out each plan for one function by itself and compare the behavior."""
     source = (ROOT / case / "source.py").read_text(encoding="utf8")
     names, programs, refusals = [], [], []
@@ -119,14 +119,14 @@ def _try_plans(
     failures = tuple(
         f"{name}: {difference}"
         for name, difference in zip(
-            names, find_differences(case, programs), strict=True
+            names, _find_differences(case, programs), strict=True
         )
         if difference
     )
-    return Outcome(len(plans), failures, tuple(refusals))
+    return _Outcome(len(plans), failures, tuple(refusals))
 
 
-def _try_suggestion(suggestion: extract.Suggestion) -> Outcome:
+def _try_suggestion(suggestion: extract.Suggestion) -> _Outcome:
     """Try each range alone, also a nested one, and then the plan as a whole."""
     single = (
         (operation._replace(children=()),)
@@ -137,10 +137,10 @@ def _try_suggestion(suggestion: extract.Suggestion) -> Outcome:
     return _try_plans(suggestion.path.parent.name, suggestion.function, plans)
 
 
-def _try_boundaries(case: str) -> Outcome:
+def _try_boundaries(case: str) -> _Outcome:
     """Try the ranges that ``expected.json`` lists for one case."""
     source = (ROOT / case / "source.py").read_text(encoding="utf8")
-    name = name_entry_point(source)
+    name = _name_entry_point(source)
     ranges = json.loads((ROOT / case / "expected.json").read_text()).values()
     plans, refusals = [], []
     for start, end in ranges:
@@ -154,27 +154,27 @@ def _try_boundaries(case: str) -> Outcome:
     return outcome._replace(total=len(ranges), refusals=(*refusals, *outcome.refusals))
 
 
-def check_suggestions(command: tuple[str, ...]) -> Outcome:
+def _check_suggestions(command: tuple[str, ...]) -> _Outcome:
     """Carry out each suggestion that wanna-split makes for a case."""
     paths = tuple(ROOT / case / "source.py" for case in recovery_cases())
     suggestions = extract.suggest(command, paths)
     if not suggestions:
-        return Outcome(0, ())
+        return _Outcome(0, ())
     with concurrent.futures.ProcessPoolExecutor(8) as pool:
         return _join(pool.map(_try_suggestion, suggestions))
 
 
-def check_boundaries() -> Outcome:
+def _check_boundaries() -> _Outcome:
     """Carry out what the authors chose, whether or not wanna-split suggests it."""
     with concurrent.futures.ProcessPoolExecutor(8) as pool:
         return _join(pool.map(_try_boundaries, recovery_cases()))
 
 
-def main() -> None:
+def _main() -> None:
     """Report on the suggestions of one wanna-split executable and on the authors' ranges."""
     results = (
-        ("suggested", check_suggestions((sys.argv[1],))),
-        ("author", check_boundaries()),
+        ("suggested", _check_suggestions((sys.argv[1],))),
+        ("author", _check_boundaries()),
     )
     for name, outcome in results:
         print(
@@ -190,4 +190,4 @@ def main() -> None:
 
 
 if __name__ == "__main__":
-    main()
+    _main()

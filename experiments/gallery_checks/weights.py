@@ -4,10 +4,13 @@ from collections.abc import Iterable, Iterator
 from types import CodeType, SimpleNamespace
 from typing import NamedTuple, Protocol, cast
 
+# test_rewrites reads these through whichever module a comparison names.
+__all__ = ("CASES", "observe")
+
 _MISSING = object()
 
 
-class Case(NamedTuple):
+class _Case(NamedTuple):
     """Supply the inputs for a fresh call to the original or a rewrite."""
 
     label: str
@@ -21,13 +24,13 @@ class Case(NamedTuple):
 
 
 CASES = (
-    Case("empty", (), nodes=0),
-    Case("isolates", ()),
-    Case("singleton", (0,), nodes=2),
-    Case("ties", (5, 5, 5)),
-    Case("missing", (_MISSING, _MISSING), default=-3),
-    Case("mixed", (-7, 0, 9, _MISSING)),
-    Case(
+    _Case("empty", (), nodes=0),
+    _Case("isolates", ()),
+    _Case("singleton", (0,), nodes=2),
+    _Case("ties", (5, 5, 5)),
+    _Case("missing", (_MISSING, _MISSING), default=-3),
+    _Case("mixed", (-7, 0, 9, _MISSING)),
+    _Case(
         "custom",
         (-2.5, _MISSING, 4.5),
         attr="cost",
@@ -35,17 +38,17 @@ CASES = (
         preserve_attrs=True,
         partition="gate",
     ),
-    Case("invalid", (2, None)),
-    Case("empty result", (5, -3), "empty"),
+    _Case("invalid", (2, None)),
+    _Case("empty result", (5, -3), "empty"),
     # Stress the caller's assumptions about the collaborator.
-    Case("same graph", (-4, 2), "same"),
-    Case("shared attributes", (2, 7, -1), "shared"),
-    Case("modified input", (3, 6), "mutate"),
-    Case("missing result weight", (9, 1), "omit", default=4),
+    _Case("same graph", (-4, 2), "same"),
+    _Case("shared attributes", (2, 7, -1), "shared"),
+    _Case("modified input", (3, 6), "mutate"),
+    _Case("missing result weight", (9, 1), "omit", default=4),
 )
 
 
-class Observation(NamedTuple):
+class _Observation(NamedTuple):
     """Save ordered calls and state even on a partial failure."""
 
     events: tuple[tuple[object, ...], ...]
@@ -53,7 +56,7 @@ class Observation(NamedTuple):
     graphs: tuple[tuple[object, ...], ...]
 
 
-class Injected(RuntimeError):
+class _Injected(RuntimeError):
     """Stop at a specific operation, before applying its effects."""
 
 
@@ -69,14 +72,14 @@ class _Branching(Protocol):
     ) -> object: ...
 
 
-def observe(program: CodeType, case: Case, fail_at: int = 0) -> Observation:
+def observe(program: CodeType, case: _Case, fail_at: int = 0) -> _Observation:
     """Trace one call from fresh state. Edge IDs expose shared attribute dictionaries."""
     events: list[tuple[object, ...]] = []
 
     def record(*event: object) -> None:
         events.append(event)
         if len(events) == fail_at:
-            raise Injected(fail_at)
+            raise _Injected(fail_at)
 
     class Data(dict[str, object]):
         def __init__(self, key: object, values: dict[str, object]) -> None:
@@ -194,8 +197,8 @@ def observe(program: CodeType, case: Case, fail_at: int = 0) -> Observation:
                 preserve_attrs=case.preserve_attrs,
                 partition=case.partition,
             )
-    except (Injected, TypeError) as error:
+    except (_Injected, TypeError) as error:
         outcome: tuple[str, ...] = ("error", type(error).__name__, str(error))
     else:
         outcome = ("return", next(g.name for g in graphs if g is result))
-    return Observation(tuple(events), outcome, tuple(g.state() for g in graphs))
+    return _Observation(tuple(events), outcome, tuple(g.state() for g in graphs))

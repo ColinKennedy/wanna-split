@@ -120,7 +120,7 @@ class Operation(typing.NamedTuple):
         return f"{self.start}-{self.end} ({', '.join(self.inputs)}) -> {outputs}"
 
 
-class Problem(typing.NamedTuple):
+class _Problem(typing.NamedTuple):
     """Something wrong with an interface. A harmless one is only untidy."""
 
     harmful: bool
@@ -833,7 +833,7 @@ def _list(names: collections.abc.Iterable[str]) -> str:
 
 def _inspect(
     function: _Function, operation: Operation, lines: tuple[str, ...]
-) -> tuple[Problem, ...]:
+) -> tuple[_Problem, ...]:
     place = _find_place(function, operation, lines)
     _check_movable(function, place.statements)
     problems = []
@@ -842,7 +842,7 @@ def _inspect(
         names: collections.abc.Iterable[str], text: str, harmful: bool = True
     ) -> None:
         if names:
-            problems.append(Problem(harmful, text.format(_list(names))))
+            problems.append(_Problem(harmful, text.format(_list(names))))
 
     add(_find_frame_readers(place.statements), "{} depends on the calling function")
     paths = _study(function, operation, lines)
@@ -869,7 +869,7 @@ def _inspect(
     return tuple(problems)
 
 
-def find_problems(source: str, name: str, operation: Operation) -> tuple[Problem, ...]:
+def _find_problems(source: str, name: str, operation: Operation) -> tuple[_Problem, ...]:
     """Explain what an extraction would break. An empty result means nothing.
 
     ``name`` is the dotted name that wanna-split reports. Lines that can never move,
@@ -884,7 +884,7 @@ def find_problems(source: str, name: str, operation: Operation) -> tuple[Problem
     caller, helpers = _split(function, (childless,), tuple(source.split("\n")))
     strays = _find_strays(function, (caller, *helpers))
     texts = (f"{item} would be looked up as a global" for item in sorted(strays))
-    return (*problems, *(Problem(True, text) for text in texts))
+    return (*problems, *(_Problem(True, text) for text in texts))
 
 
 def find_interface(source: str, name: str, start: int, end: int) -> Interface:
@@ -1105,18 +1105,18 @@ def suggest(
     )
 
 
-def check(suggestion: Suggestion) -> tuple[tuple[Operation, Problem], ...]:
+def _check(suggestion: Suggestion) -> tuple[tuple[Operation, _Problem], ...]:
     """Check each range of a plan by itself, and then all of them together."""
     source = suggestion.path.read_text(encoding="utf8")
-    found: list[tuple[Operation, Problem]] = []
+    found: list[tuple[Operation, _Problem]] = []
     operations = tuple(
         item for outer in suggestion.operations for item in outer.flatten()
     )
     for operation in operations:
         try:
-            problems = find_problems(source, suggestion.function, operation)
+            problems = _find_problems(source, suggestion.function, operation)
         except (Refused, SyntaxError) as error:
-            problems = (Problem(True, str(error)),)
+            problems = (_Problem(True, str(error)),)
         found.extend((operation, problem) for problem in problems)
     if found:
         return tuple(found)
@@ -1124,11 +1124,11 @@ def check(suggestion: Suggestion) -> tuple[tuple[Operation, Problem], ...]:
         code = extract(source, suggestion.function, suggestion.operations)
         compile(code, "<plan>", "exec")
     except (Refused, SyntaxError) as error:
-        return ((operations[0], Problem(True, f"The whole plan fails: {error}")),)
+        return ((operations[0], _Problem(True, f"The whole plan fails: {error}")),)
     return ()
 
 
-def main() -> None:
+def _main() -> None:
     """List every wrong suggestion and fail if there is one."""
     parser = argparse.ArgumentParser(description=__doc__.split("\n", 1)[0])
     parser.add_argument("executable", help="The wanna-split program to ask.")
@@ -1137,7 +1137,7 @@ def main() -> None:
     paths = tuple(sorted(options.folder.rglob("*.py")))
     suggestions = suggest((options.executable,), paths)
     with concurrent.futures.ProcessPoolExecutor(8) as pool:
-        results = tuple(pool.map(check, suggestions, chunksize=8))
+        results = tuple(pool.map(_check, suggestions, chunksize=8))
     counts: collections.Counter[str] = collections.Counter()
     for suggestion, problems in zip(suggestions, results, strict=True):
         for operation, problem in problems:
@@ -1154,4 +1154,4 @@ def main() -> None:
 
 
 if __name__ == "__main__":
-    main()
+    _main()

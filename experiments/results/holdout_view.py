@@ -141,7 +141,7 @@ def _case(record: "_Record") -> dict[str, object]:
     return case
 
 
-def build(data: "_Data") -> str:
+def _build(data: "_Data") -> str:
     """Embed only display data, escaping every less-than sign in the JSON payload."""
     cases = [_case(item) for item in data["cases"]]
     if not cases or len({item["slug"] for item in cases}) != len(cases):
@@ -159,7 +159,7 @@ def build(data: "_Data") -> str:
     return template.replace("__DATA__", payload)
 
 
-def main() -> None:
+def _main() -> None:
     """Publish the report next to the input, or at a supplied output path."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--input", type=Path, default=_HERE / "holdout.json")
@@ -168,10 +168,10 @@ def main() -> None:
     output = args.output or args.input.with_suffix(".html")
     if output.resolve() == args.input.resolve():
         parser.error("Output must be different from input")
-    report = build(json.loads(args.input.read_text(encoding="utf-8-sig")))
+    report = _build(json.loads(args.input.read_text(encoding="utf-8-sig")))
     output.write_text(report, encoding="utf8", newline="\n")
     print(f"Wrote {output}")
 
 
 if __name__ == "__main__":
-    main()
+    _main()

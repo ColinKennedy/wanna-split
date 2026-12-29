@@ -107,7 +107,7 @@ class PathResolutionTests(unittest.TestCase):
         ):
             with self.subTest(after=after):
                 faulty = _SOURCE.replace(before, after, 1)
-                self.assertEqual(checks.check("expand-paths", faulty), 8)
+                self.assertEqual(checks._check("expand-paths", faulty), 8)
                 with self.assertRaises(AssertionError):
                     check(faulty)
 
