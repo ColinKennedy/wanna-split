@@ -71,7 +71,9 @@ def _observe(program, strategy: str, value: str, fail_at: int = 0) -> tuple:
 
 
 class LocatorTests(unittest.TestCase):
+    """The simplest rewrite of the locator case."""
     def test_each_strategy_preserves_results_and_failed_lookups(self) -> None:
+        """Each strategy keeps its results and failed lookups."""
         (pair,) = json.loads(_REVISIONS.read_bytes())["trials"]["d56976"]
         original, *rewrites = _reviewed_programs(pair)
         checks = 0

@@ -10,7 +10,9 @@ _CHECK = pathlib.Path(__file__).resolve().with_name("check_version.py")
 
 
 class VersionTests(unittest.TestCase):
+    """The version check against real Git trees."""
     def setUp(self) -> None:
+        """Start an empty repository that has a place for the manifest."""
         self.root = pathlib.Path(self.enterContext(tempfile.TemporaryDirectory()))
         self.manifest = self.root / "wanna-split" / "Cargo.toml"
         self.manifest.parent.mkdir()
@@ -43,6 +45,7 @@ class VersionTests(unittest.TestCase):
         )
 
     def test_larger_patch_minor_and_major_versions_pass(self) -> None:
+        """Accept a higher patch, minor or major number."""
         base = self._base("1.9.9")
         for version in ("1.9.10", "1.10.0", "2.0.0"):
             with self.subTest(version=version):
@@ -52,6 +55,7 @@ class VersionTests(unittest.TestCase):
                 self.assertEqual(result.stdout.strip(), version)
 
     def test_unchanged_and_lower_versions_fail(self) -> None:
+        """Reject a version that does not go up."""
         base = self._base("1.10.0")
         for version in ("1.10.0", "1.9.99", "0.20.0"):
             with self.subTest(version=version):
@@ -61,6 +65,7 @@ class VersionTests(unittest.TestCase):
                 self.assertIn("above 1.10.0", result.stderr)
 
     def test_initial_package_is_allowed_only_with_a_real_base(self) -> None:
+        """Allow the first release, but not an unknown base revision."""
         (self.root / "README.md").touch()
         self._git("add", "README.md")
         base = self._git("write-tree")
@@ -69,6 +74,7 @@ class VersionTests(unittest.TestCase):
         self.assertNotEqual(self._check("unknown-ref").returncode, 0)
 
     def test_missing_or_invalid_cli_versions_fail(self) -> None:
+        """Reject a missing manifest and malformed versions."""
         base = self._base("0.1.0")
         self.manifest.unlink()
         self.assertNotEqual(self._check(base).returncode, 0)

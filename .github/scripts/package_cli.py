@@ -45,6 +45,7 @@ def _archive(binary: pathlib.Path, version: str) -> None:
 
 
 def main() -> None:
+    """Verify the installed executable and archive it."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("version", help="The version accepted by the PR check")
     args = parser.parse_args()

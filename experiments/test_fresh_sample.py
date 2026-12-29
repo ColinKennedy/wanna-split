@@ -34,7 +34,9 @@ def _finding(name: str, *lines: int) -> dict:
 
 
 class FreshSampleTests(unittest.TestCase):
+    """The fresh sample survey, run in a temporary folder."""
     def setUp(self) -> None:
+        """Make a temporary work folder."""
         folder = self.enterContext(tempfile.TemporaryDirectory())
         self.work = pathlib.Path(folder).resolve()
         self.enterContext(
@@ -72,6 +74,7 @@ class FreshSampleTests(unittest.TestCase):
             self.assertEqual(sum(row["project"] == project.name for row in selected), 6)
 
     def test_third_batch_samples_new_projects_and_leaves_batch_two_alone(self) -> None:
+        """The third batch uses new projects and keeps batch two."""
         earlier = fresh_sample._SURVEY_PROJECTS + fresh_sample._SECOND
         latest = fresh_sample._THIRD
         self.assertEqual(len({project.name for project in latest}), 16)

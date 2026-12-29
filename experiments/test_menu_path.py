@@ -30,6 +30,7 @@ def _reviewed_programs():
 
 @dataclass(frozen=True)
 class Case:
+    """One menu lookup to replay."""
     name: str
     ref: str | None
     path: str
@@ -77,6 +78,7 @@ class Injected(Exception):
 
 @dataclass(frozen=True)
 class Item:
+    """A fake menu item that records each access."""
     key: str
     record: Callable[..., None]
     title: str = ""
@@ -85,6 +87,7 @@ class Item:
     sub: Item | str | None = None
 
     def property(self, name):
+        """Record the read and return the title or text."""
         self.record("property", self.key, name)
         return {"title": self.title, "text": self.text}[name]
 
@@ -117,6 +120,7 @@ class MenuHost:
     """Act as the registry and record the effects of one menu_path request."""
 
     def __init__(self, failure: int | None):
+        """Raise at the access numbered `failure`."""
         self.failure = failure
         self.calls = []
         self.triggers = []
@@ -129,19 +133,23 @@ class MenuHost:
         }
 
     def record(self, *event):
+        """Log an event and fail if it is the chosen one."""
         self.calls.append(event)
         if len(self.calls) == self.failure:
             raise Injected(self.failure)
 
     def resolve_or_raise(self, ref):
+        """Look up a reference that must exist."""
         self.record("resolve_or_raise", ref)
         return self.refs[ref]
 
     def resolve(self, ref):
+        """Look up a reference that may be missing."""
         self.record("resolve", ref)
         return self.refs.get(ref)
 
     def root(self, receiver, ref):
+        """Record the root lookup."""
         self.record("root", receiver is self, ref)
         if ref is not None:
             obj = receiver.resolve_or_raise(ref)
@@ -152,27 +160,33 @@ class MenuHost:
         return [self.file, self.edit]
 
     def clean(self, text):
+        """Drop mnemonic markers from a title."""
         self.record("clean", text)
         return str(text or "").replace("&", "").strip()
 
     def is_menu(self, item):
+        """Tell whether an item has children."""
         self.record("is_menu", item.key)
         return item.items is not None
 
     def children(self, menu):
+        """List a menu's children."""
         self.record("children", menu.key)
         return list(menu.items)
 
     def qml(self, item, name):
+        """Return the submenu stored on an item."""
         self.record("qml", item.key, name)
         return item.sub
 
     def qml_object(self, item, name):
+        """Return the submenu as a QML object."""
         self.record("qml_object", item.key, name)
         sub = self.qml(item, name)
         return sub if isinstance(sub, Item) else None
 
     def describe(self, item):
+        """Summarize one item."""
         self.record("describe", item.key)
         entry = {
             "text": self.clean(item.text or item.title),
@@ -185,16 +199,19 @@ class MenuHost:
         return entry
 
     def entries(self, menu):
+        """Summarize every child of a menu."""
         self.record("entries", menu.key)
         return [self.describe(child) for child in self.children(menu)]
 
     def reply(self, path, entry):
+        """Build the reply for a path."""
         self.record("reply", tuple(path), tuple(entry.items()))
         return dict(
             ok=True, path=path, **{k: v for k, v in entry.items() if k != "submenu"}
         )
 
     def trigger(self, receiver, item):
+        """Activate an item."""
         self.record("trigger", receiver is self.quick, item.key)
         if item.key == "separator":
             raise ValueError("Cannot trigger a separator")
@@ -251,6 +268,7 @@ class MenuPathTests(unittest.TestCase):
     """Verify what the client sees, including any partial state on failure."""
 
     def test_existing_calls_and_failures_stay_in_order(self) -> None:
+        """Rewrites make the same calls and failures in order."""
         original, unaided, guided = _reviewed_programs()
         checks = 0
         for case in _CASES:

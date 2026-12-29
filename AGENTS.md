@@ -13,3 +13,4 @@ version](documentation/designs/releases.md) and commit the updated lockfile.
 - `cargo fmt --all -- --check`
 - `cargo clippy --all-targets -- -D warnings`
 - `cargo test`
+- `ruff check .`

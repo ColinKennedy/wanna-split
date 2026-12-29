@@ -103,6 +103,7 @@ class BatchRewriteTests(unittest.TestCase):
         return checks
 
     def test_publication_and_both_pair_passes(self) -> None:
+        """Both published merge rewrites match the original."""
         self.assertEqual(self._check_pair(_PAIRS), 95)
         _, (source, unaided, guided) = _PAIRS.programs()
         ordinary = merge.observe(source, merge.Case("both", 1, 2))
@@ -120,6 +121,7 @@ class BatchRewriteTests(unittest.TestCase):
         )
 
     def test_clear_each_graph_after_its_update(self) -> None:
+        """Rewrites must clear each graph right after its update."""
         self.assertEqual(self._check_pair(_RESTORE), 382)
         _, (source, _, _) = _RESTORE.programs()
         case = weights.Case("mixed", (-2, 4, 3))
@@ -131,6 +133,7 @@ class BatchRewriteTests(unittest.TestCase):
         self.assertEqual(cleared, ("G", "G", "B"))
 
     def test_version_messages_and_writes(self) -> None:
+        """Version rewrites keep the messages and writes of the original."""
         for pair in (_BUMP, _BUMP_AND_SAVE):
             with self.subTest(guided=pair.guided):
                 self.assertEqual(self._check_pair(pair), 596)

@@ -60,6 +60,7 @@ def _extracted() -> CodeType:
 
 @dataclass(frozen=True)
 class Change:
+    """One requested widget change."""
     widget: str
     next_to: str | None = None
     keep: int = 17
@@ -67,6 +68,7 @@ class Change:
 
 @dataclass(frozen=True)
 class Case:
+    """One input to replay."""
     name: str
     aliases: tuple[tuple[str, str], ...] = ()
     start: tuple[str, ...] = ()
@@ -185,7 +187,9 @@ def _probe(program: CodeType, case: Case, fail_at: int = 0) -> dict:
 
 
 class WidgetAliasTests(unittest.TestCase):
+    """Rewrites of the widget alias loader."""
     def test_reporting_precedes_deletion(self) -> None:
+        """An invalid key is reported before it is deleted."""
         # Report the invalid key, parse "bad!", then fail in the second report.
         observed = _probe(_ORIGINAL, _REJECTED, fail_at=3)
         self.assertEqual(observed["result"], (Injected, (3,)))
@@ -193,6 +197,7 @@ class WidgetAliasTests(unittest.TestCase):
         self.assertEqual(observed["layout"].refs, [_PREVIOUS])
 
     def test_failed_next_to_keeps_refs_and_only_completed_assignments(self) -> None:
+        """A failed `next_to` keeps earlier assignments only."""
         # The last operation replaces the change. Its predecessor resolves next_to.
         failure = len(_probe(_ORIGINAL, _STEPS)["calls"]) - 1
         observed = _probe(_ORIGINAL, _STEPS, failure)
@@ -238,6 +243,7 @@ class WidgetAliasTests(unittest.TestCase):
         return self._compare(programs)
 
     def test_recommended_boundaries(self) -> None:
+        """The recommended boundaries keep the behavior."""
         self._compare({"extracted": _extracted()})
 
     def test_validation_and_resolution_rewrites(self) -> None:
