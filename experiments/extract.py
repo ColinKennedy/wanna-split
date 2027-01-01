@@ -978,6 +978,18 @@ def _find_kept(nodes: tuple[ast.AST, ...]) -> _Names:
     )
 
 
+def _cleans_up(call: ast.Call) -> bool:
+    """Check for an object that cleans up, unless ``delete=False`` turns it off."""
+    is_kept = any(
+        item.arg == "delete"
+        and isinstance(item.value, ast.Constant)
+        and item.value.value is False
+        for item in call.keywords
+    )
+
+    return _called_name(call) in SELF_CLEANING and not is_kept
+
+
 def _find_released(statements: list[ast.stmt], outputs: _Names) -> _Names:
     """Find objects that a helper would clean up before the caller is done."""
     nodes = tuple(itertools.chain.from_iterable(map(_own_nodes, statements)))
@@ -988,7 +1000,7 @@ def _find_released(statements: list[ast.stmt], outputs: _Names) -> _Names:
         name
         for name, value in pairs
         if isinstance(value, ast.Call)
-        and _called_name(value) in SELF_CLEANING
+        and _cleans_up(value)
         and not _find_aliases(pairs, name) & alive
     )
 
