@@ -308,7 +308,8 @@ out. They are part of "Unknown".
 
 [`sabotage.py`](../../experiments/sabotage.py) shows what an answer is worth. It
 takes the same arguments, damages ranges that match and counts how often the
-replay notices. The rates below leave out swaps that obviously change nothing.
+replay notices. The rates below come from 470 and 403 plans. They leave out damage
+that obviously changes nothing.
 
 | Damage | Pinned projects | Other codebases |
 | --- | ---: | ---: |

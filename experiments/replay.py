@@ -433,7 +433,9 @@ def parse_options(description: str, sample: int) -> Options:
     others = tuple(map(_find_modules, options.folders))
     groups = (("Known code", _find_known(options)), ("Unfamiliar code", others))
 
-    return Options((options.executable,), groups, options.sample)
+    command = (extract.find_program(options.executable),)
+
+    return Options(command, groups, options.sample)
 
 
 def prepare_process() -> None:

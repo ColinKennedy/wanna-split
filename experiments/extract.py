@@ -1658,6 +1658,17 @@ def extract(source: str, name: str, operations: tuple[Operation, ...]) -> str:
 # Asking wanna-split
 
 
+def find_program(name: str) -> str:
+    """Accept a path or the name of an installed program.
+
+    Windows does not start a relative path with slashes, such as
+    ``target/release/wanna-split.exe``.
+    """
+    path = pathlib.Path(name)
+
+    return str(path.resolve()) if path.is_file() else name
+
+
 def suggest(
     command: tuple[str, ...], paths: collections.abc.Sequence[pathlib.Path]
 ) -> tuple[Suggestion, ...]:
@@ -1725,7 +1736,7 @@ def _ask_for_suggestions() -> tuple[tuple[pathlib.Path, ...], tuple[Suggestion, 
     """Read the command line and ask the program about every module."""
     options = _parse_options()
     paths = tuple(sorted(options.folder.rglob("*.py")))
-    suggestions = suggest((options.executable,), paths)
+    suggestions = suggest((find_program(options.executable),), paths)
 
     return paths, suggestions
 
