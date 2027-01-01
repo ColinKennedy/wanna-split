@@ -483,7 +483,10 @@ class _Fake(_Operators):
 
         text = ", ".join(filter(None, texts))
 
-        return world.happen(f"call {self._fake_label}({text})", name, can_be_none=True)
+        # A file with ``delete=False`` stays on disk.
+        kind = "" if named.get("delete") is False else name
+
+        return world.happen(f"call {self._fake_label}({text})", kind, can_be_none=True)
 
     def __getitem__(self, key: object) -> "_Fake | None":
         return self._fake_log("read item", key)
