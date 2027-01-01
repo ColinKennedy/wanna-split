@@ -14,13 +14,3 @@ def show(item, guard):
         for size in item.sizes:
             emit(min(limit, size))  # split
     return check(total)
-
-
-def show_2(item, guard):
-    total = 0  # split
-    with guard():
-        base = item.base
-        limit = base * 2
-        for size in item.sizes:
-            total = min(limit, size)  # split
-    return check(total)

@@ -13,25 +13,3 @@ def update(clock, encoded):
     clock.hour = hour
     clock.minute = minute
     clock.elapsed = hour * 60 + minute
-
-
-# Was: check_timezone(clock)
-# Now: return clock
-def update_2(clock, encoded):
-    hour, minute = unpack(encoded)
-    clock.hour = hour
-    clock.minute = minute
-    clock.elapsed = hour * 60 + minute
-    return clock
-
-
-# Was: check_timezone(clock)
-# Now: if not encoded:
-# Now: raise ValueError()
-def update_3(clock, encoded):
-    if not encoded:
-        raise ValueError()
-    hour, minute = unpack(encoded)
-    clock.hour = hour
-    clock.minute = minute
-    clock.elapsed = hour * 60 + minute

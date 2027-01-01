@@ -15,16 +15,3 @@ def send(request):
             pass
     record(request, recipient)
     return deliver(recipient)
-
-
-def send_2(request):
-    recipient = 0
-    if request.mode == 1:
-        recipient = request.contact
-    elif request.mode == 2:
-        try:
-            recipient = request.history.contacts()[-1]
-        except:
-            pass
-    record(request, recipient)
-    return deliver(recipient)

@@ -38,34 +38,3 @@ def _lines_31_33(item):
     clean = raw.strip()
     label = clean.upper()
     return label
-
-
-def show_2(item, start, end, mark):
-    prepare()
-    prepare()
-    prepare()
-    prepare()
-    prepare()
-    prepare()
-    prepare()
-    prepare()
-    prepare()
-    prepare()
-    prepare()
-    prepare()
-    prepare()
-    prepare()
-    prepare()
-    prepare()
-    prepare()
-    prepare()
-    _lines_56_59(item)
-    return check(item)
-
-
-# WS208
-def _lines_56_59(item):
-    raw = item.code
-    clean = raw.strip()
-    if clean:
-        emit(clean.upper())

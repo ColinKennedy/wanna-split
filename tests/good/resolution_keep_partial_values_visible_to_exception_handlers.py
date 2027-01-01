@@ -17,18 +17,3 @@ def write(request, fallback):
         publish(key)
     except ValueError:
         report(key)
-
-
-# Was: except ValueError:
-# Now: finally:
-def write_2(request, fallback):
-    try:
-        key = request
-        if not key:
-            key = fallback()
-        if not key:
-            raise ValueError()
-        key = canonical(key)
-        publish(key)
-    finally:
-        report(key)

@@ -15,22 +15,3 @@ def show(item, lock):
         clean = raw.strip()
         label = clean.upper()  # split
         return check(label)
-
-
-def show_2(item, reader):
-    path = item.path  # split
-    with reader(path) as source:
-        text = source.read()  # split
-    return check(text)
-
-
-# Was: yield label
-# Was: return check(label)
-# Now: with item.lock:
-# Now: return check(label)
-def show_3(item):
-    raw = item.code  # split
-    clean = raw.strip()
-    label = clean.upper()  # split
-    with item.lock:
-        return check(label)

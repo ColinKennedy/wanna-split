@@ -14,16 +14,3 @@ def publish(records, destination):
         except OSError as error:
             warn(item, error)
     return len(records)
-
-
-def publish_2(records, destination):
-    if not records:
-        return 0
-    batches = records.batches
-    for batch in batches:
-        for item in batch:
-            try:
-                send(destination, item)
-            except OSError as problem:
-                warn(item, problem.errno, problem)
-    return len(records)

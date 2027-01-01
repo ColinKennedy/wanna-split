@@ -17,17 +17,3 @@ def publish(doc, policy):
     except OSError:
         report(doc)
     return doc
-
-
-def publish_2(doc, policy):
-    try:
-        prepare(doc)
-        with open(doc.path, encoding='utf8') as stream:
-            source = stream.read()
-        rendered = render(policy, source)
-        with open(doc.path, 'w') as out:
-            out.write(rendered)
-        doc = reload(doc)
-    except OSError:
-        report(doc)
-    return doc

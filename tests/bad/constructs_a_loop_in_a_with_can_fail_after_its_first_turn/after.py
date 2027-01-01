@@ -18,18 +18,3 @@ def _lines_12_15(item):
     limit = base * 2
     for size in item.sizes:
         emit(min(limit, size))  # split
-
-
-def show_2(item, guard):
-    total = _lines_20_25(guard, item)
-    return check(total)
-
-
-def _lines_20_25(guard, item):
-    total = 0  # split
-    with guard():
-        base = item.base
-        limit = base * 2
-        for size in item.sizes:
-            total = min(limit, size)  # split
-    return total

@@ -12,23 +12,3 @@ def install(plugin, theme):
     name = path.stem
     second = load(name, path)
     return combine(first, second)
-
-
-def install_2(plugin, theme):
-    path = locate(plugin)
-    name = path.stem
-    first = load(name, path)
-    path = locate(theme)  # split
-    name = path.stem
-    second = load(name, path)  # split
-    return combine(first, second)
-
-
-def install_3(plugin, theme):
-    path = locate(plugin)  # split
-    name = path.stem
-    first = load(name, path)
-    path = locate(theme)
-    name = path.stem
-    second = load(name, path)  # split
-    return combine(first, second)

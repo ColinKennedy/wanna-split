@@ -1,0 +1,25 @@
+"""Keep both complete feature scans together before the ordered choice.
+
+Complete scans can hide local decisions while leaving the caller's next step
+visible.
+"""
+
+
+def start(cameras):
+    live = list(LIVE)
+    standby = list(STANDBY)
+    for camera in cameras:
+        wide = False
+        for feature in ['zoom', 'tilt', 'pan']:
+            if supports(camera, feature):
+                wide = True
+        basic = False
+        for feature in ['zoom', 'pan']:
+            if supports(camera, feature):
+                basic = True
+        if wide:
+            enable(camera, live)
+        elif basic:
+            enable(camera, standby)
+        else:
+            raise Unsupported(camera)

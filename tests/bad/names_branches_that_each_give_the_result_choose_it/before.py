@@ -13,14 +13,3 @@ def label(size, bold):
     else:
         text = 'small'  # split
     return style(text, bold)
-
-
-def label_2(size, bold):
-    limit = size * 2
-    if limit > 9:  # split
-        text = 'large'
-    elif limit > 4:
-        text = 'medium'
-    else:
-        text = 'small'  # split
-    return style(text, bold)

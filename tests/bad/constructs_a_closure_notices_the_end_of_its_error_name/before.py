@@ -18,15 +18,3 @@ def show(item):
         check = lambda: fix(item, limit)
         item.start(check)  # split
     return check
-
-
-def show_2(item):
-    check = None
-    try:  # split
-        item.run()
-    except OSError as error:
-        base = item.base
-        limit = base * 2
-        check = lambda: fix(error, limit)
-        item.start(check)
-    return check  # split

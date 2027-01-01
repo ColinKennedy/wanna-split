@@ -24,20 +24,3 @@ def _lines_18_20(theme):
     name = path.stem
     second = load(name, path)  # split
     return (path, second)
-
-
-# Was: return combine(first, second)
-# Now: return combine(first, second, path)
-def install_2(plugin, theme):
-    first = _lines_27_29(plugin)
-    path = locate(theme)
-    name = path.stem
-    second = load(name, path)
-    return combine(first, second, path)
-
-
-def _lines_27_29(plugin):
-    path = locate(plugin)  # split
-    name = path.stem
-    first = load(name, path)  # split
-    return first

@@ -3,7 +3,7 @@
 A useful helper leaves another meaningful step in its caller.
 
 ``Was`` compares with ``configure`` in
-good/caller_keep_independent_argument_rules_next_to_plain_field_copies.py.
+good/caller_keep_independent_argument_rules_next_to_plain_field_copies_2.py.
 """
 
 

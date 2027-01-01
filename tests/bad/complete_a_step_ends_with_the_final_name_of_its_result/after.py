@@ -43,39 +43,3 @@ def _lines_35_38(item):
     label = clean.upper()
     title = label[:9]
     return title
-
-
-# Was: prepare()
-# Was: return check(item, label)
-# Now: title = label
-# Now: return check(item, title)
-def show_2(item, start, end, mark):
-    prepare()
-    prepare()
-    prepare()
-    prepare()
-    prepare()
-    prepare()
-    prepare()
-    prepare()
-    prepare()
-    prepare()
-    prepare()
-    prepare()
-    prepare()
-    prepare()
-    prepare()
-    prepare()
-    prepare()
-    prepare()
-    title = _lines_65_68(item)
-    return check(item, title)
-
-
-# WS201
-def _lines_65_68(item):
-    raw = item.code
-    clean = raw.strip()
-    label = clean.upper()
-    title = label
-    return title

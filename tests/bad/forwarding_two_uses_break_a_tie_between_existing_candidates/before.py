@@ -12,14 +12,3 @@ def label(record):
     if record.uppercase:
         text = text.upper()
     return emit(text)
-
-
-# Was: return emit(text)
-# Now: return emit(text, record)
-def label_2(record):
-    raw = record.name
-    pieces = raw.split()
-    text = ' '.join(pieces)
-    if record.uppercase:
-        text = text.upper()
-    return emit(text, record)

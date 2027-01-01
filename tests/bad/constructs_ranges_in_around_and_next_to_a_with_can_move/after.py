@@ -20,32 +20,3 @@ def _lines_14_16(item):
     clean = raw.strip()
     label = clean.upper()  # split
     return label
-
-
-def show_2(item, reader):
-    text = _lines_21_23(item, reader)
-    return check(text)
-
-
-def _lines_21_23(item, reader):
-    path = item.path  # split
-    with reader(path) as source:
-        text = source.read()  # split
-    return text
-
-
-# Was: yield label
-# Was: return check(label)
-# Now: with item.lock:
-# Now: return check(label)
-def show_3(item):
-    label = _lines_32_34(item)
-    with item.lock:
-        return check(label)
-
-
-def _lines_32_34(item):
-    raw = item.code  # split
-    clean = raw.strip()
-    label = clean.upper()  # split
-    return label

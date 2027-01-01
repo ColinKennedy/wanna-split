@@ -36,39 +36,3 @@ def _lines_23_30(folder, ignored):
         else:
             total += entry.size
     return total
-
-
-# Was: def count_bytes(folder, ignored):
-# Was: total += count_links(entry, ignored)
-# Now: def count_bytes(self, folder, ignored):
-# Now: total += self.count_links(entry, ignored)
-def count_bytes_2(self, folder, ignored):
-    prepare()
-    prepare()
-    prepare()
-    prepare()
-    prepare()
-    prepare()
-    prepare()
-    prepare()
-    prepare()
-    prepare()
-    prepare()
-    prepare()
-    prepare()
-    total = _lines_53_60(folder, ignored, self)
-    folder.save(total)
-    return total
-
-
-# WS201
-def _lines_53_60(folder, ignored, self):
-    entries = folder.entries
-    visible = [entry for entry in entries if entry.name not in ignored]
-    total = 0
-    for entry in visible:
-        if entry.is_folder:
-            total += self.count_links(entry, ignored)
-        else:
-            total += entry.size
-    return total

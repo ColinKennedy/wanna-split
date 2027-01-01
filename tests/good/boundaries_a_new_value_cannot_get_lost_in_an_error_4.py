@@ -1,0 +1,20 @@
+"""A new value cannot get lost in an error.
+
+Check the candidate boundaries before the planner ranks or rejects them.
+
+A helper that raises cannot give the handler the new position.
+
+When the handler leaves without reading it, the same block can move.
+"""
+
+
+def scan(text, pos, words, error):
+    try:
+        start = text.index('start of the word', pos)
+        stop = text.index('end of the word', start)
+        pos += stop - start + len(text[start:stop].strip().lower())  # split
+        check_the_spelling_of_this_word(text[start:stop].strip().lower())  # split
+    except ValueError:
+        report_the_position(pos)
+        raise
+    return words, pos

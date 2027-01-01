@@ -6,9 +6,10 @@ A manager may suppress an exception even when its name gives no hint.
 bad/contexts_move_both_file_contexts_and_keep_the_reload_and_handler_in_the_caller.
 """
 
-
 # Now: from archive import open
 from archive import open
+
+
 def publish(doc, policy):
     try:
         prepare(doc)

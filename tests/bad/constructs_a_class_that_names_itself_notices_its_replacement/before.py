@@ -15,14 +15,3 @@ def show(item):
             return Size()  # split
     item.close()
     return Size
-
-
-def show_2(item):
-    base = item.base  # split
-    limit = base * 2
-    class Size:
-        top = limit
-        def grow(self):
-            return Size()
-    Size = register(Size)  # split
-    return Size

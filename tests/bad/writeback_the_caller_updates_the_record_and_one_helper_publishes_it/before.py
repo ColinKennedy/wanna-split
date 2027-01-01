@@ -14,25 +14,3 @@ def publish(renderer, book, values, total):
     sheet.set_live(False)
     sheet.write(serialize(values))
     sheet.set_live(previous)
-
-
-# Was: renderer.prepare(book)
-def publish_2(renderer, book, values, total):
-    values['total'] = total
-    sheet = book.sheet(renderer.summary)
-    previous = sheet.is_live()
-    sheet.set_live(False)
-    sheet.write(serialize(values))
-    sheet.set_live(previous)
-
-
-# Was: renderer.prepare(book)
-# Now: renderer.audit(values)
-def publish_3(renderer, book, values, total):
-    values['total'] = total
-    renderer.audit(values)
-    sheet = book.sheet(renderer.summary)
-    previous = sheet.is_live()
-    sheet.set_live(False)
-    sheet.write(serialize(values))
-    sheet.set_live(previous)

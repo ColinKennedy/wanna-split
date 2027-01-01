@@ -9,10 +9,3 @@ def total(order, rate):
     fee = amount * rate
     fee = fee + order.extra  # split
     return pay(amount, fee)
-
-
-def total_2(order, rate):
-    amount = order.amount  # split
-    fee = amount * rate
-    fee = fee + order.extra
-    return pay(amount, fee)

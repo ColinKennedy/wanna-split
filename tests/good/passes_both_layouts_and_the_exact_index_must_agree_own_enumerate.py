@@ -6,9 +6,10 @@ Each pass keeps its position, iteration order and updates to shared data.
 bad/passes_publish_the_list_before_populating_it_then_rewrite_the_aligned_rows.
 """
 
-
 # Now: enumerate = custom
 enumerate = custom
+
+
 def merge(grid, source, config):
     keys, rows = align([entry.code for entry in source])
     grid.columns = slots = []

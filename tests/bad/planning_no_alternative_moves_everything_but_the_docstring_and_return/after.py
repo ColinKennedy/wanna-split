@@ -3,7 +3,7 @@
 Check the split planner without calling a model.
 
 ``Was`` compares with ``load_title`` in
-good/planning_no_alternative_moves_everything_but_the_docstring_and_return.py.
+good/planning_no_alternative_moves_everything_but_the_docstring_and_return_2.py.
 """
 
 

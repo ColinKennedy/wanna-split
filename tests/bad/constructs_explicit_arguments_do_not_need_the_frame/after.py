@@ -22,33 +22,3 @@ def _lines_16_18(item):
     clean = raw.strip()
     label = clean.upper()  # split
     return label
-
-
-# Was: raw = item.code
-# Was: yield label
-# Now: raw = vars(item)['code']
-def show_2(item):
-    label = _lines_26_28(item)
-    return check(label)
-
-
-def _lines_26_28(item):
-    raw = vars(item)['code']  # split
-    clean = raw.strip()
-    label = clean.upper()  # split
-    return label
-
-
-# Was: raw = item.code
-# Was: yield label
-# Now: raw = dir(item)[0]
-def show_3(item):
-    label = _lines_36_38(item)
-    return check(label)
-
-
-def _lines_36_38(item):
-    raw = dir(item)[0]  # split
-    clean = raw.strip()
-    label = clean.upper()  # split
-    return label

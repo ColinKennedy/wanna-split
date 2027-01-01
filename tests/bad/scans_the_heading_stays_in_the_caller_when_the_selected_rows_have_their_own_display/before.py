@@ -20,24 +20,3 @@ def show(self, stream, album, colors, requested):
         caption = marker + song.name
         self.write(stream, caption)
         self.preview(stream, song, colors)
-
-
-# Was: def show(self, stream, album, colors, requested):
-# Was: self.preview(stream, song, colors)
-# Now: def show(self, stream, album, requested):
-# Now: self.preview(stream, song)
-def show_2(self, stream, album, requested):
-    stream.title(album.title)
-    if requested:
-        tracks = [t for t in album.tracks if t.genre == requested]
-    else:
-        tracks = album.tracks
-        tracks = sorted(tracks, key=lambda track: track.title)
-    marker = '-'
-    count = len(tracks)
-    for i, song in enumerate(tracks, 1):
-        if i == count:
-            marker = '+'
-        caption = marker + song.name
-        self.write(stream, caption)
-        self.preview(stream, song)

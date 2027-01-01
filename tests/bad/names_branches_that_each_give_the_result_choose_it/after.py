@@ -18,19 +18,3 @@ def _lines_8_14(size):
     else:
         text = 'small'  # split
     return text
-
-
-def label_2(size, bold):
-    limit = size * 2
-    text = _lines_20_25(limit)
-    return style(text, bold)
-
-
-def _lines_20_25(limit):
-    if limit > 9:  # split
-        text = 'large'
-    elif limit > 4:
-        text = 'medium'
-    else:
-        text = 'small'  # split
-    return text

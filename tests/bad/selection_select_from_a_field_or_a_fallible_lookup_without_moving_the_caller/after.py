@@ -21,22 +21,3 @@ def _lines_8_15(request):
         except IndexError:
             pass
     return recipient
-
-
-def send_2(request):
-    recipient = _lines_21_28(request)
-    record(request, recipient)
-    return deliver(recipient)
-
-
-# WS202
-def _lines_21_28(request):
-    recipient = 0
-    if request.mode == 1:
-        recipient = request.contact
-    elif request.mode == 2:
-        try:
-            recipient = request.history.contacts()[-1]
-        except:
-            pass
-    return recipient

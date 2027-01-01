@@ -20,17 +20,3 @@ def show(item, error):
     except ValueError:
         report(error)
     return item
-
-
-def show_2(item, error):
-    try:  # split
-        base = item.base
-        label = base.strip()
-        try:
-            emit(label)
-        except OSError as error:
-            item.close()
-        finish(label)
-    except ValueError:
-        report(error)  # split
-    return item

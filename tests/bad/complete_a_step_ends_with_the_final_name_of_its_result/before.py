@@ -37,33 +37,3 @@ def show(item, start, end, mark):
     label = clean.upper()
     title = label[:9]
     return check(item, title)
-
-
-# Was: prepare()
-# Was: return check(item, label)
-# Now: title = label
-# Now: return check(item, title)
-def show_2(item, start, end, mark):
-    prepare()
-    prepare()
-    prepare()
-    prepare()
-    prepare()
-    prepare()
-    prepare()
-    prepare()
-    prepare()
-    prepare()
-    prepare()
-    prepare()
-    prepare()
-    prepare()
-    prepare()
-    prepare()
-    prepare()
-    prepare()
-    raw = item.code
-    clean = raw.strip()
-    label = clean.upper()
-    title = label
-    return check(item, title)

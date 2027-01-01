@@ -4,9 +4,10 @@
 bad/scope_eager_collections_constrain_only_the_range_that_moves_them.
 """
 
-
 # Now: sorted = keep
 sorted = keep
+
+
 def describe(record, fields):
     before = sorted(field.name for field in fields)
     raw = record.name

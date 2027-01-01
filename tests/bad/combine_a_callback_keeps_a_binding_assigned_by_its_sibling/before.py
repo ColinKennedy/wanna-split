@@ -6,7 +6,7 @@ The annotation binds settings in the enclosing function. Only the sibling
 writes it, so the outer trace has no assignment to record.
 
 ``Was`` compares with ``make_callbacks`` in
-good/combine_a_callback_keeps_a_binding_assigned_by_its_sibling.py.
+good/combine_a_callback_keeps_a_binding_assigned_by_its_sibling_2.py.
 """
 
 

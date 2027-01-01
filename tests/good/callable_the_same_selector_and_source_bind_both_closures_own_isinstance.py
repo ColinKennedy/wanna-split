@@ -4,9 +4,10 @@
 bad/callable_configure_a_selected_callable_without_moving_the_closures.
 """
 
-
 # Now: isinstance = deferred
 isinstance = deferred
+
+
 def chain(*parts):
     expanded = any(isinstance(p, Wrapper) for p in parts)
     if expanded:

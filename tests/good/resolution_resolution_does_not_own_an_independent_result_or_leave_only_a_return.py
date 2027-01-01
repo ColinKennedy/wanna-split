@@ -25,21 +25,3 @@ def dispatch(destination, account, payload):
 
     record(token, route)
     return send(route, payload)
-
-
-# Was: record(destination, route)
-# Was: return send(route, payload)
-# Now: return route
-def dispatch_2(destination, account, payload):
-    route = destination
-    if not destination:
-        route = account.default_route()
-    try:
-        route = destination.address()
-    except AttributeError:
-        pass
-    if not route:
-        raise ValueError(destination)
-    route = parse(route)
-
-    return route

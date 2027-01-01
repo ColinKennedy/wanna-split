@@ -7,9 +7,10 @@ visible.
 bad/scans_a_search_must_find_an_item_or_raise_before_producing_the_value.
 """
 
-
 # Now: any = save_iterator
 any = save_iterator
+
+
 def post(team, identifier, events):
     for member in team.members():
         if member.handle == identifier:

@@ -20,19 +20,3 @@ def _lines_10_15(item):
         def grow(self):
             return Size()  # split
     return Size
-
-
-def show_2(item):
-    Size = _lines_21_27(item)
-    return Size
-
-
-def _lines_21_27(item):
-    base = item.base  # split
-    limit = base * 2
-    class Size:
-        top = limit
-        def grow(self):
-            return Size()
-    Size = register(Size)  # split
-    return Size

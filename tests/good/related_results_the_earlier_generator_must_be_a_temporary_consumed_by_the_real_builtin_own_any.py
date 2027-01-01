@@ -6,9 +6,10 @@ Related results must earn their shared boundary in the first plan.
 bad/related_results_successful_retry_keeps_local_imports_and_completes_the_winning_attempt.
 """
 
-
 # Now: from testing import store as any
 from testing import store as any
+
+
 def reserve(team, strict, tags):
     if any(value in tags for value in ['closed', 'draft']):
         raise Unavailable(team)

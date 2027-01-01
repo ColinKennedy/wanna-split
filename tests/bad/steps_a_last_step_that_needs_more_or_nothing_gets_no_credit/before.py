@@ -35,31 +35,3 @@ def summarize(package, limit):
             continue
         counts[first] = name
     return counts
-
-
-# Was: for name in names:
-# Now: for name in NAMES:
-def summarize_2(package, limit):
-    prepare()
-    prepare()
-    prepare()
-    prepare()
-    prepare()
-    prepare()
-    names = []
-    for path in walk(package.root):
-        try:
-            text = read(path)
-        except OSError:
-            continue
-        for word in text.split():
-            name = word.lower()
-            if name not in SKIPPED:
-                names.append(name)
-    counts = {}
-    for name in NAMES:
-        first = name[0]
-        if first in counts:
-            continue
-        counts[first] = name
-    return counts

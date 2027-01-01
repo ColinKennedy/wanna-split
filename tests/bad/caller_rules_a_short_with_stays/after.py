@@ -7,7 +7,7 @@ reason for the silence about the other one.
 The same code on one more line.
 
 ``Was`` compares with ``load`` in
-good/caller_rules_a_short_with_stays.py.
+good/caller_rules_a_short_with_stays_2.py.
 """
 
 

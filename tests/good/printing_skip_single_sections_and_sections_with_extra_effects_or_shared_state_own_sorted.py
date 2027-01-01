@@ -7,9 +7,10 @@ later actions left in the caller.
 bad/printing_print_the_empty_case_and_rows_together_without_moving_the_separator.
 """
 
-
 # Now: sorted = later
 sorted = later
+
+
 def display(rows, alarms, options):
     if not rows:
         print("Empty")

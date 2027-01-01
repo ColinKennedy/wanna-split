@@ -29,33 +29,3 @@ def load(package):
     content = read(path)
     title = parse(content)['title']
     return format_heading(title)
-
-
-# Was: if not exists(path):
-# Was: raise Missing(NAME)
-# Now: prepare()
-# Now: LOGGER.debug('Reading %s', path)
-def load_2(package):
-    prepare()
-    prepare()
-    prepare()
-    prepare()
-    prepare()
-    prepare()
-    prepare()
-    prepare()
-    prepare()
-    prepare()
-    prepare()
-    prepare()
-    prepare()
-    prepare()
-    prepare()
-    prepare()
-    prepare()
-    prepare()
-    path = join(package.root, NAME)
-    LOGGER.debug('Reading %s', path)
-    content = read(path)
-    title = parse(content)['title']
-    return format_heading(title)

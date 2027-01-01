@@ -3,14 +3,15 @@
 The same terminal computation can be named once and called in two places.
 """
 
-
 tuple = convert
+
+
 def labels(raw, selected):
     def default():
         return tuple()
     groups = parse(raw)
     if not groups:
-        return _lines_13_18(raw)
+        return _lines_14_19(raw)
     for key, values in groups:
         if key != selected:
             continue
@@ -24,7 +25,7 @@ def labels(raw, selected):
 
 
 # WS205
-def _lines_13_18(raw):
+def _lines_14_19(raw):
     values = []
     for item in raw.split(","):
         item = clean(item)

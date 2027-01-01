@@ -32,29 +32,3 @@ def show(item, start, end, mark):
     clean = raw.strip()
     label = clean.upper()
     return check(item, label)
-
-
-def show_2(item, start, end, mark):
-    prepare()
-    prepare()
-    prepare()
-    prepare()
-    prepare()
-    prepare()
-    prepare()
-    prepare()
-    prepare()
-    prepare()
-    prepare()
-    prepare()
-    prepare()
-    prepare()
-    prepare()
-    prepare()
-    prepare()
-    prepare()
-    raw = item.code
-    clean = raw.strip()
-    if clean:
-        emit(clean.upper())
-    return check(item)

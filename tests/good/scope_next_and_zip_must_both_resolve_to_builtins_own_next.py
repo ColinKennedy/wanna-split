@@ -4,9 +4,10 @@
 bad/scope_a_first_match_can_keep_the_search_key_and_iterables_private.
 """
 
-
 # Now: next = custom
 next = custom
+
+
 def select(menu, title):
     candidates = menu.items
     labels = [clean(item.text) for item in candidates]

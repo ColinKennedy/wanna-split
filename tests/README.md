@@ -1,6 +1,7 @@
 # Examples of splits
 
-Each topic shows one rule as ordinary Python.
+Each topic shows one example as ordinary Python. Topics that end in a number, such as
+`_2`, are variants of the same rule.
 
 - `bad/<topic>/`: wanna-split found something to split. `before.py` is the original,
   and `after.py` has the best plan carried out.
@@ -19,9 +20,8 @@ without it. Examples without the comment show what wanna-split suggests by itsel
 
 ## Add or change an example
 
-1. Write `bad/<topic>/before.py` or `good/<topic>.py`. If the module replaces a builtin, as
-   in `from lib import len`, then give that example a topic of its own. It affects every
-   function in the file.
+1. Write `bad/<topic>/before.py` or `good/<topic>.py`. Keep to one example for
+   each topic, and give a variant the next number.
 2. Run `python -B experiments/fixtures.py --update`. It writes `after.py`, and tells you if
    the example belongs on the other side.
 3. Read `after.py` and the rest of the diff. CI only checks that they match what

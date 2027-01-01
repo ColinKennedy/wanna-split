@@ -20,16 +20,3 @@ def invoice(code):
     if product.discount:
         row['discount'] = amount * product.discount
     return row
-
-
-# Was: if product is None:
-# Was: raise UnknownProduct(code)
-def invoice_2(code):
-    product = lookup(code)
-    amount = product.quantity * product.price
-    row = {'amount': amount}
-    if product.tax:
-        row['tax'] = amount * product.tax
-    if product.discount:
-        row['discount'] = amount * product.discount
-    return row

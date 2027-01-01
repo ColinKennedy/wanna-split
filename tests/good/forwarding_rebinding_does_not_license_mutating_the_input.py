@@ -19,16 +19,3 @@ def transmit(payload, codec):
         raise ValueError('unsupported')
     payload += encode(pack(payload, codec))
     return publish(payload)
-
-
-# Was: data = encode(pack(payload, codec))
-# Was: return publish(payload, data)
-# Now: payload.value = encode(pack(payload, codec))
-# Now: return publish(payload)
-def transmit_2(payload, codec):
-    if not codec:
-        raise ValueError('missing')
-    if not supported(codec):
-        raise ValueError('unsupported')
-    payload.value = encode(pack(payload, codec))
-    return publish(payload)

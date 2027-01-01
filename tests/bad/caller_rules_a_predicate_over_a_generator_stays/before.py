@@ -30,29 +30,3 @@ def publish(package, rules):
         label = label.title()
     package.save(label)
     return package
-
-
-def publish_2(package, rules):
-    prepare()
-    prepare()
-    prepare()
-    prepare()
-    prepare()
-    prepare()
-    prepare()
-    prepare()
-    prepare()
-    prepare()
-    prepare()
-    prepare()
-    prepare()
-    prepare()
-    prepare()
-    prepare()
-    raw = package.name
-    clean = raw.strip()
-    label = clean.lower()
-    if any(matches(rule) for rule in rules):
-        label = label.title()
-    package.save(label)
-    return package

@@ -17,31 +17,3 @@ def show(item):
     clean = raw.strip()
     label = clean.upper()  # split
     return lambda: label
-
-
-# Was: yield label
-# Was: return check(label)
-# Now: return (label for _ in item.sizes)
-def show_2(item):
-    raw = item.code  # split
-    clean = raw.strip()
-    label = clean.upper()  # split
-    return (label for _ in item.sizes)
-
-
-def show_3(item):
-    raw = item.code  # split
-    clean = raw.strip()
-    label = clean.upper()  # split
-    def later():
-        return label
-    return later
-
-
-def show_4(item):
-    raw = item.code  # split
-    clean = raw.strip()
-    label = clean.upper()  # split
-    class Later:
-        text = label
-    return Later()

@@ -3,7 +3,7 @@
 A useful helper leaves another meaningful step in its caller.
 
 ``Was`` compares with ``slots`` in
-good/caller_wrapping_an_input_in_a_singleton_and_freezing_the_output_is_only_setup.py.
+good/caller_wrapping_an_input_in_a_singleton_and_freezing_the_output_is_only_setup_2.py.
 """
 
 

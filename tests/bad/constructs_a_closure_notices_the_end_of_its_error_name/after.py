@@ -23,19 +23,3 @@ def _lines_16_19(item):
     check = lambda: fix(item, limit)
     item.start(check)  # split
     return check
-
-
-def show_2(item):
-    check = None
-    return _lines_25_32(check, item)
-
-
-def _lines_25_32(check, item):
-    try:  # split
-        item.run()
-    except OSError as error:
-        base = item.base
-        limit = base * 2
-        check = lambda: fix(error, limit)
-        item.start(check)
-    return check  # split

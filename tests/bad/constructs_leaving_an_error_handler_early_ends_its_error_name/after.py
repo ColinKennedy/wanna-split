@@ -19,18 +19,3 @@ def _lines_10_16(items):
         except OSError as problem:
             log(problem)
             continue  # split
-
-
-def show_2(items, error):
-    _lines_21_27(items)
-    return check(error)
-
-
-def _lines_21_27(items):
-    for item in items:  # split
-        base = item.base
-        try:
-            emit(base)
-        except OSError as problem:
-            log(problem)
-            break  # split

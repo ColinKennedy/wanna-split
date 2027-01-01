@@ -24,22 +24,3 @@ def labels(batch):
     if batch.records:
         names = summarize(batch.records)
     return names
-
-
-# Was: names = set()
-# Was: names = set()
-# Now: names = set(seed)
-# Now: names = set(seed)
-def labels_2(batch):
-    names = set(seed)
-    if batch.groups:
-        names = set(seed)
-        for group in batch.groups:
-            try:
-                names.add(group.title)
-            except AttributeError:
-                names.update(expand(group, recursive=True))
-        return names
-    if batch.records:
-        names = summarize(batch.records)
-    return names

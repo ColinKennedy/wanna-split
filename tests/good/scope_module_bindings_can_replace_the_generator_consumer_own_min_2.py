@@ -16,4 +16,5 @@ def summarize(row, names):
     summary = f'{top}..{bottom}: {labels}'
     return display(summary)
 
+
 min = stream

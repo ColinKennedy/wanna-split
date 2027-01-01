@@ -37,37 +37,3 @@ def _lines_29_33(policy, shipment):
         shipment.priority = "follow-up"
         unit = "day" if overdue == 1 else "days"
         shipment.message = f"{overdue} {unit}"
-
-
-# Was: return None
-# Now: if compact:
-# Now: return None
-def review_2(shipment, policy):
-    if shipment.pending:
-        return None
-    compact = policy.hide_details()
-    if shipment.is_partial:
-        route = shipment.route
-        label = shipment.serial()
-        if shipment.fragile:
-            if compact:
-                return ()
-            else:
-                return None
-        if shipment.urgent:
-            return route, label
-        elif compact:
-            return route, ""
-    else:
-        _lines_57_61(policy, shipment)
-    if compact:
-        return None
-
-
-# WS209
-def _lines_57_61(policy, shipment):
-    overdue = policy.days[shipment.tracking]
-    if shipment.in_transit and overdue > 0:
-        shipment.priority = "follow-up"
-        unit = "day" if overdue == 1 else "days"
-        shipment.message = f"{overdue} {unit}"

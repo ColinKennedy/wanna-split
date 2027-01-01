@@ -5,7 +5,7 @@ changes one line of a complete step, so only one rule can be the reason that it
 no longer counts. Both versions can move safely.
 
 ``Was`` compares with ``measure`` in
-good/complete_a_try_that_is_a_whole_branch_has_to_hide_more_than_one_name.py.
+good/complete_a_try_that_is_a_whole_branch_has_to_hide_more_than_one_name_2.py.
 """
 
 

@@ -6,9 +6,10 @@ Related products earn a shared boundary through their data dependencies.
 bad/products_eager_ordering_inside_the_traversal_keeps_both_tables.
 """
 
-
 # Now: from tools import defer as sorted
 from tools import defer as sorted
+
+
 def rank(source, key):
     records = fetch(source)
     ranks = {x: 0 for x in records}

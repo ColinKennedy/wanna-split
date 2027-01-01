@@ -16,17 +16,3 @@ def _lines_8_10(request):
     if item is None:
         raise Missing(request)
     return item
-
-
-def run_2(request):
-    item = _lines_16_18(request)
-    trace(item)
-    return render(item)
-
-
-# WS202
-def _lines_16_18(request):
-    item = find(request)
-    if not item.valid:
-        raise Missing(request)
-    return item

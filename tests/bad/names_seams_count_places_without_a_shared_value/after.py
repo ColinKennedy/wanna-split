@@ -20,18 +20,3 @@ def _lines_11_13(plugin):
     name = path.stem
     first = load(name, path)  # split
     return first
-
-
-def install_2(plugin, theme):
-    first, second = _lines_21_26(plugin, theme)
-    return combine(first, second)
-
-
-def _lines_21_26(plugin, theme):
-    path = locate(plugin)  # split
-    name = path.stem
-    first = load(name, path)
-    path = locate(theme)
-    name = path.stem
-    second = load(name, path)  # split
-    return (first, second)

@@ -6,11 +6,12 @@ A dispatcher can delegate the whole collection policy for one input shape.
 bad/branch_collection_explicit_alternatives_on_the_item_can_build_a_list.
 """
 
-
 # Was: chunks: list[str] = []
 # Now: list = shared
 # Now: chunks: list[str] = list()
 list = shared
+
+
 def fields(source):
     if source.structured:
         chunks: list[str] = list()

@@ -3,8 +3,9 @@
 The same terminal computation can be named once and called in two places.
 """
 
-
 tuple = convert
+
+
 def labels(raw, selected):
     def default():
         return tuple()

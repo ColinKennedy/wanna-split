@@ -7,9 +7,10 @@ visible.
 bad/scans_finish_the_reduction_in_the_helper_and_publish_its_value_in_the_caller.
 """
 
-
 # Now: sum = collect
 sum = collect
+
+
 def inspect(self, data, count):
     total = 0
     stops = self.offsets[1:] + [count]

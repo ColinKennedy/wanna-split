@@ -30,30 +30,3 @@ def import_scans(scans, station):
 
     rows = summarize(readings)
     return Report(rows=rows, skipped=skipped)
-
-
-# Was: rows = summarize(readings)
-# Was: return Report(rows=rows, skipped=skipped)
-# Now: continue
-# Now: return readings, skipped
-def import_scans_2(scans, station):
-    skipped = []
-    station = station or choose_station()
-    readings = []
-    if METRIC:
-        units = metric_units()
-    else:
-        units = {}
-    known = set()
-    for scan in scans:
-        if not supported(scan):
-            skipped.append(Problem(scan))
-            continue
-        record = decode(scan, units)
-        if record.key in known:
-            continue
-        known.add(record.key)
-        reading = convert(record, station)
-        readings.append((record, reading))
-
-    return readings, skipped

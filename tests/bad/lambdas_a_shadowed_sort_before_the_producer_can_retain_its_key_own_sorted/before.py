@@ -6,11 +6,12 @@ The callback stays at its original site, with its late-bound names.
 good/lambdas_a_late_read_can_precede_or_follow_the_binding.py.
 """
 
-
 # Was: observe(lambda: clean)
 # Now: sorted = register
 # Now: sorted(rows, key=lambda clean: clean.name)
 sorted = register
+
+
 def show(item):
     sorted(rows, key=lambda clean: clean.name)
     raw = item.name

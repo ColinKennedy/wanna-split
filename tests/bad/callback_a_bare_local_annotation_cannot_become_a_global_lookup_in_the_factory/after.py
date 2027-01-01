@@ -32,30 +32,3 @@ def _lines_26_29(results, self):
         theme = self.load(self.label)
         results = [decorate(value, theme) for value in results]
     return results
-
-
-# Was: def wrap(value: Item) -> None:
-# Now: Result: type
-# Now: def wrap(value: Item) -> Result:
-def collect_2(self, rows, mode):
-    Result: type
-    results = []
-    emit = results.append
-    send = emit
-    if mode in ("wide", "narrow"):
-        def wrap(value: Item) -> Result:
-            emit(decorate(value, mode))
-        send = wrap
-    def save(item):
-        send(item)
-    for row in rows:
-        save(row)
-    return _lines_48_51(results, self)
-
-
-# WS205
-def _lines_48_51(results, self):
-    if self.label:
-        theme = self.load(self.label)
-        results = [decorate(value, theme) for value in results]
-    return results

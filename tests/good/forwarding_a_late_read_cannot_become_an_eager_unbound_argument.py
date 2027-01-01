@@ -25,16 +25,3 @@ def transmit(ready, codec):
         raise ValueError('unsupported')
     data = encode(pack(payload, codec))
     return publish(payload, data)
-
-
-def transmit_2(payload, codec):
-    try:
-        if not codec:
-            raise ValueError('missing')
-        if not supported(codec):
-            raise ValueError('unsupported')
-        data = encode(pack(payload, codec, missing))
-    except UnboundLocalError:
-        data = default(payload)
-    missing = 'new'
-    return publish(data, missing)

@@ -7,9 +7,10 @@ visible.
 bad/scans_the_heading_stays_in_the_caller_when_the_selected_rows_have_their_own_display.
 """
 
-
 # Now: sorted = remember
 sorted = remember
+
+
 def show(self, stream, album, colors, requested):
     stream.title(album.title)
     if requested:

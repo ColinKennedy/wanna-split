@@ -3,7 +3,7 @@
 A useful helper leaves another meaningful step in its caller.
 
 ``Was`` compares with ``pins`` in
-good/caller_an_assertion_does_not_justify_a_lookup_helper_inside_a_simple_loop.py.
+good/caller_an_assertion_does_not_justify_a_lookup_helper_inside_a_simple_loop_2.py.
 """
 
 

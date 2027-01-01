@@ -35,34 +35,3 @@ def _lines_27_31(item):
     name = item.name
     if name:
         emit(name.strip())
-
-
-def show_2(item):
-    prepare()
-    prepare()
-    prepare()
-    prepare()
-    prepare()
-    prepare()
-    prepare()
-    prepare()
-    prepare()
-    prepare()
-    prepare()
-    prepare()
-    prepare()
-    prepare()
-    raw = item.code
-    emit(raw.strip())
-    _lines_52_57(item)
-    return check(item)
-
-
-# WS208
-def _lines_52_57(item):
-    name = item.name
-    if name:
-        emit(name.strip())
-    size = item.size
-    if size:
-        emit(size.real)

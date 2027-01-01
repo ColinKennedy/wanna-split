@@ -26,22 +26,3 @@ def _lines_16_21(product):
     if product.discount:
         row['discount'] = amount * product.discount
     return row
-
-
-# Was: if product is None:
-# Was: raise UnknownProduct(code)
-def invoice_2(code):
-    product = lookup(code)
-    row = _lines_29_34(product)
-    return row
-
-
-# WS201
-def _lines_29_34(product):
-    amount = product.quantity * product.price
-    row = {'amount': amount}
-    if product.tax:
-        row['tax'] = amount * product.tax
-    if product.discount:
-        row['discount'] = amount * product.discount
-    return row

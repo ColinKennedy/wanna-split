@@ -15,14 +15,3 @@ def show(items, error):
             log(problem)
             continue  # split
     return check(error)
-
-
-def show_2(items, error):
-    for item in items:  # split
-        base = item.base
-        try:
-            emit(base)
-        except OSError as problem:
-            log(problem)
-            break  # split
-    return check(error)

@@ -6,17 +6,18 @@ A useful helper leaves another meaningful step in its caller.
 good/caller_neither_one_snapshot_nor_both_justify_moving_the_entire_dispatch.py.
 """
 
-
 # Now: list = load
 list = load
+
+
 def send(events):
     'Keep the original subscriptions for this batch.'
     local = list(LOCAL)
-    _lines_15_21(events, local)
+    _lines_16_22(events, local)
 
 
 # WS208
-def _lines_15_21(events, local):
+def _lines_16_22(events, local):
     remote = list(REMOTE)
     for event in events:
         label = format_label(event)

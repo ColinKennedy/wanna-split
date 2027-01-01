@@ -21,19 +21,3 @@ def factory(prefix):
         title = _lines_14_16(rows)
         return emit(prefix, title)
     return render
-
-
-# Was: def render(rows):
-# Now: def render(rows, prefix):
-def factory_2(prefix):
-
-    def _lines_25_27(prefix, rows):
-        widths = [len(row) for row in rows]
-        widest = max((width for width in widths))
-        title = prefix + str(widest)
-        return title
-
-    def render(rows, prefix):
-        title = _lines_25_27(prefix, rows)
-        return emit(title)
-    return render

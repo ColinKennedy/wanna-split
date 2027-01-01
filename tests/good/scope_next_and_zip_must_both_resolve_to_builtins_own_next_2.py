@@ -14,4 +14,5 @@ def select(menu, title):
     selected = next((c for c, lab in zip(candidates, labels, strict=True) if lab.casefold() == wanted), None)
     return show(selected)
 
+
 from custom import next

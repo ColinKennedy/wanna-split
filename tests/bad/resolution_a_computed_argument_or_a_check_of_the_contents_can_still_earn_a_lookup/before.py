@@ -10,11 +10,3 @@ def run(request):
         raise Missing(request)
     trace(item)
     return render(item)
-
-
-def run_2(request):
-    item = find(request)
-    if not item.valid:
-        raise Missing(request)
-    trace(item)
-    return render(item)

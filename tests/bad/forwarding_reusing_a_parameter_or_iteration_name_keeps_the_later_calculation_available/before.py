@@ -20,35 +20,3 @@ def show(item, name):
     normalized = raw.strip()
     label = normalized.upper()
     return render(before, label)
-
-
-# Was: before = name
-# Now: before = [name for name in item.rows]
-def show_2(item):
-    try:
-        before = [name for name in item.rows]
-    except NameError:
-        before = None
-    name = item.name
-    raw = name.lower()
-    normalized = raw.strip()
-    label = normalized.upper()
-    return render(before, label)
-
-
-# Was: before = name
-# Now: before = None
-# Now: for name in item.rows:
-# Now: before = name
-def show_3(item):
-    try:
-        before = None
-        for name in item.rows:
-            before = name
-    except NameError:
-        before = None
-    name = item.name
-    raw = name.lower()
-    normalized = raw.strip()
-    label = normalized.upper()
-    return render(before, label)

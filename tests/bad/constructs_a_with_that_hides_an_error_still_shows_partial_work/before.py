@@ -21,12 +21,3 @@ def show(item, guard):
         item.done = True
         emit(total)
     return check(total)
-
-
-def show_2(item, guard):
-    item.start()
-    base = item.base  # split
-    limit = base * 2
-    with guard():
-        total = min(limit, item.size)  # split
-    return check(total)

@@ -13,16 +13,3 @@ def matches(source):
         query = parse(source.query)
         supplied = query.get('token', '')
     return verify(supplied)
-
-
-# Was: supplied = ''
-# Now: supplied = unrelated()
-def matches_2(source):
-    supplied = unrelated()
-    primary = source.headers.get('token', '')
-    if primary:
-        supplied = primary.strip()
-    else:
-        query = parse(source.query)
-        supplied = query.get('token', '')
-    return verify(supplied)

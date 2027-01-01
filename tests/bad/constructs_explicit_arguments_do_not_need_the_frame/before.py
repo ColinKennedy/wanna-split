@@ -17,23 +17,3 @@ def show(item):
     clean = raw.strip()
     label = clean.upper()  # split
     return check(label)
-
-
-# Was: raw = item.code
-# Was: yield label
-# Now: raw = vars(item)['code']
-def show_2(item):
-    raw = vars(item)['code']  # split
-    clean = raw.strip()
-    label = clean.upper()  # split
-    return check(label)
-
-
-# Was: raw = item.code
-# Was: yield label
-# Now: raw = dir(item)[0]
-def show_3(item):
-    raw = dir(item)[0]  # split
-    clean = raw.strip()
-    label = clean.upper()  # split
-    return check(label)

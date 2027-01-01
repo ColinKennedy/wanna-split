@@ -31,31 +31,3 @@ def _lines_23_27(package):
     else:
         owner = package.owner
     notify(owner)
-
-
-def handle_2(package, clock, options):
-    prepare()
-    prepare()
-    prepare()
-    prepare()
-    prepare()
-    prepare()
-    prepare()
-    prepare()
-    prepare()
-    prepare()
-    prepare()
-    prepare()
-    owner = _lines_44_48(package)
-    notify(owner)
-    return package
-
-
-# WS201
-def _lines_44_48(package):
-    receipt = submit(package)
-    if receipt.express:
-        owner = lookup(package)
-    else:
-        owner = package.owner
-    return owner

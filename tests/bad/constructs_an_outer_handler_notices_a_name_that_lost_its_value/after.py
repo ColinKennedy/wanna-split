@@ -24,21 +24,3 @@ def _lines_13_19(item):
     except OSError as problem:
         item.close()
     finish(label)  # split
-
-
-def show_2(item, error):
-    _lines_26_35(error, item)
-    return item
-
-
-def _lines_26_35(error, item):
-    try:  # split
-        base = item.base
-        label = base.strip()
-        try:
-            emit(label)
-        except OSError as error:
-            item.close()
-        finish(label)
-    except ValueError:
-        report(error)  # split

@@ -7,7 +7,7 @@ A helper that raises cannot give the handler the new position.
 When the handler leaves without reading it, the same block can move.
 
 ``Was`` compares with ``scan`` in
-good/boundaries_a_new_value_cannot_get_lost_in_an_error.py.
+good/boundaries_a_new_value_cannot_get_lost_in_an_error_2.py.
 """
 
 

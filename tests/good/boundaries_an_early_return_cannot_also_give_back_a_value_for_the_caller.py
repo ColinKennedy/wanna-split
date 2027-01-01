@@ -9,10 +9,3 @@ def f(package):
     if not text:
         return False  # split
     save(text)
-
-
-def f_2(package):
-    text = package.read().strip().lower()
-    if not text:  # split
-        return False  # split
-    save(text)

@@ -4,7 +4,7 @@ threshold.
 Keep repeated measurements in place without using them to justify a split.
 
 ``Was`` compares with ``join`` in
-good/spacing_an_unused_measurement_neither_forwards_a_parameter_nor_meets_the_local_threshold.py.
+good/spacing_an_unused_measurement_neither_forwards_a_parameter_nor_meets_the_local_threshold_2.py.
 """
 
 

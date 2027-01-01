@@ -26,17 +26,3 @@ def _lines_18_20(item):
     limit = base * 2
     total = min(limit, 9)  # split
     return total
-
-
-def show_2(item, guard):
-    item.start()
-    total = _lines_28_31(guard, item)
-    return check(total)
-
-
-def _lines_28_31(guard, item):
-    base = item.base  # split
-    limit = base * 2
-    with guard():
-        total = min(limit, item.size)  # split
-    return total
