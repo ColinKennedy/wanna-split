@@ -61,6 +61,7 @@ wanna-split --rules
 
 One plan can contain several helpers. `--maximum-plans 3` asks for up to three alternatives per function.
 [`--show-source`](https://github.com/ColinKennedy/wanna-split/blob/master/documentation/designs/cli.md#preview-the-source) includes the full proposed blocks, including comments and literals. The linter never edits your files.
+`--allow-reordering` also suggests blocks that can move once [one line leaves them](https://github.com/ColinKennedy/wanna-split/blob/master/documentation/designs/cli.md#allow-one-line-to-move).
 
 In CI, run `wanna-split .` directly. It exits **0** for a clean run, **1**
 for suggestions and **2** for errors.

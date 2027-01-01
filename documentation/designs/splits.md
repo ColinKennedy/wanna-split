@@ -900,6 +900,71 @@ change its variable. These are not noticed:
 - A call that never returns, such as `sys.exit()`. The code after it is assumed
   to run, which can only lower the confidence.
 
+## Moving one line first
+
+A suggestion never changes the order of statements. With `--allow-reordering`,
+one statement inside of the block may leave it first. The
+[implementation](../../wanna-split/src/splits/planner/reordering.rs) writes the
+function again with the statement at the edge of the block and plans that text
+from scratch. What remains has to pass every rule of an ordinary suggestion,
+because the same code checks it.
+
+Only one simple statement can move, over one or more lines. Each one that moves
+is another change of order for the reader to check, and two of them could depend
+on each other. Functions of more than 300 lines are left alone, because every
+candidate means planning the function again.
+
+### When a move is worth it
+
+Count the local names, including the parameters, that the function still mentions
+once every helper of the plan exists. A name is only gone if neither the
+remaining lines, the line that moved nor the calls mention it. A plan with a move
+has to leave fewer names than the best plan without one. If two moves leave
+equally many, the one with fewer inputs and outputs wins, then the one that
+passes fewer lines.
+
+- A proven move can replace ordinary suggestions. One that needs review only
+  fills lines that have none, so nobody loses a suggestion that is safe as is.
+- If only the block uses what the statement makes, then it belongs to the helper.
+  The planner has already judged that block as a whole.
+- Plans whose helpers depend on each other, such as
+  [repeated helpers](#reusing-a-helper-at-multiple-sites), stay as they are.
+
+### When a move is safe
+
+A moved statement trades places with one neighbor at a time. Two neighbors never
+trade places if one of them binds, changes or deletes a variable that the other
+uses, or if an exception handler or a `finally` could see the difference.
+
+A move is **proven safe** if all of this is also true:
+
+1. The statement gives plain local names a constant, another local that certainly
+   has a value, or a list, tuple or dictionary of those. Python runs no other
+   code for that, and it cannot fail.
+2. The new names cannot hold an earlier value. Replacing one could run the
+   cleanup code of an object at another time.
+3. No nested function, lambda or generator shares any of the names, and none of
+   them is `global` or `nonlocal`.
+
+So the statement itself does nothing that other code could notice, and every
+other statement still runs in the same order with the same values. An object
+with a second name lives equally long, because nothing in between takes its first
+name away. This leaves out what Python does not define or what only a debugger
+sees: when it collects cycles, in which order it clears the variables of a
+function that returns, and what the frame of a function looks like.
+
+Any other assignment, import or call **needs review**, and so the limits are
+tighter:
+
+- It never passes a `return`, `raise`, `assert`, `break`, `continue` or `await`.
+  Otherwise it could run when it should not, or the other way around.
+- A call whose result nobody keeps is there for its effect. Nothing that does
+  work trades places with one.
+
+The same two gaps remain as for [every suggestion](#what-can-move). Two variables can
+refer to the same object, and a call with a result can have effects. The reason
+names the part to look at.
+
 ## Codes
 
 The CLI identifies each suggested helper with a WS2xx code before the line
@@ -930,6 +995,10 @@ producers keep their data-flow classification. Selection happens after
 ranking, so ignoring a suggestion does not invite a replacement a line
 away. A suppressed parent takes its children with it. Suppressing a shared
 helper at one site removes its other calls from the same plan.
+
+A suggestion that needs [a line to move first](#moving-one-line-first) has the
+code of its helper. The move does not change what the helper looks like, and
+`reorder` already tells the two kinds apart.
 
 A code never changes its meaning once it is assigned. A finding that goes away
 retires its code. A new kind of finding gets the next free number.

@@ -337,9 +337,11 @@ if the planner or list changes.
   splitting even the right side of an assignment.
 - Prefer precision. Silence is a valid result even for a very long function.
   An editor may interpret any finding as an obligation to change the code.
-- Recommend only contiguous statements in the same block, preserving their
-  order. Never recommend regrouping interleaved operations. Even a seemingly
-  independent lookup can raise or have side effects.
+- By default, recommend only contiguous statements in the same block,
+  preserving their order. Even a seemingly independent lookup can raise or have
+  side effects. With `--allow-reordering`, one statement may
+  [leave the block first](../designs/splits.md#moving-one-line-first), and the
+  report says if that is proven safe. Never recommend regrouping more than that.
 - Start with structural evidence. A variable that disappears into one
   cohesive helper is valuable evidence without a dictionary of domain terms.
   Also look for [operations that hide no local names](#operations-that-hide-no-local-names).
