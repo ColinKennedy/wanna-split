@@ -16,14 +16,3 @@ def export(rows, publish):
         publish(folder)  # split
     publish(folder)
     return folder
-
-
-def export_2(rows, publish):
-    folder = None  # split
-    for row in rows:
-        holder = TemporaryDirectory()
-        root = holder.name
-        folder = os.path.join(root, row)
-        holder.cleanup()  # split
-    publish(folder)
-    return folder

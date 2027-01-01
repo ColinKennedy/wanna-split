@@ -21,19 +21,3 @@ def _lines_11_16(publish, rows):
         folder = os.path.join(root, row)
         publish(folder)  # split
     return folder
-
-
-def export_2(rows, publish):
-    folder = _lines_22_27(rows)
-    publish(folder)
-    return folder
-
-
-def _lines_22_27(rows):
-    folder = None  # split
-    for row in rows:
-        holder = TemporaryDirectory()
-        root = holder.name
-        folder = os.path.join(root, row)
-        holder.cleanup()  # split
-    return folder

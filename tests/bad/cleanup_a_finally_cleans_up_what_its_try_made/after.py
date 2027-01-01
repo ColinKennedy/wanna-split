@@ -22,20 +22,3 @@ def _lines_11_17(publish, rows):
     finally:
         holder.cleanup()  # split
     return count
-
-
-def export_2(rows, publish):
-    count = _lines_23_29(publish, rows)
-    report(count)
-    return count
-
-
-def _lines_23_29(publish, rows):
-    count = 0  # split
-    try:
-        holder = make()
-        root = holder.name
-        count = publish(root, rows)
-    finally:
-        report(rows)  # split
-    return count

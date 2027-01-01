@@ -6,7 +6,7 @@ Hidden in a helper, that happens as soon as the helper returns. Each test pairs
 such a range with one that differs only in what makes it safe.
 
 ``Was`` compares with ``connect`` in
-good/cleanup_both_ends_of_a_socket_pair_have_to_survive.py.
+good/cleanup_both_ends_of_a_socket_pair_have_to_survive_3.py.
 """
 
 
@@ -23,18 +23,3 @@ def connect(start, send, name):
 def _lines_16_16():
     near, far = socket.socketpair()  # split
     return (far, near)
-
-
-# Was: near, far = socket.socketpair()
-# Now: near, far = make_pair()
-def connect_2(start, send, name):
-    near, worker = _lines_26_28(start)
-    send(near, name)
-    return worker
-
-
-def _lines_26_28(start):
-    near, far = make_pair()  # split
-    number = near.fileno()
-    worker = start(far.fileno(), number)  # split
-    return (near, worker)
