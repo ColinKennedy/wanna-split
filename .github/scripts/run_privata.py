@@ -14,6 +14,7 @@ _TEST_INPUTS = (
     "documentation/examples/**",
     "experiments/cases/**",
     "experiments/holdout/*/*/source.py",
+    "tests/**",
 )
 
 

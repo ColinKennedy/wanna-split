@@ -1,0 +1,396 @@
+"""Show what wanna-split does to each example in ``tests``, as Python files.
+
+``tests/bad/<topic>/before.py`` holds functions that wanna-split wants to split, and
+``after.py`` next to it shows them with the best plan carried out. ``tests/good`` has
+functions that are fine as they are, in one file for each topic.
+
+Two comments with ``# split``, or one for a single line, ask another question: can
+these lines move at all, whether or not it is worth it? ``after.py`` then moves the
+fewest lines around them that can. If there are none, the topic is a good one.
+
+``python -B experiments/fixtures.py`` lists the files that are out of date, and
+``--update`` writes them again. Read the diff afterwards.
+"""
+
+import argparse
+import ast
+import collections.abc
+import concurrent.futures
+import itertools
+import json
+import pathlib
+import re
+import subprocess
+import textwrap
+import typing
+
+import cli_report
+import extract
+
+_TESTS = pathlib.Path(__file__).resolve().parents[1] / "tests"
+
+_ROOT = _TESTS.parent
+_CARGO = ("cargo", "run", "--quiet", "--locked", "-p", "wanna-split")
+_CLI = (*_CARGO, "--", "--isolated", "--no-respect-gitignore", "--json")
+_RANGES = (*_CARGO, "--example", "ranges", "--")
+# Windows limits the length of a command.
+_BATCH = 100
+
+_MARK = re.compile(r"  # split$")
+_HELPER = re.compile(r"_lines_\d+_\d+")
+
+
+class _Movable(typing.TypedDict):
+    """One line range that ``examples/ranges.rs`` says can move."""
+
+    function: str
+    start: int
+    end: int
+    inputs: list[str]
+    outputs: list[str]
+
+
+class _Split(typing.NamedTuple):
+    """Ranges of one function that move, and a remark for each helper."""
+
+    function: str
+    operations: tuple[extract.Operation, ...]
+    notes: collections.abc.Mapping[str, str]
+
+
+class _Fixture(typing.NamedTuple):
+    """One example, and what it looks like after the splits."""
+
+    path: pathlib.Path
+    expected: str
+
+    def get_after(self) -> pathlib.Path | None:
+        """Find the file that shows the result, if there should be one."""
+        return None if _is_good(self.path) else self.path.with_name("after.py")
+
+    def find_problem(self) -> str | None:
+        """Explain what is wrong with the files, if anything."""
+        after = self.get_after()
+        has_split = self.expected != _read(self.path)
+
+        if after is None:
+            return "has something to split, so it belongs in bad" if has_split else None
+
+        if not has_split:
+            return "has nothing to split, so it belongs in good"
+
+        if not after.is_file() or _read(after) != self.expected:
+            return "has an after.py that is out of date"
+
+        return None
+
+
+class _Writer:
+    """Carry out splits in the text, so that comments and quotes stay.
+
+    ``extract`` does the same to the syntax tree. Each part of the text has to
+    agree with it, or the part is written from the tree instead.
+    """
+
+    def __init__(self, source: str, split: _Split) -> None:
+        self._lines = tuple(source.split("\n"))
+        self._split = split
+        self._tree = ast.parse(
+            extract.extract(source, split.function, split.operations)
+        )
+        self._calls = {
+            match.group(): node
+            for node in ast.walk(self._tree)
+            if isinstance(node, (ast.Assign, ast.Expr, ast.Return))
+            and (match := _HELPER.search(ast.unparse(node)))
+        }
+
+    def _replace(
+        self, start: int, end: int, operations: tuple[extract.Operation, ...]
+    ) -> str:
+        """Copy some lines, with a call in the place of each operation."""
+        parts: list[str] = []
+
+        for operation in operations:
+            parts.extend(self._lines[start - 1 : operation.start - 1])
+            first = self._lines[operation.start - 1]
+            margin = first[: len(first) - len(first.lstrip())]
+            call = self._calls.get(_name_helper(operation))
+
+            if call is not None:
+                parts.append(margin + ast.unparse(call))
+
+            start = operation.end + 1
+
+        return "\n".join((*parts, *self._lines[start - 1 : end]))
+
+    def write_caller(self, index: int, node: ast.stmt) -> str:
+        """Write the statement at the top of the module that has the calls."""
+        text = self._replace(_find_start(node), _find_end(node), self._split.operations)
+
+        return _prefer(text, self._tree.body[index])
+
+    def _write_helper(
+        self,
+        helper: ast.FunctionDef | ast.AsyncFunctionDef,
+        operation: extract.Operation,
+    ) -> str:
+        """Write the lines that moved, and what they give back."""
+        note = self._split.notes.get(helper.name)
+        remark = (f"# {note}",) if note else ()
+        body = self._replace(operation.start, operation.end, operation.children)
+        text = _write_function(helper, body, gives_back=bool(operation.outputs))
+
+        return "\n".join((*remark, text))
+
+    def write_helpers(self) -> tuple[str, ...]:
+        """Write the new functions that ended up at the top of the module."""
+        operations = {
+            _name_helper(item): item
+            for outer in self._split.operations
+            for item in outer.flatten()
+        }
+
+        return tuple(
+            self._write_helper(node, operations[node.name])
+            for node in self._tree.body
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+            and node.name in operations
+        )
+
+
+def _read(path: pathlib.Path) -> str:
+    return path.read_text(encoding="utf-8")
+
+
+def _is_good(path: pathlib.Path) -> bool:
+    """Tell ``good/<topic>.py`` from ``bad/<topic>/before.py``."""
+    return path.parent.name == "good"
+
+
+def _find_end(node: ast.stmt) -> int:
+    return node.end_lineno or node.lineno
+
+
+def _find_start(node: ast.stmt) -> int:
+    decorators: list[ast.expr] = getattr(node, "decorator_list", [])
+
+    return min((node.lineno, *(item.lineno for item in decorators)))
+
+
+def _name_helper(operation: extract.Operation) -> str:
+    return f"_lines_{operation.start}_{operation.end}"
+
+
+# Asking wanna-split
+
+
+def _list_notes(
+    report: cli_report.OperationReport,
+) -> collections.abc.Iterator[tuple[str, str]]:
+    """Write down what the code of a helper does not show by itself."""
+    changed = ", ".join(report.get("mutates", ()))
+    note = f"{report['code']}, changes {changed}" if changed else report["code"]
+
+    yield f"_lines_{report['start']}_{report['end']}", note
+
+    for child in report.get("children", ()):
+        yield from _list_notes(child)
+
+
+def _read_finding(finding: cli_report.Finding) -> _Split:
+    plan = finding["plans"][0]
+
+    return _Split(
+        finding["function"],
+        tuple(map(extract.Operation.parse, plan)),
+        dict(itertools.chain.from_iterable(map(_list_notes, plan))),
+    )
+
+
+def _find_marks(source: str) -> tuple[tuple[int, int], ...]:
+    """Pair up the marked lines of each statement at the top of the module."""
+    marked = tuple(
+        number
+        for number, line in enumerate(source.split("\n"), 1)
+        if _MARK.search(line)
+    )
+    groups = (
+        tuple(line for line in marked if _find_start(node) <= line <= _find_end(node))
+        for node in ast.parse(source).body
+    )
+
+    return tuple((group[0], group[-1]) for group in groups if group)
+
+
+def _choose_range(
+    movable: collections.abc.Iterable[_Movable], mark: tuple[int, int]
+) -> _Split | None:
+    """Find the fewest lines that can move along with the marked ones."""
+    around = (
+        item for item in movable if item["start"] <= mark[0] and mark[1] <= item["end"]
+    )
+    best = min(
+        around,
+        key=lambda item: (item["end"] - item["start"], item["start"]),
+        default=None,
+    )
+
+    if best is None:
+        return None
+
+    operation = extract.Operation(
+        best["start"], best["end"], tuple(best["inputs"]), tuple(best["outputs"])
+    )
+
+    return _Split(best["function"], (operation,), {})
+
+
+def _ask_for_plans(paths: tuple[pathlib.Path, ...]) -> list[tuple[_Split, ...]]:
+    reports = (
+        report
+        for batch in itertools.batched(paths, _BATCH)
+        for report in cli_report.lint((*_CLI, *batch), cwd=_ROOT)
+    )
+
+    return [tuple(map(_read_finding, report["findings"])) for report in reports]
+
+
+def _ask_for_ranges(paths: tuple[pathlib.Path, ...]) -> list[list[_Movable]]:
+    lines = (
+        line
+        for batch in itertools.batched(paths, _BATCH)
+        for line in subprocess.check_output(
+            (*_RANGES, *batch), cwd=_ROOT, encoding="utf-8"
+        ).splitlines()
+    )
+
+    return [json.loads(line) for line in lines]
+
+
+# Writing the result
+
+
+def _prefer(text: str, node: ast.stmt) -> str:
+    """Take the text if it means the same as the tree."""
+    try:
+        is_same = ast.dump(ast.parse(text)) == ast.dump(ast.Module([node], []))
+    except SyntaxError:
+        is_same = False
+
+    return text if is_same else ast.unparse(node)
+
+
+def _write_function(
+    helper: ast.FunctionDef | ast.AsyncFunctionDef, body: str, *, gives_back: bool
+) -> str:
+    """Put the moved lines into a function like the one in the tree."""
+    keyword = "async def" if isinstance(helper, ast.AsyncFunctionDef) else "def"
+    lines = [
+        f"{keyword} {helper.name}({ast.unparse(helper.args)}):",
+        textwrap.indent(textwrap.dedent(body), "    "),
+    ]
+
+    if gives_back:
+        lines.append(f"    {ast.unparse(helper.body[-1])}")
+
+    return _prefer("\n".join(lines), helper)
+
+
+def _write(source: str, splits: tuple[_Split, ...]) -> str:
+    """Put each helper right below the code that calls it."""
+    lines = source.split("\n")
+    parts: list[str] = []
+    position = 0
+
+    for index, node in enumerate(ast.parse(source).body):
+        start, end = _find_start(node), _find_end(node)
+        found = tuple(
+            split for split in splits if start <= split.operations[0].start <= end
+        )
+
+        if not found:
+            continue
+
+        if len(found) > 1:
+            raise ValueError(f"Lines {start}-{end} have two functions to split")
+
+        writer = _Writer(source, found[0])
+        parts.extend(lines[position : start - 1])
+        helpers = writer.write_helpers()
+        parts.append("\n\n\n".join((writer.write_caller(index, node), *helpers)))
+        position = end
+
+    return "\n".join((*parts, *lines[position:]))
+
+
+def _write_expected(
+    source: str, plans: tuple[_Split, ...], movable: collections.abc.Sequence[_Movable]
+) -> str:
+    """Carry out the best plans, or the ranges that the source asks about."""
+    marks = _find_marks(source)
+    asked = tuple(
+        split for mark in marks if (split := _choose_range(movable, mark)) is not None
+    )
+    spans = tuple(
+        (_find_start(node), _find_end(node))
+        for node in ast.parse(source).body
+        if any(_find_start(node) <= start <= _find_end(node) for start, _ in marks)
+    )
+    others = tuple(
+        split
+        for split in plans
+        if not any(start <= split.operations[0].start <= end for start, end in spans)
+    )
+
+    return _write(source, (*asked, *others))
+
+
+def _load(folder: pathlib.Path) -> tuple[_Fixture, ...]:
+    """Ask wanna-split about every example."""
+    paths = tuple(sorted((*folder.glob("bad/*/before.py"), *folder.glob("good/*.py"))))
+    sources = tuple(map(_read, paths))
+    marked = tuple(
+        path for path, source in zip(paths, sources, strict=True) if _find_marks(source)
+    )
+    movable = dict(zip(marked, _ask_for_ranges(marked), strict=True))
+
+    plans = _ask_for_plans(paths)
+    ranges = tuple(movable.get(path, []) for path in paths)
+
+    with concurrent.futures.ProcessPoolExecutor(8) as pool:
+        results = tuple(pool.map(_write_expected, sources, plans, ranges, chunksize=8))
+
+    return tuple(map(_Fixture, paths, results))
+
+
+def _main() -> None:
+    """Report the files that are out of date, or write them again."""
+    parser = argparse.ArgumentParser(description=__doc__.split("\n", 1)[0])
+    parser.add_argument(
+        "folder", nargs="?", type=pathlib.Path, default=_TESTS, help="Has good and bad."
+    )
+    parser.add_argument("--update", action="store_true", help="Write every after.py.")
+    options = parser.parse_args()
+    folder: pathlib.Path = options.folder.resolve()
+    fixtures = _load(folder)
+
+    if options.update:
+        for fixture in fixtures:
+            after = fixture.get_after()
+
+            if after is not None:
+                after.write_text(fixture.expected, encoding="utf-8", newline="\n")
+
+    problems = tuple(
+        f"{fixture.path.relative_to(folder).as_posix()} {problem}"
+        for fixture in fixtures
+        if (problem := fixture.find_problem())
+    )
+    print("\n".join((*problems, f"{len(fixtures)} topics, {len(problems)} wrong")))
+
+    raise SystemExit(bool(problems))
+
+
+if __name__ == "__main__":
+    _main()

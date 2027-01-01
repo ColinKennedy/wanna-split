@@ -23,12 +23,14 @@ compatibility = "pypi"
 strip = true
 locked = true
 
-# Frozen experiment inputs are measured byte for byte, so no linter rewrites them.
+# Frozen experiment inputs are measured byte for byte, and the examples in `tests` are
+# test data, so no linter rewrites them.
 [tool.ruff]
 extend-exclude = [
     "documentation/examples",
     "experiments/cases",
     "experiments/holdout/*/*/source.py",
+    "tests",
 ]
 
 [tool.ruff.lint]
@@ -58,6 +60,7 @@ exclude = [
     "documentation/examples",
     "experiments/cases",
     "experiments/holdout/*/*/source.py",
+    "tests",
 ]
 # Mocks, ast nodes and the fake objects given to the code under test look these
 # names up at run time.
@@ -89,6 +92,7 @@ extend-exclude = [
     "documentation/examples",
     "experiments/cases",
     "experiments/holdout/*/*/source.py",
+    "tests",
 ]
 
 # CI runs the binary built from this checkout, never a released wanna-split.
@@ -97,6 +101,7 @@ extend-exclude = [
     "documentation/examples",
     "experiments/cases",
     "experiments/holdout/*/*/source.py",
+    "tests",
 ]
 
 [tool.colint]
@@ -107,3 +112,4 @@ strict = true
 "documentation/examples/**" = ["ALL"]
 "experiments/cases/**" = ["ALL"]
 "experiments/holdout/*/*/source.py" = ["ALL"]
+"tests/**" = ["ALL"]

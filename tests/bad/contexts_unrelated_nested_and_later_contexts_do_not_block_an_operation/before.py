@@ -1,0 +1,17 @@
+"""Unrelated nested and later contexts do not block an operation.
+
+A manager may suppress an exception even when its name gives no hint.
+"""
+
+
+def publish(item, sink):
+    if sink:
+        with sink.guard():
+            with log() as stream:
+                stream.write(item)
+    raw = item.name
+    normalized = raw.strip()
+    label = normalized.upper()
+    announce()
+    with sink:
+        sink.write(label)
