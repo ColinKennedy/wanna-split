@@ -14,20 +14,25 @@ def review(shipment, policy):
         return None
     compact = policy.hide_details()
     if shipment.is_partial:
-        route = shipment.route
-        label = shipment.serial()
-        if shipment.fragile:
-            if compact:
-                return ()
-            else:
-                return None
-        if shipment.urgent:
-            return route, label
-        elif compact:
-            return route, ""
+        return _lines_17_27(compact, shipment)
     else:
         _lines_29_33(policy, shipment)
     return None
+
+
+# WS205
+def _lines_17_27(compact, shipment):
+    route = shipment.route
+    label = shipment.serial()
+    if shipment.fragile:
+        if compact:
+            return ()
+        else:
+            return None
+    if shipment.urgent:
+        return route, label
+    elif compact:
+        return route, ""
 
 
 # WS209

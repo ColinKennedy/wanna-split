@@ -9,6 +9,7 @@ mod comprehensions;
 mod configuration;
 mod conversion;
 mod dispatch;
+mod early_results;
 mod emission;
 pub mod evidence;
 mod fields;
@@ -40,6 +41,7 @@ mod writeback;
 use super::*;
 use crate::{dataflow, functions::find_functions};
 use clap::ValueEnum;
+pub use early_results::EarlyResult;
 pub use preview::SourcePreview;
 pub use reordering::{Lines, Reorder, Safety, Side};
 use ruff_python_ast::{
@@ -566,6 +568,9 @@ pub struct Operation {
     /// result could itself be None.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub success_flag: Option<String>,
+    /// Some paths return from the caller, and the others carry on after the call.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub early_result: Option<EarlyResult>,
     /// Every path returns from the caller. Preserve any exception fallback.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub returns_branch: bool,
@@ -890,12 +895,16 @@ fn candidate(
                     inputs: split.inputs,
                     outputs: split.outputs,
                     hidden: split.moved,
-                    success_flag: Some(barriers.success_flag(syntax, flow)),
+                    success_flag: Some(barriers.find_unused("ok", syntax, flow)),
                     ..Operation::default()
                 },
             });
         }
-        Returns::IfNotNone | Returns::WithSignal => return None,
+        Returns::IfNotNone | Returns::WithSignal => {
+            return early_results::candidate(
+                body, syntax, barriers, subject, &split, &hidden, newlines,
+            )
+        }
     };
     let checks = split.code == Code::OnlyChecks;
     let statements: Vec<_> = block
@@ -1681,6 +1690,16 @@ fn describe(
         format!(
             "{flag}, {output} = helper(...) in the caller, then return immediately if not {flag}"
         )
+    } else if let Some(early) = &op.early_result {
+        let result = &early.result;
+        match &early.flag {
+            Some(flag) => format!(
+                "{flag}, {result} = helper(...) in the caller, then return {result} if {flag}"
+            ),
+            None => format!(
+                "{result} = helper(...) in the caller, then return {result} if it is not None"
+            ),
+        }
     } else if op.yield_from {
         format!("yield from helper({})", op.inputs.join(", "))
     } else if op.returns_or_none {
@@ -1759,6 +1778,13 @@ fn describe(
     }
     if let (Some(flag), [output]) = (&op.success_flag, op.outputs.as_slice()) {
         writeln!(text, "{indent}  In the helper, change each bare return to return False, None. End with return True, {output}. Test only {flag} in the caller, since the value itself may be None.").unwrap();
+    }
+    if op
+        .early_result
+        .as_ref()
+        .is_some_and(|early| early.flag.is_some())
+    {
+        writeln!(text, "{indent}  In the helper, change each return value to return True, value. End with return False, None. A result of None is not enough to tell, because the original can return None here too.").unwrap();
     }
     if let Some(call) = &op.repeated_call {
         writeln!(

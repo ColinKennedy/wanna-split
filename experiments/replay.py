@@ -129,6 +129,24 @@ class _Report(typing.NamedTuple):
 # Comparing two functions
 
 
+class _DropFlag(ast.NodeTransformer):
+    """Take out the ``True`` that says to return a value."""
+
+    def visit_Return(self, node: ast.Return) -> ast.Return:
+        """Keep only the value, if the original had one."""
+        if isinstance(node.value, ast.Tuple):
+            value = node.value.elts[1]
+            is_added = isinstance(value, ast.Constant) and value.kind == extract.ADDED
+            node.value = None if is_added else value
+
+        return node
+
+    def _skip(self, node: ast.stmt) -> ast.stmt:
+        return node
+
+    visit_FunctionDef = visit_AsyncFunctionDef = visit_ClassDef = _skip
+
+
 class _PutBack(ast.NodeTransformer):
     """Replace the call of each helper with the statements inside of it."""
 
@@ -136,6 +154,7 @@ class _PutBack(ast.NodeTransformer):
         self._helpers = {
             item.name: item for item in helpers if isinstance(item, ast.FunctionDef)
         }
+        self._test = ""
 
     def _find(self, node: ast.AST | None) -> list[ast.stmt] | None:
         """Get the body of the helper that an expression calls."""
@@ -155,10 +174,30 @@ class _PutBack(ast.NodeTransformer):
         """Drop the ``return`` that hands the outputs over, or other additions."""
         body = self._find(node.value)
 
-        if body is not None:
+        if body is None:
+            return None if node.type_comment == extract.ADDED else node
+
+        target, last = node.targets[0], body[-1]
+
+        given = last.value if isinstance(last, ast.Return) else None
+
+        if given and ast.unparse(given) == ast.unparse(target):
             return body[:-1]
 
-        return None if node.type_comment == extract.ADDED else node
+        names = [item.id for item in ast.walk(target) if isinstance(item, ast.Name)]
+        flag = names[0] if len(names) > 1 else None
+        self._test = ast.dump(extract.Early(names[-1], flag).write_test())
+
+        return [_DropFlag().visit(item) for item in body[:-1]] if flag else body
+
+    def visit_If(self, node: ast.If) -> ast.AST | None:
+        """Drop the test that returns early with the result of a helper."""
+        if ast.dump(node) == self._test:
+            self._test = ""
+
+            return None
+
+        return self.generic_visit(node)
 
     def visit_Expr(self, node: ast.Expr) -> ast.AST | list[ast.stmt]:
         """This helper gives nothing back, or it is a generator."""

@@ -280,6 +280,31 @@ class WritingTests(unittest.TestCase):
             "def _lines_5_7(c, b):\n if c:\n return b\n return c",
         )
 
+    def test_early_result(self) -> None:
+        """The caller returns what it gets, if it is told to or if it is not None."""
+        source = (
+            "def f(a):\n    if a:\n        if a.b:\n            return{}\n"
+            "        if a.c:\n            return 2\n    return 3"
+        )
+        operation = Operation(3, 6, ("a",), ())
+        self._assert_written(
+            source.format(""),
+            "f",
+            (operation._replace(early=extract.Early("result", "is_done")),),
+            "def f(a):\n if a:\n is_done, result = _lines_3_6(a)\n"
+            " if is_done:\n return result\n return 3\n"
+            "def _lines_3_6(a):\n if a.b:\n return (True, None)\n"
+            " if a.c:\n return (True, 2)\n return (False, None)",
+        )
+        self._assert_written(
+            source.format(" 1"),
+            "f",
+            (operation._replace(early=extract.Early("result", None)),),
+            "def f(a):\n if a:\n result = _lines_3_6(a)\n"
+            " if result is not None:\n return result\n return 3\n"
+            "def _lines_3_6(a):\n if a.b:\n return 1\n if a.c:\n return 2",
+        )
+
     def test_children(self) -> None:
         """A child belongs in the helper of its parent."""
         child = Operation(2, 2, ("a",), ("b",))
@@ -384,7 +409,9 @@ def _is_wrong(source: str, name: str, operation: Operation) -> bool:
     return any(problem.harmful for problem in problems)
 
 
-def _try_faults(case: str) -> tuple[collections.Counter[tuple[str, str]], tuple[str, ...]]:
+def _try_faults(
+    case: str,
+) -> tuple[collections.Counter[tuple[str, str]], tuple[str, ...]]:
     """Count who notices each kind of fault in the ranges of one case.
 
     The second result lists the programs that behave differently although the
