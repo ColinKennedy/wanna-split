@@ -3,9 +3,9 @@
 Each topic shows one example as ordinary Python. Topics that end in a number, such as
 `_2`, are variants of the same rule.
 
-- `bad/<topic>/`: wanna-split found something to split. `before.py` is the original,
+- [`bad/<topic>/`](bad/README.md): wanna-split found something to split. `before.py` is the original,
   and `after.py` has the best plan carried out.
-- `good/<topic>.py`: the code is fine as it is, and wanna-split suggests nothing.
+- [`good/<topic>.py`](good/README.md): the code is fine as it is, and wanna-split suggests nothing.
 
 The start of a topic's name is the kind of code it is about, such as `mutation`.
 A helper is named after the lines that it came from. The comment above it has the
@@ -17,8 +17,8 @@ similar one.
 the last one become a helper at all? These examples check the limits. They are not
 advice, and the result can look silly.
 
-- `movable/<topic>/`: the lines can move, and `after.py` moves exactly those.
-- `immovable/<topic>.py`: they cannot, but wanna-split suggests another split in this
+- [`movable/<topic>/`](movable/README.md): the lines can move, and `after.py` moves exactly those.
+- [`immovable/<topic>.py`](immovable/README.md): they cannot, but wanna-split suggests another split in this
   code. If it suggests nothing, the example is in `good`.
 
 wanna-split never sees the comment, because it gets a copy without it.
