@@ -409,7 +409,7 @@ def _find_snippets() -> tuple[Source, ...]:
     """List the examples of this repository, which need no download."""
     here = pathlib.Path(__file__).resolve().parent
     tests = here.parent / "tests"
-    examples = (*tests.glob("bad/*/before.py"), *tests.glob("good/*.py"))
+    examples = (*tests.glob("*/*/before.py"), *tests.glob("*/*.py"))
 
     return (
         *(_find_modules(here / name) for name in _SNIPPETS),
