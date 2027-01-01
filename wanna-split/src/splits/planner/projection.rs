@@ -110,7 +110,12 @@ impl<'a> Stores<'a> {
         }
         let mut extended = split.clone();
         extended.range = range;
-        if barriers.excludes(&extended) {
+        // The output stays in the helper now, so the object it may hold does too.
+        let cleans_up = flow
+            .self_cleaning
+            .iter()
+            .any(|it| it.ends_early(range, &[]));
+        if cleans_up || barriers.excludes(&extended) {
             return None;
         }
         Some((

@@ -11,6 +11,7 @@ use ruff_python_ast::{
 };
 use ruff_text_size::{Ranged, TextRange, TextSize};
 
+use crate::cleanup::{find_self_cleaning, SelfCleaning};
 use crate::functions::{imported_name, skip_docstring};
 use crate::graph::{Event, NameSet, Route, Step, Value};
 use crate::words;
@@ -60,6 +61,8 @@ pub struct Dataflow {
     pub anchors: Vec<Anchor>,
     /// Every group of statements in the function.
     pub blocks: Vec<Block>,
+    /// Every object that cleans up when its last variable goes away.
+    pub self_cleaning: Vec<SelfCleaning>,
 }
 
 /// Trace how values and control move through `function`.
@@ -86,6 +89,7 @@ fn trace_function(function: &StmtFunctionDef, contexts_may_suppress: bool) -> Da
     tracer.add_step(Event::Nothing);
     tracer.visit_block(skip_docstring(&function.body));
     tracer.end_function();
+    tracer.flow.self_cleaning = find_self_cleaning(&function.body);
 
     keep_local_variables(tracer)
 }
