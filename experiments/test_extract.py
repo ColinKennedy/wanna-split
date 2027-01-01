@@ -290,7 +290,7 @@ class WritingTests(unittest.TestCase):
         self._assert_written(
             source.format(""),
             "f",
-            (operation._replace(early=extract._Early("result", "is_done")),),
+            (operation._replace(early=extract.Early("result", "is_done")),),
             "def f(a):\n if a:\n is_done, result = _lines_3_6(a)\n"
             " if is_done:\n return result\n return 3\n"
             "def _lines_3_6(a):\n if a.b:\n return (True, None)\n"
@@ -299,7 +299,7 @@ class WritingTests(unittest.TestCase):
         self._assert_written(
             source.format(" 1"),
             "f",
-            (operation._replace(early=extract._Early("result", None)),),
+            (operation._replace(early=extract.Early("result", None)),),
             "def f(a):\n if a:\n result = _lines_3_6(a)\n"
             " if result is not None:\n return result\n return 3\n"
             "def _lines_3_6(a):\n if a.b:\n return 1\n if a.c:\n return 2",
@@ -377,7 +377,7 @@ class CaseTests(unittest.TestCase):
 
         for suggestion in extract.suggest(_CLI, paths):
             with self.subTest(path=suggestion.path):
-                self.assertEqual(extract._check(suggestion), ())
+                self.assertEqual(extract.check(suggestion), ())
 
 
 def _sabotage(
