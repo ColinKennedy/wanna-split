@@ -3,6 +3,7 @@
 //! [`splits::planner::analyze`] returns alternative plans for each function.
 //! [`splits::planner::render`] describes what crosses each proposed boundary.
 
+pub mod cleanup;
 pub mod codes;
 pub mod dataflow;
 pub mod functions;

@@ -315,6 +315,10 @@ impl Run<'_> {
         if self.leaves_unbound_read(&moved, traces) {
             return None;
         }
+        let outputs_by_name = self.subject.to_strings(outputs);
+        if crossing.continues && self.cleans_up_early(&outputs_by_name) {
+            return None;
+        }
         let confidence = self.rate(&inputs, outputs, &updated, &unset, &moved, returns);
 
         Some(Split {
@@ -322,7 +326,7 @@ impl Run<'_> {
             code: self.choose_code(&crossing, &updated, returns, confidence),
             confidence,
             inputs: self.subject.to_strings(&inputs),
-            outputs: self.subject.to_strings(outputs),
+            outputs: outputs_by_name,
             updated: self.subject.to_strings(&updated),
             unset: self.subject.to_strings(&unset),
             moved: self.subject.to_strings(&moved),
@@ -356,6 +360,14 @@ impl Run<'_> {
                     .iter()
                     .any(|trace| (trace.start..last.steps[trace.copy].end).contains(&index))
         })
+    }
+
+    /// Check if something cleans up when the helper returns, such as a temporary
+    /// folder, although the caller may still need it.
+    fn cleans_up_early(&self, outputs: &[String]) -> bool {
+        let objects = &self.subject.flow.self_cleaning;
+
+        objects.iter().any(|it| it.ends_early(self.range, outputs))
     }
 
     /// Check if both sides would have their own copy of what must be one variable.
