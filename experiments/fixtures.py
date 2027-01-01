@@ -15,6 +15,8 @@ these lines move at all, even if nobody would suggest it?
 
 wanna-split never sees these comments. It gets a copy of each file without them.
 
+Topics that start with ``reordering_`` use ``--allow-reordering``.
+
 ``python -B experiments/fixtures.py`` lists the files that are out of date, and
 ``--update`` writes them again. Read the diff afterwards.
 """
@@ -44,6 +46,7 @@ _RANGES = (*_CARGO, "--example", "ranges", "--")
 # Windows limits the length of a command.
 _BATCH = 100
 
+_REORDERING = "reordering_"
 # These folders have a ``before.py`` and an ``after.py`` for each topic.
 _PAIRS = ("bad", "movable")
 _SINGLES = ("good", "immovable")
@@ -117,6 +120,17 @@ class _Writer:
             and (match := _HELPER.search(ast.unparse(node)))
         }
 
+    def _find_moved(
+        self, operation: extract.Operation
+    ) -> tuple[tuple[str, ...], tuple[str, ...]]:
+        """Get the lines that end up above the call, and those below it."""
+        if operation.reorder is None:
+            return (), ()
+
+        lines = self._lines[operation.reorder.start - 1 : operation.reorder.end]
+
+        return (lines, ()) if operation.reorder.goes_before else ((), lines)
+
     def _replace(
         self, start: int, end: int, operations: tuple[extract.Operation, ...]
     ) -> str:
@@ -127,10 +141,15 @@ class _Writer:
             parts.extend(self._lines[start - 1 : operation.start - 1])
             first = self._lines[operation.start - 1]
             margin = first[: len(first) - len(first.lstrip())]
+            before, after = self._find_moved(operation)
             call = self._calls.get(_name_helper(operation))
+
+            parts.extend(before)
 
             if call is not None:
                 parts.append(margin + ast.unparse(call))
+
+            parts.extend(after)
 
             start = operation.end + 1
 
@@ -142,6 +161,14 @@ class _Writer:
 
         return _prefer(text, self._tree.body[index])
 
+    def _copy_moved(self, operation: extract.Operation) -> str:
+        """Copy the lines of a helper, without one that leaves the range first."""
+        body = self._replace(operation.start, operation.end, operation.children)
+        leaving = itertools.chain.from_iterable(self._find_moved(operation))
+        text = "".join(f"{line}\n" for line in leaving)
+
+        return body.replace(text, "", 1)
+
     def _write_helper(
         self,
         helper: ast.FunctionDef | ast.AsyncFunctionDef,
@@ -150,7 +177,7 @@ class _Writer:
         """Write the lines that moved, and what they give back."""
         note = self._split.notes.get(helper.name)
         remark = (f"# {note}",) if note else ()
-        body = self._replace(operation.start, operation.end, operation.children)
+        body = self._copy_moved(operation)
         text = _write_function(helper, body, gives_back=bool(operation.outputs))
 
         return "\n".join((*remark, text))
@@ -190,6 +217,12 @@ def _choose_kind(source: str, expected: str, plans: tuple[_Split, ...]) -> str:
     return "immovable" if has_marks and plans else "good"
 
 
+def _is_reordering(path: pathlib.Path) -> bool:
+    topic = path.parent.name if path.name == "before.py" else path.stem
+
+    return topic.startswith(_REORDERING)
+
+
 def _find_end(node: ast.stmt) -> int:
     return node.end_lineno or node.lineno
 
@@ -207,12 +240,28 @@ def _name_helper(operation: extract.Operation) -> str:
 # Asking wanna-split
 
 
+def _describe_move(move: cli_report.ReorderReport) -> str:
+    """Say which line of ``before.py`` moves, and how sure wanna-split is."""
+    is_up = move["to"] == "before"
+    place = (
+        f"above line {move['passes']['start']}"
+        if is_up
+        else (f"below line {move['passes']['end']}")
+    )
+
+    return f"Line {move['start']} moves {place}, {move['safety']}: {move['reason']}"
+
+
 def _list_notes(
     report: cli_report.OperationReport,
 ) -> collections.abc.Iterator[tuple[str, str]]:
     """Write down what the code of a helper does not show by itself."""
     changed = ", ".join(report.get("mutates", ()))
     note = f"{report['code']}, changes {changed}" if changed else report["code"]
+    move = report.get("reorder")
+
+    if move:
+        note = f"{note}\n# {_describe_move(move)}"
 
     yield f"_lines_{report['start']}_{report['end']}", note
 
@@ -263,14 +312,27 @@ def _find_range(
     return _Split(found["function"], (operation,), {})
 
 
-def _ask_for_plans(paths: tuple[pathlib.Path, ...]) -> list[tuple[_Split, ...]]:
+def _ask_for_plans(
+    paths: tuple[pathlib.Path, ...], *options: str
+) -> list[tuple[_Split, ...]]:
     reports = (
         report
         for batch in itertools.batched(paths, _BATCH)
-        for report in cli_report.lint((*_CLI, *batch), cwd=_ROOT)
+        for report in cli_report.lint((*_CLI, *options, *batch), cwd=_ROOT)
     )
 
     return [tuple(map(_read_finding, report["findings"])) for report in reports]
+
+
+def _ask_by_topic(
+    paths: tuple[pathlib.Path, ...],
+) -> dict[pathlib.Path, tuple[_Split, ...]]:
+    """Allow a line to move only in the topics about that."""
+    allowed = tuple(path for path in paths if _is_reordering(path))
+    others = tuple(path for path in paths if not _is_reordering(path))
+    plans = (*_ask_for_plans(others), *_ask_for_plans(allowed, "--allow-reordering"))
+
+    return dict(zip((*others, *allowed), plans, strict=True))
 
 
 def _ask_for_ranges(paths: tuple[pathlib.Path, ...]) -> list[list[_Movable]]:
@@ -389,7 +451,12 @@ def _ask(
     )
     movable = dict(zip(marked, _ask_for_ranges(marked), strict=True))
 
-    return tuple(_ask_for_plans(paths)), tuple(movable.get(path, []) for path in paths)
+    by_topic = _ask_by_topic(paths)
+
+    return (
+        tuple(by_topic[path] for path in paths),
+        tuple(movable.get(path, []) for path in paths),
+    )
 
 
 def _load(folder: pathlib.Path) -> tuple[_Fixture, ...]:

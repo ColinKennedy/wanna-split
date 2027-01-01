@@ -23,6 +23,11 @@ advice, and the result can look silly.
 
 wanna-split never sees the comment, because it gets a copy without it.
 
+Topics that start with `reordering_` use `--allow-reordering`, and are good if a line
+has to move out of the way first. Some have a `calls.py`, which a Rust test uses to run
+the code before and after. [`LICENSES.txt`](LICENSES.txt) covers the functions that
+come from other projects.
+
 ## Add or change an example
 
 1. Write `bad/<topic>/before.py` or `good/<topic>.py`, or `movable/<topic>/before.py` if

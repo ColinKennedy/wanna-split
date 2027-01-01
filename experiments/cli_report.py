@@ -6,13 +6,22 @@ import subprocess
 from typing import Required, TypedDict
 
 
+class Lines(TypedDict):
+    """The first and last line of something."""
+
+    start: int
+    end: int
+
+
 class ReorderReport(TypedDict):
     """The lines that leave a range first, with ``--allow-reordering``."""
 
     start: int
     end: int
     to: str
+    passes: Lines
     safety: str
+    reason: str
 
 
 class OperationReport(TypedDict, total=False):
