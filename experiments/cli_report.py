@@ -6,6 +6,15 @@ import subprocess
 from typing import Required, TypedDict
 
 
+class ReorderReport(TypedDict):
+    """The lines that leave a range first, with ``--allow-reordering``."""
+
+    start: int
+    end: int
+    to: str
+    safety: str
+
+
 class OperationReport(TypedDict, total=False):
     """One range of lines in ``--json`` output, with the fields that are read here."""
 
@@ -25,6 +34,7 @@ class OperationReport(TypedDict, total=False):
     fallback_none: bool
     fills: str
     owned_closure: object
+    reorder: ReorderReport
     resolved_from: str
     returns: str
     reuse: int

@@ -120,6 +120,26 @@ class Unsupported(Refused):
     """The advice may be right, but nothing here knows how to carry it out."""
 
 
+class Reorder(typing.NamedTuple):
+    """One statement that goes to the edge of a range before the rest moves."""
+
+    start: int
+    end: int
+    goes_before: bool
+    # Whether wanna-split promises that nobody can tell.
+    is_proven: bool
+
+    @classmethod
+    def parse(cls, report: cli_report.ReorderReport) -> "Reorder":
+        """Read the ``reorder`` field of ``--json``."""
+        return cls(
+            report["start"],
+            report["end"],
+            report["to"] == "before",
+            report["safety"] == "proven safe",
+        )
+
+
 class Operation(typing.NamedTuple):
     """One suggestion. ``children`` are suggestions for lines inside of it."""
 
@@ -130,6 +150,7 @@ class Operation(typing.NamedTuple):
     children: tuple["Operation", ...] = ()
     # The field of the report that asks for more than a plain call.
     advice: str = ""
+    reorder: Reorder | None = None
 
     @classmethod
     def parse(cls, report: cli_report.OperationReport) -> "Operation":
@@ -141,6 +162,7 @@ class Operation(typing.NamedTuple):
             tuple(report["outputs"]),
             tuple(map(cls.parse, report.get("children", ()))),
             next((name for name in _ADVICE if report.get(name)), ""),
+            Reorder.parse(report["reorder"]) if "reorder" in report else None,
         )
 
     def flatten(self) -> tuple["Operation", ...]:
@@ -151,7 +173,9 @@ class Operation(typing.NamedTuple):
         """Write the operation the way that wanna-split does."""
         outputs = ", ".join(self.outputs) or "nothing"
 
-        return f"{self.start}-{self.end} ({', '.join(self.inputs)}) -> {outputs}"
+        gap = f" except {self.reorder.start}" if self.reorder else ""
+
+        return f"{self.start}-{self.end}{gap} ({', '.join(self.inputs)}) -> {outputs}"
 
 
 class Problem(typing.NamedTuple):
@@ -495,6 +519,198 @@ def _apply_advice(
         return operation
 
     return function, tuple(map(apply, operations))
+
+
+# Moving a statement out of the way
+
+
+def _find_neighbors(
+    function: _Function, operation: Operation, lines: tuple[str, ...]
+) -> tuple[ast.stmt, tuple[ast.stmt, ...]]:
+    """Get the statement that moves, and those of its range that it passes."""
+    reorder = operation.reorder
+
+    if reorder is None:
+        raise ValueError(f"{operation} keeps every statement in place")
+
+    place = _find_place(function, operation, lines)
+    gap = _find_place(function, Operation(reorder.start, reorder.end, (), ()), lines)
+    is_inside = place.first < gap.first < place.stop - 1
+
+    if gap.block is not place.block or len(gap.statements) != 1 or not is_inside:
+        raise Refused(f"Line {reorder.start} is not one statement inside the range")
+
+    if reorder.goes_before:
+        passed = place.block[place.first : gap.first]
+    else:
+        passed = place.block[gap.stop : place.stop]
+
+    return gap.statements[0], tuple(passed)
+
+
+def _apply_moves(
+    function: _Function, operations: tuple[Operation, ...], lines: tuple[str, ...]
+) -> None:
+    """Move each statement that is in the way. It keeps its line number."""
+    for operation in itertools.chain.from_iterable(
+        item.flatten() for item in operations
+    ):
+        if operation.reorder is None:
+            continue
+
+        statement, _ = _find_neighbors(function, operation, lines)
+        place = _find_place(function, operation, lines)
+        place.block.remove(statement)
+        index = place.first if operation.reorder.goes_before else place.stop - 1
+        place.block.insert(index, statement)
+
+
+def _is_inert(value: ast.expr | None) -> bool:
+    """Check that an expression runs no code of anybody else and cannot fail."""
+    if isinstance(value, (ast.List, ast.Tuple)):
+        return all(map(_is_inert, value.elts))
+
+    if isinstance(value, (ast.Set, ast.Dict)):
+        # Any other key or member could have a ``__hash__`` of its own.
+        keys = value.elts if isinstance(value, ast.Set) else value.keys
+        values = value.values if isinstance(value, ast.Dict) else []
+
+        return all(isinstance(key, ast.Constant) for key in keys) and all(
+            map(_is_inert, values)
+        )
+
+    if isinstance(value, ast.UnaryOp):
+        return isinstance(value.operand, ast.Constant)
+
+    return isinstance(value, (ast.Constant, ast.Name))
+
+
+def _only_binds_names(statement: ast.stmt) -> bool:
+    """Check for a plain assignment such as ``a = b = []`` or ``a, b = c, 1``."""
+    targets: list[ast.expr]
+    value: ast.expr | None
+
+    if isinstance(statement, ast.AnnAssign):
+        targets, value = [statement.target], statement.value
+    elif isinstance(statement, ast.Assign):
+        targets, value = statement.targets, statement.value
+    else:
+        return False
+
+    def fits(target: ast.expr) -> bool:
+        if isinstance(target, ast.Name):
+            return True
+
+        return (
+            isinstance(target, ast.Tuple)
+            and isinstance(value, ast.Tuple)
+            and len(target.elts) == len(value.elts)
+            and all(isinstance(item, ast.Name) for item in target.elts)
+        )
+
+    return all(map(fits, targets)) and _is_inert(value)
+
+
+def _find_private(node: ast.AST, bound: _Names) -> _Names:
+    """Find the names that only exist inside of a nested scope."""
+    if isinstance(node, _Comprehension):
+        # A ``:=`` in there belongs to the function.
+        return _find_bound(
+            item
+            for generator in node.generators
+            for item in ast.walk(generator.target)
+        )
+
+    if not isinstance(node, _SCOPES):
+        return _NOTHING
+
+    shared = {
+        name
+        for item in ast.walk(node)
+        if isinstance(item, (ast.Global, ast.Nonlocal))
+        for name in item.names
+    }
+    parameters = (
+        frozenset()
+        if isinstance(node, ast.ClassDef)
+        else frozenset(
+            item.arg for item in ast.walk(node.args) if isinstance(item, ast.arg)
+        )
+    )
+
+    return (bound | parameters) - shared
+
+
+def _find_outer_parts(node: ast.AST) -> tuple[ast.AST, ...]:
+    """List what a nested scope reads before its own names exist."""
+    if isinstance(node, _Comprehension):
+        return (node.generators[0].iter,)
+
+    if isinstance(node, ast.ClassDef):
+        return (*node.decorator_list, *node.bases, *node.keywords)
+
+    if isinstance(node, (*_FUNCTIONS, ast.Lambda)):
+        return (
+            *getattr(node, "decorator_list", ()),
+            *node.args.defaults,
+            *filter(None, node.args.kw_defaults),
+        )
+
+    return ()
+
+
+def _find_visible(nodes: collections.abc.Iterable[ast.AST]) -> tuple[_Names, _Names]:
+    """Find the names of the function that some code sets, and all it mentions."""
+    bound, mentioned = _NOTHING, _NOTHING
+
+    for node in nodes:
+        inner_bound, inner_mentioned = _find_visible(ast.iter_child_nodes(node))
+        private = _find_private(node, inner_bound)
+        own = _find_bound((node,))
+        _, outer = _find_visible(_find_outer_parts(node))
+        names = frozenset((node.id,)) if isinstance(node, ast.Name) else _NOTHING
+        bound |= (inner_bound - private) | own
+        mentioned |= (inner_mentioned - private) | outer | own | names
+
+    return bound, mentioned
+
+
+def _find_contested(statement: ast.stmt, passed: tuple[ast.stmt, ...]) -> _Names:
+    """Find the names that one side sets and the other one mentions."""
+    bound, mentioned = _find_visible((statement,))
+    others_bound, others_mentioned = _find_visible(passed)
+
+    return (bound & others_mentioned) | (others_bound & mentioned)
+
+
+def _question_move(
+    statement: ast.stmt, passed: tuple[ast.stmt, ...], *, is_proven: bool
+) -> collections.abc.Iterator[str]:
+    """Explain why a statement cannot pass its neighbors, or not for certain."""
+    shared = _find_contested(statement, passed)
+
+    if shared:
+        yield f"cannot pass code that shares {_list(shared)}"
+
+    if is_proven and not _only_binds_names(statement):
+        yield "is not proven safe, it can run other code"
+
+
+def _find_move_problems(
+    function: _Function, operation: Operation, lines: tuple[str, ...]
+) -> tuple[Problem, ...]:
+    """Check the statement that leaves a range first.
+
+    wanna-split decides the same from its own trace of the function. This only
+    compares names, so that a mistake in one should not hide in the other.
+    """
+    statement, passed = _find_neighbors(function, operation, lines)
+    is_proven = operation.reorder is not None and operation.reorder.is_proven
+
+    return tuple(
+        Problem(True, f"line {statement.lineno} {text}")
+        for text in _question_move(statement, passed, is_proven=is_proven)
+    )
 
 
 # Reasons that rule out any interface
@@ -1346,14 +1562,17 @@ def _find_problems(source: str, name: str, operation: Operation) -> tuple[Proble
     such as half of a statement, raise ``Refused``.
     """
     function, _ = _find_function(ast.parse(source), name, operation.start)
-    problems = _inspect(function, operation, tuple(source.split("\n")))
+    lines = tuple(source.split("\n"))
     childless = operation._replace(children=())
+    moves = _find_move_problems(function, operation, lines) if operation.reorder else ()
+    _apply_moves(function, (childless,), lines)
+    problems = (*moves, *_inspect(function, operation, lines))
 
     if any(problem.harmful for problem in problems):
         return problems
 
     # The first check followed the original. This one reads the new code.
-    caller, helpers = _split(function, (childless,), tuple(source.split("\n")))
+    caller, helpers = _split(function, (childless,), lines)
     strays = _find_strays(function, (caller, *helpers))
     texts = (f"{item} would be looked up as a global" for item in sorted(strays))
 
@@ -1520,25 +1739,56 @@ def _split(
     return caller, tuple(helpers)
 
 
+def _list_live(
+    statements: collections.abc.Iterable[ast.stmt],
+) -> tuple[ast.stmt, ...]:
+    """List what can run in some statements, apart from any nested function."""
+    return tuple(
+        node
+        for statement in statements
+        for node in _walk_live(statement, (*_FUNCTIONS, ast.Lambda))
+        if isinstance(node, ast.stmt)
+    )
+
+
+def reorder(source: str, name: str, operation: Operation) -> Rewrite:
+    """Move only the statement that is in the way, and no range into a helper."""
+    function, _ = _find_function(ast.parse(source), name, operation.start)
+    original = _isolate(function)
+    lines = tuple(source.split("\n"))
+    statement, passed = _find_neighbors(original, operation, lines)
+    place = _find_place(original, operation, lines)
+    caller = copy.deepcopy(original)
+    _apply_moves(caller, (operation._replace(children=()),), lines)
+    end = place.statements[-1]
+
+    return Rewrite(
+        original,
+        caller,
+        (),
+        _list_live((statement, *passed)),
+        () if _returns([end]) else (end,),
+    )
+
+
 def rewrite(source: str, name: str, operations: tuple[Operation, ...]) -> Rewrite:
     """Move ranges like ``extract``, but keep the trees and drop the surroundings.
 
     Decorators, defaults and annotations are gone, and a variable of a function
     around this one reads like a global. ``Refused`` says why lines cannot move.
+
+    A statement that has to leave a range first has already done so in ``original``.
+    ``reorder`` shows that step by itself.
     """
     function, _ = _find_function(ast.parse(source), name, operations[0].start)
     function = _isolate(function)
     lines = tuple(source.split("\n"))
+    _apply_moves(function, operations, lines)
     caller, helpers = _split(function, operations, lines)
     ranges = tuple(
         _find_place(function, operation, lines).statements for operation in operations
     )
-    moved = tuple(
-        node
-        for statement in itertools.chain.from_iterable(ranges)
-        for node in _walk_live(statement, (*_FUNCTIONS, ast.Lambda))
-        if isinstance(node, ast.stmt)
-    )
+    moved = _list_live(itertools.chain.from_iterable(ranges))
     # A range with a ``return`` is the last thing that the function does.
     ends = tuple(item[-1] for item in ranges if not _returns(item))
 
@@ -1555,6 +1805,7 @@ def extract(source: str, name: str, operations: tuple[Operation, ...]) -> str:
     """
     tree = ast.parse(source)
     function, parents = _find_function(tree, name, operations[0].start)
+    _apply_moves(function, operations, tuple(source.split("\n")))
     caller, helpers = _split(function, operations, tuple(source.split("\n")))
 
     if isinstance(parents[-1], ast.ClassDef):

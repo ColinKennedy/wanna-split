@@ -63,6 +63,13 @@ def f(a):
     return b
 """
 # The line of the last statement is the interesting one.
+_MOVE = """\
+def f(a):
+    c = a.c()
+    b = 0
+    d = c.d()
+    return a.e(d, b)
+"""
 _BRANCHES = """\
 def f(a):
     if a:
@@ -181,6 +188,73 @@ class CompareTests(unittest.TestCase):
         self.assertEqual(tuple(folder.iterdir()), ())
 
 
+class MoveTests(unittest.TestCase):
+    """Move one statement out of the way before the rest becomes a helper."""
+
+    def _check(self, source: str, operation: Operation) -> replay._Report:
+        folder = pathlib.Path(self.enterContext(tempfile.TemporaryDirectory()))
+        path = folder / "source.py"
+        path.write_text(source, encoding="utf8")
+
+        return replay._check(extract.Suggestion(path, "f", (operation,)))
+
+    def test_proven(self) -> None:
+        """A constant can go either way, and the split still matches."""
+        for goes_before in (True, False):
+            with self.subTest(goes_before=goes_before):
+                report = self._check(_MOVE, _move(goes_before))
+                self.assertEqual(replay._list_failures((report,)), ())
+                self.assertEqual(report.in_place, 1)
+                (move,) = report.moves
+                self.assertTrue(move.is_alone)
+                self.assertEqual(move.verdict.kind, replay.MATCHED)
+
+    def test_wrong_promise(self) -> None:
+        """A call is never proven, and the replay sees it move by itself."""
+        source = _MOVE.replace("b = 0", "b = a.b()")
+        report = self._check(source, _move(True))
+        self.assertEqual(report.moves[0].verdict.kind, replay.DIFFERENT)
+        text = "; ".join(replay._list_failures((report,)))
+        self.assertIn("not proven safe", text)
+        self.assertIn("move: ", text)
+
+    def test_review(self) -> None:
+        """The same move is no failure if wanna-split asks for a review."""
+        source = _MOVE.replace("b = 0", "b = a.b()")
+        report = self._check(source, _move(True, is_proven=False))
+        self.assertEqual(report.moves[0].verdict.kind, replay.DIFFERENT)
+        self.assertEqual(replay._list_failures((report,)), ())
+
+    def test_dependency(self) -> None:
+        """A statement never passes the one that it reads from."""
+        source = _MOVE.replace("b = 0", "b = c")
+        report = self._check(source, _move(True))
+        self.assertIn("shares c", "; ".join(replay._list_failures((report,))))
+
+    def test_inner_names(self) -> None:
+        """A name of a nested scope is not shared, unless it comes from outside."""
+        for passed, moved, expected in (
+            ("a = [x for x in y]", "b = [x for x in z]", frozenset()),
+            ("def g(b): return b", "b = 1", frozenset()),
+            ("def g(): return b", "b = 1", frozenset("b")),
+            ("a = [b for b in b]", "b = 1", frozenset("b")),
+            ("a = [(b := x) for x in y]", "c = b", frozenset("b")),
+        ):
+            with self.subTest(passed):
+                old, new = (
+                    extract._find_visible(ast.parse(text).body)
+                    for text in (passed, moved)
+                )
+                shared = (new[0] & old[1]) | (old[0] & new[1])
+                self.assertEqual(shared, expected)
+
+    def test_edge(self) -> None:
+        """A gap at the edge of a range is no gap."""
+        bad = _move(True)._replace(start=3)
+        report = self._check(_MOVE, bad)
+        self.assertIn("inside the range", "; ".join(report.problems))
+
+
 class RouteTests(unittest.TestCase):
     """Find the way to a statement."""
 
@@ -285,6 +359,17 @@ class WorkerTests(unittest.TestCase):
 
 def _rewrite(source: str, name: str, operation: Operation) -> extract.Rewrite:
     return extract.rewrite(source, name, (operation,))
+
+
+def _move(goes_before: bool, *, is_proven: bool = True) -> Operation:
+    """Suggest the two calls around the third line, which is in the way."""
+    return Operation(
+        2,
+        4,
+        ("a",),
+        ("d",),
+        reorder=extract.Reorder(3, 3, goes_before, is_proven),
+    )
 
 
 def _answer_slowly(seconds: float) -> float:
