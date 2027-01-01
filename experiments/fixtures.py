@@ -1,12 +1,18 @@
 """Show what wanna-split does to each example in ``tests``, as Python files.
 
-``tests/bad/<topic>/before.py`` holds functions that wanna-split wants to split, and
-``after.py`` next to it shows them with the best plan carried out. ``tests/good`` has
-functions that are fine as they are, in one file for each topic.
+Each example is in the folder that says what wanna-split thinks of it:
+
+- ``bad/<topic>/``: it suggests a split. ``before.py`` is the original, and ``after.py``
+  has the best plan carried out.
+- ``good/<topic>.py``: it suggests nothing.
 
 Two comments with ``# split``, or one for a single line, ask another question: can
-these lines move at all, whether or not it is worth it? If they can, ``after.py`` moves
-exactly those. If they cannot, the topic is a good one.
+these lines move at all, even if nobody would suggest it?
+
+- ``movable/<topic>/``: they can, and ``after.py`` moves exactly those.
+- ``immovable/<topic>.py``: they cannot, but wanna-split suggests another split. If it
+  suggests nothing, the example is a good one.
+
 wanna-split never sees these comments. It gets a copy of each file without them.
 
 ``python -B experiments/fixtures.py`` lists the files that are out of date, and
@@ -38,6 +44,10 @@ _RANGES = (*_CARGO, "--example", "ranges", "--")
 # Windows limits the length of a command.
 _BATCH = 100
 
+# These folders have a ``before.py`` and an ``after.py`` for each topic.
+_PAIRS = ("bad", "movable")
+_SINGLES = ("good", "immovable")
+
 _MARK = re.compile(r"  # split$", re.MULTILINE)
 _MARK_TEXT = "# split"
 _HELPER = re.compile(r"_lines_\d+_\d+")
@@ -62,27 +72,26 @@ class _Split(typing.NamedTuple):
 
 
 class _Fixture(typing.NamedTuple):
-    """One example, and what it looks like after the splits."""
+    """One example, its folder, and what it looks like after the splits."""
 
     path: pathlib.Path
+    kind: str
     expected: str
 
     def get_after(self) -> pathlib.Path | None:
         """Find the file that shows the result, if there should be one."""
-        return None if _is_good(self.path) else self.path.with_name("after.py")
+        is_pair = _get_kind(self.path) in _PAIRS
+
+        return self.path.with_name("after.py") if is_pair else None
 
     def find_problem(self) -> str | None:
         """Explain what is wrong with the files, if anything."""
+        if _get_kind(self.path) != self.kind:
+            return f"belongs in {self.kind}"
+
         after = self.get_after()
-        has_split = self.expected != _read(self.path)
 
-        if after is None:
-            return "has something to split, so it belongs in bad" if has_split else None
-
-        if not has_split:
-            return "has nothing to split, so it belongs in good"
-
-        if not after.is_file() or _read(after) != self.expected:
+        if after and (not after.is_file() or _read(after) != self.expected):
             return "has an after.py that is out of date"
 
         return None
@@ -166,9 +175,19 @@ def _read(path: pathlib.Path) -> str:
     return path.read_text(encoding="utf-8")
 
 
-def _is_good(path: pathlib.Path) -> bool:
-    """Tell ``good/<topic>.py`` from ``bad/<topic>/before.py``."""
-    return path.parent.name == "good"
+def _get_kind(path: pathlib.Path) -> str:
+    """Get the folder of ``bad/<topic>/before.py`` or ``good/<topic>.py``."""
+    return path.parents[path.name == "before.py"].name
+
+
+def _choose_kind(source: str, expected: str, plans: tuple[_Split, ...]) -> str:
+    """Find the folder that an example belongs in."""
+    has_marks = bool(_find_marks(source))
+
+    if expected != source:
+        return "movable" if has_marks else "bad"
+
+    return "immovable" if has_marks and plans else "good"
 
 
 def _find_end(node: ast.stmt) -> int:
@@ -375,7 +394,9 @@ def _ask(
 
 def _load(folder: pathlib.Path) -> tuple[_Fixture, ...]:
     """Ask wanna-split about every example."""
-    paths = tuple(sorted((*folder.glob("bad/*/before.py"), *folder.glob("good/*.py"))))
+    pairs = (path for kind in _PAIRS for path in folder.glob(f"{kind}/*/before.py"))
+    singles = (path for kind in _SINGLES for path in folder.glob(f"{kind}/*.py"))
+    paths = tuple(sorted((*pairs, *singles)))
     sources = tuple(map(_read, paths))
 
     with tempfile.TemporaryDirectory() as temporary:
@@ -388,14 +409,16 @@ def _load(folder: pathlib.Path) -> tuple[_Fixture, ...]:
     with concurrent.futures.ProcessPoolExecutor(8) as pool:
         results = tuple(pool.map(_write_expected, sources, plans, ranges, chunksize=8))
 
-    return tuple(map(_Fixture, paths, results))
+    kinds = map(_choose_kind, sources, results, plans)
+
+    return tuple(map(_Fixture, paths, kinds, results))
 
 
 def _main() -> None:
     """Report the files that are out of date, or write them again."""
     parser = argparse.ArgumentParser(description=__doc__.split("\n", 1)[0])
     parser.add_argument(
-        "folder", nargs="?", type=pathlib.Path, default=_TESTS, help="Has good and bad."
+        "folder", nargs="?", type=pathlib.Path, default=_TESTS, help="Has the folders."
     )
     parser.add_argument("--update", action="store_true", help="Write every after.py.")
     options = parser.parse_args()

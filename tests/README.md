@@ -14,16 +14,22 @@ that it changes in place. `# Was` and `# Now` show how an example differs from a
 similar one.
 
 `# split` after a line asks another question: can the lines from the first mark to
-the last one become a helper at all? In `bad` they can, and `after.py` moves exactly
-those. In `good` they cannot. wanna-split never sees the comment, because it gets a copy
-without it. Examples without the comment show what wanna-split suggests by itself.
+the last one become a helper at all? These examples check the limits. They are not
+advice, and the result can look silly.
+
+- `movable/<topic>/`: the lines can move, and `after.py` moves exactly those.
+- `immovable/<topic>.py`: they cannot, but wanna-split suggests another split in this
+  code. If it suggests nothing, the example is in `good`.
+
+wanna-split never sees the comment, because it gets a copy without it.
 
 ## Add or change an example
 
-1. Write `bad/<topic>/before.py` or `good/<topic>.py`. Keep to one example for
-   each topic, and give a variant the next number.
+1. Write `bad/<topic>/before.py` or `good/<topic>.py`, or `movable/<topic>/before.py` if
+   it has marks. Keep to one example for each topic, and give a variant the next
+   number.
 2. Run `python -B experiments/fixtures.py --update`. It writes `after.py`, and tells you if
-   the example belongs on the other side.
+   the example belongs in another folder.
 3. Read `after.py` and the rest of the diff. CI only checks that they match what
    wanna-split does, not that it makes sense.
 

@@ -3,7 +3,7 @@
 Check the candidate boundaries before the planner ranks or rejects them.
 
 ``Was`` compares with ``stream`` in
-bad/boundaries_ordinary_candidates_cannot_cross_a_yield.
+movable/boundaries_ordinary_candidates_cannot_cross_a_yield.
 """
 
 

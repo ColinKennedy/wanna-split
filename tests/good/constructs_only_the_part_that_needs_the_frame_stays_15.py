@@ -7,7 +7,7 @@ differ only in what makes the move unsafe.
 The same line in the middle of the steps keeps them apart.
 
 ``Was`` compares with ``show`` in
-bad/constructs_only_the_part_that_needs_the_frame_stays.
+movable/constructs_only_the_part_that_needs_the_frame_stays.
 """
 
 

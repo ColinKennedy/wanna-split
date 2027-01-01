@@ -58,7 +58,7 @@ class ToolTests(unittest.TestCase):
 
     def test_marked_line(self) -> None:
         """A helper follows its caller and keeps the comment."""
-        topic = self._write("bad", _SAFE)
+        topic = self._write("movable", _SAFE)
         root = str(topic.parents[1])
         self.assertIn("out of date", _run(root).stdout)
         self.assertEqual(_run(root, "--update").returncode, 0)
@@ -86,7 +86,7 @@ class ToolTests(unittest.TestCase):
 
     def test_marks_stay_private(self) -> None:
         """No program ever gets a file that still has a mark."""
-        folder = self._write("bad", _SAFE).parents[1].resolve()
+        folder = self._write("movable", _SAFE).parents[1].resolve()
         run = subprocess.check_output
         seen: list[str] = []
 
@@ -111,16 +111,16 @@ class ToolTests(unittest.TestCase):
 
     def test_badly_written_mark(self) -> None:
         """A mark that would reach wanna-split is an error."""
-        topic = self._write("bad", _SAFE.replace("  # split", " # split"))
+        topic = self._write("movable", _SAFE.replace("  # split", " # split"))
         result = _run(str(topic.parents[1]))
         self.assertIn("needs two spaces", result.stderr)
 
     def test_wrong_folder(self) -> None:
-        """A split in ``good`` and a missing one in ``bad`` are both mistakes."""
+        """The tool names the right folder, but leaves the files where they are."""
         plain = _SAFE.replace("  # split", "")
         topic = self._write("bad", plain)
         result = _run(str(topic.parents[1]), "--update")
-        self.assertIn("bad/topic/before.py has nothing to split", result.stdout)
+        self.assertIn("bad/topic/before.py belongs in good", result.stdout)
         self.assertEqual(result.returncode, 1)
 
         good = topic.parents[1] / "good"
@@ -129,7 +129,7 @@ class ToolTests(unittest.TestCase):
         self.assertEqual(_run(str(good.parent)).returncode, 0)
         (good / "topic.py").write_text(_SAFE, encoding="utf-8")
         result = _run(str(good.parent), "--update")
-        self.assertIn("good/topic.py has something to split", result.stdout)
+        self.assertIn("good/topic.py belongs in movable", result.stdout)
         self.assertEqual([item.name for item in good.iterdir()], ["topic.py"])
 
 
