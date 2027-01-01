@@ -877,6 +877,26 @@ a variable from it.
 
 `raise` needs nothing from the caller, not even a bare one in a handler.
 
+### Branches with an outcome
+
+wanna-split suggests a run that only sometimes returns if it is one whole branch of
+an `if`. The [rule](../../wanna-split/src/splits/planner/early_results.rs) asks for
+at least eight lines, two local variables that later code does not need and two exits
+with a value. The condition stays in the caller. What follows decides the form:
+
+| After the branch | In the caller | JSON |
+|---|---|---|
+| The function gives back `None` | `return helper(...)` | `returns_or_none` |
+| More code, and the branch never returns `None` | `result = helper(...)`, then `if result is not None: return result` | `early_result` with `result` |
+| More code, and the branch can return `None` | `is_done, result = helper(...)`, then `if is_done: return result` | `early_result` with `result` and `flag` |
+
+With a flag, the helper returns `True` with each value and ends with
+`return False, None`. Both names avoid everything that the function already uses.
+
+An input that may have no value yet keeps the branch where it is. To pass it would
+raise an error even if the branch never reads it. A range that the evidence speaks
+for wins against a branch that it overlaps.
+
 ## What can move
 
 Neighboring statements in the same block can move together. A `break` or

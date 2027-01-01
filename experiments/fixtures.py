@@ -132,6 +132,10 @@ class _Writer:
             if call is not None:
                 parts.append(margin + ast.unparse(call))
 
+            if operation.early:
+                test = ast.unparse(operation.early.write_test())
+                parts.append(textwrap.indent(test, margin))
+
             start = operation.end + 1
 
         return "\n".join((*parts, *self._lines[start - 1 : end]))
@@ -150,8 +154,7 @@ class _Writer:
         """Write the lines that moved, and what they give back."""
         note = self._split.notes.get(helper.name)
         remark = (f"# {note}",) if note else ()
-        body = self._replace(operation.start, operation.end, operation.children)
-        text = _write_function(helper, body, gives_back=bool(operation.outputs))
+        text = self._write_text(helper, operation)
 
         return "\n".join((*remark, text))
 
@@ -169,6 +172,20 @@ class _Writer:
             if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
             and node.name in operations
         )
+
+    def _write_text(
+        self,
+        helper: ast.FunctionDef | ast.AsyncFunctionDef,
+        operation: extract.Operation,
+    ) -> str:
+        """Write the new function without a remark."""
+        body = self._replace(operation.start, operation.end, operation.children)
+
+        if operation.early and operation.early.flag:
+            body = _add_flag(body)
+
+        return _write_function(helper, body, gives_back=bool(operation.outputs))
+
 
 
 def _read(path: pathlib.Path) -> str:
@@ -296,6 +313,40 @@ def _prefer(text: str, node: ast.stmt) -> str:
         is_same = False
 
     return text if is_same else ast.unparse(node)
+
+
+def _add_true(lines: list[str], node: ast.Return) -> None:
+    """Change ``return value`` to ``return True, value`` in the text."""
+    value = node.value
+    row, start = node.lineno - 1, node.col_offset + len("return")
+
+    if value is None:
+        lines[row] = f"{lines[row][:start]} True, None{lines[row][start:]}"
+
+        return
+
+    is_bare = isinstance(value, ast.Tuple) and value.lineno == value.end_lineno
+    is_bare = is_bare and lines[row][value.col_offset] != "("
+
+    if is_bare:
+        end = value.end_col_offset or 0
+        lines[row] = f"{lines[row][:end]}){lines[row][end:]}"
+
+    opening = " True, (" if is_bare else " True, "
+    lines[row] = lines[row][:start] + opening + lines[row][start + 1 :]
+
+
+def _add_flag(body: str) -> str:
+    """Say with each returned value that it is one to return."""
+    header = "def helper():\n"
+    text = header + textwrap.indent(textwrap.dedent(body), "    ")
+    lines = text.split("\n")
+    exits = (node for node in ast.walk(ast.parse(text)) if isinstance(node, ast.Return))
+
+    for node in sorted(exits, key=lambda item: item.lineno, reverse=True):
+        _add_true(lines, node)
+
+    return "\n".join((*lines[1:], "    return False, None"))
 
 
 def _write_function(

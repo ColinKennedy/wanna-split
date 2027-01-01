@@ -253,8 +253,8 @@ pub(super) struct ScopeBarriers<'a> {
 impl<'a> ScopeBarriers<'a> {
     /// Introducing a binding can shadow an existing use even in a nested
     /// function, a global read or an argument the caller never reads.
-    pub(super) fn success_flag(&self, syntax: &Syntax, flow: &Dataflow) -> String {
-        let mut name = "ok".to_owned();
+    pub(super) fn find_unused(&self, base: &str, syntax: &Syntax, flow: &Dataflow) -> String {
+        let mut name = base.to_owned();
         let mut suffix = 1;
         while self.protected.contains(name.as_str())
             || self.lambdas.captures(name.as_str())
@@ -262,7 +262,7 @@ impl<'a> ScopeBarriers<'a> {
             || flow.names.contains(&name)
         {
             suffix += 1;
-            name = format!("ok_{suffix}");
+            name = format!("{base}_{suffix}");
         }
         name
     }

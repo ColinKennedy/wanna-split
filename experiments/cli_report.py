@@ -6,6 +6,13 @@ import subprocess
 from typing import Required, TypedDict
 
 
+class EarlyReport(TypedDict, total=False):
+    """The names that the caller uses to return early."""
+
+    result: Required[str]
+    flag: str
+
+
 class OperationReport(TypedDict, total=False):
     """One range of lines in ``--json`` output, with the fields that are read here."""
 
@@ -22,6 +29,7 @@ class OperationReport(TypedDict, total=False):
     caller_append: str
     checks: bool
     converts: str
+    early_result: EarlyReport
     fallback_none: bool
     fills: str
     owned_closure: object

@@ -10,6 +10,12 @@ impl Operation {
             Code::YieldFrom
         } else if self.success_flag.is_some() {
             Code::ReturnsEarlyWithSignal
+        } else if let Some(early) = &self.early_result {
+            if early.flag.is_some() {
+                Code::ReturnsEarlyWithSignal
+            } else {
+                Code::ReturnsEarly
+            }
         } else if self.checks {
             Code::OnlyChecks
         } else if self.returns_or_none

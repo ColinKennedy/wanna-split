@@ -54,7 +54,7 @@ _UNSUPPORTED = ("caller_append", "success_flag")
 _ADVICE = (_ASSIGNMENT, _FALLBACK, _YIELD_FROM, *_UNSUPPORTED)
 # The value that a helper returns for a store which stays in the caller.
 _RESULT = "_helper_result"
-# A statement with this comment is not in the original.
+# A statement with this comment, or a constant of this kind, is not in the original.
 _ADDED = "added"
 _FUNCTIONS = (ast.FunctionDef, ast.AsyncFunctionDef)
 _LOOPS = (ast.For, ast.AsyncFor, ast.While)
@@ -120,6 +120,50 @@ class _Unsupported(Refused):
     """The advice may be right, but nothing here knows how to carry it out."""
 
 
+class _Early(typing.NamedTuple):
+    """How the caller learns whether to return what the helper gives back."""
+
+    result: str
+    # Without a flag, the result itself says so by not being ``None``.
+    flag: str | None
+
+    @classmethod
+    def parse(cls, report: cli_report.EarlyReport) -> "_Early":
+        """Read the ``early_result`` field of ``--json``."""
+        return cls(report["result"], report.get("flag"))
+
+    def get_targets(self) -> tuple[str, ...]:
+        """List the names that take what the helper gives back."""
+        return (self.flag, self.result) if self.flag else (self.result,)
+
+    def write_test(self) -> ast.If:
+        """Write the statement after the call."""
+        result = ast.Name(self.result, ast.Load())
+        test: ast.expr = (
+            ast.Name(self.flag, ast.Load())
+            if self.flag
+            else ast.Compare(result, [ast.IsNot()], [ast.Constant(None)])
+        )
+
+        return ast.If(test, [ast.Return(result)], [])
+
+
+class _AddFlag(ast.NodeTransformer):
+    """Say with each value that it is one to return."""
+
+    def visit_Return(self, node: ast.Return) -> ast.Return:
+        """Put ``True`` in front of the value."""
+        value = node.value or ast.Constant(None, kind=_ADDED)
+        node.value = ast.Tuple([ast.Constant(True), value], ast.Load())
+
+        return node
+
+    def _skip(self, node: ast.stmt) -> ast.stmt:
+        return node
+
+    visit_FunctionDef = visit_AsyncFunctionDef = visit_ClassDef = _skip
+
+
 class Operation(typing.NamedTuple):
     """One suggestion. ``children`` are suggestions for lines inside of it."""
 
@@ -130,6 +174,7 @@ class Operation(typing.NamedTuple):
     children: tuple["Operation", ...] = ()
     # The field of the report that asks for more than a plain call.
     advice: str = ""
+    early: _Early | None = None
 
     @classmethod
     def parse(cls, report: cli_report.OperationReport) -> "Operation":
@@ -141,6 +186,7 @@ class Operation(typing.NamedTuple):
             tuple(report["outputs"]),
             tuple(map(cls.parse, report.get("children", ()))),
             next((name for name in _ADVICE if report.get(name)), ""),
+            _Early.parse(report["early_result"]) if "early_result" in report else None,
         )
 
     def flatten(self) -> tuple["Operation", ...]:
@@ -1255,13 +1301,15 @@ def _find_unset(paths: _Paths, inputs: _Names, outputs: _Names) -> _Names:
     return outputs - states.get(typing.cast("int", leave), outputs)
 
 
-def _finishes(statements: list[ast.stmt], paths: _Paths | None) -> bool:
+def _finishes(
+    statements: list[ast.stmt], paths: _Paths | None, early: _Early | None = None
+) -> bool:
     """Decide whether the caller returns whatever the helper does.
 
     A range that runs off its end also qualifies if the function ends there,
-    because both then return ``None``.
+    because both then return ``None``. With ``early``, the caller decides.
     """
-    if not _returns(statements):
+    if early or not _returns(statements):
         return False
 
     if not paths or not paths.falls_through or paths.is_last:
@@ -1294,7 +1342,7 @@ def _inspect(
 
     add(_find_frame_readers(place.statements), "{} depends on the calling function")
     paths = _study(function, operation, lines)
-    is_last = _finishes(place.statements, paths)
+    is_last = _finishes(place.statements, paths, operation.early)
 
     if paths is None:
         return tuple(problems)
@@ -1436,8 +1484,12 @@ def _write_call(
         statement = ast.Expr(ast.YieldFrom(call))
     elif finishes:
         statement = ast.Return(call)
-    elif operation.outputs:
-        statement = ast.Assign([_pack(operation.outputs, ast.Store())], call)
+    elif (
+        targets := operation.early.get_targets()
+        if operation.early
+        else operation.outputs
+    ):
+        statement = ast.Assign([_pack(targets, ast.Store())], call)
     else:
         statement = ast.Expr(call)
 
@@ -1449,6 +1501,36 @@ def _write_call(
     )
 
     return ast.fix_missing_locations(statement)
+
+
+def _write_helper(operation: Operation, body: list[ast.stmt]) -> ast.FunctionDef:
+    """Write a function with the statements of a range, and what it gives back."""
+    if operation.outputs:
+        body.append(ast.Return(_pack(operation.outputs, ast.Load())))
+
+    if operation.early and operation.early.flag:
+        body = [_AddFlag().visit(item) for item in body]
+        nothing = ast.Tuple([ast.Constant(False), ast.Constant(None)], ast.Load())
+        body.append(ast.Return(nothing))
+
+    parameters = [ast.arg(name) for name in operation.inputs]
+    helper = ast.FunctionDef(
+        _name_helper(operation),
+        ast.arguments([], parameters, None, [], [], None, []),
+        body,
+        [],
+        type_params=[],
+    )
+
+    return ast.fix_missing_locations(helper)
+
+
+def _copy_position(call: ast.stmt, test: ast.stmt) -> ast.stmt:
+    """Put a statement where the call is, on the lines that it belongs to."""
+    for node in ast.walk(test):
+        ast.copy_location(node, call)
+
+    return test
 
 
 def _pack(names: tuple[str, ...], context: ast.expr_context) -> ast.expr:
@@ -1476,31 +1558,25 @@ def _split(
         # The original still has every line, so it decides how the range ends.
         whole = _find_place(original, operation, lines)
         _check_movable(original, whole.statements, operation.advice)
-        finishes = _finishes(whole.statements, _study(original, operation, lines))
+        paths = _study(original, operation, lines)
+        finishes = _finishes(whole.statements, paths, operation.early)
 
         if finishes and operation.advice == _YIELD_FROM:
             raise _Unsupported("A generator that also returns needs two statements")
 
-        if finishes and operation.outputs:
+        if (finishes or operation.early) and operation.outputs:
             raise Refused(f"A range that returns also has {_list(operation.outputs)}")
 
         place = _find_place(caller, operation, lines)
         body = place.statements
 
-        if operation.outputs:
-            body.append(ast.Return(_pack(operation.outputs, ast.Load())))
-
         call = _write_call(operation, place.statements, finishes)
-        parameters = [ast.arg(name) for name in operation.inputs]
-        helper = ast.FunctionDef(
-            _name_helper(operation),
-            ast.arguments([], parameters, None, [], [], None, []),
-            body,
-            [],
-            type_params=[],
-        )
-        helpers.append(ast.fix_missing_locations(helper))
-        place.block[place.first : place.stop] = [call]
+        helpers.append(_write_helper(operation, body))
+        tests = (operation.early.write_test(),) if operation.early else ()
+        place.block[place.first : place.stop] = [
+            call,
+            *(_copy_position(call, test) for test in tests),
+        ]
 
     for operation in operations:
         cut(operation)
