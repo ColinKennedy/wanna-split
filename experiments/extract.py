@@ -12,9 +12,13 @@ tree with code of its own, so a mistake in one should not hide in the other.
 
 Some differences go unnoticed: an object that lives longer because the caller
 still holds it, and a ``with`` that hides errors although neither ``suppress``
-nor ``raises`` is part of its name. A nested function that shares a changing
+nor ``raises`` is part of its name. An object that cleans up after itself is only
+known by the name of its class, see ``_SELF_CLEANING``, and nobody follows it into
+another call, which may keep it alive. A nested function that shares a changing
 variable is always reported, even if nothing calls it after the change. This
 needs Python 3.12 or later.
+
+``replay.py`` runs the code instead and compares what happens.
 """
 
 import argparse
@@ -45,8 +49,16 @@ _Item = typing.TypeVar("_Item")
 _Comprehension = ast.ListComp | ast.SetComp | ast.DictComp | ast.GeneratorExp
 
 _BATCH = 60
+_ASSIGNMENT, _FALLBACK, _YIELD_FROM = "assignment", "fallback_none", "yield_from"
+_UNSUPPORTED = ("caller_append", "success_flag")
+_ADVICE = (_ASSIGNMENT, _FALLBACK, _YIELD_FROM, *_UNSUPPORTED)
+# The value that a helper returns for a store which stays in the caller.
+_RESULT = "_helper_result"
+# A statement with this comment is not in the original.
+_ADDED = "added"
 _FUNCTIONS = (ast.FunctionDef, ast.AsyncFunctionDef)
 _LOOPS = (ast.For, ast.AsyncFor, ast.While)
+_ENDINGS = (ast.Return, ast.Raise, ast.Break, ast.Continue)
 _SCOPES = (*_FUNCTIONS, ast.ClassDef, ast.Lambda)
 _NAMED = (
     *_FUNCTIONS,
@@ -55,13 +67,27 @@ _NAMED = (
     ast.MatchAs,
     ast.MatchStar,
 )
-_SUSPENSIONS = (ast.Yield, ast.YieldFrom, ast.Await, ast.AsyncFor, ast.AsyncWith)
+_WAITS = (ast.Await, ast.AsyncFor, ast.AsyncWith)
+_SUSPENSIONS = (ast.Yield, ast.YieldFrom, *_WAITS)
 
 # These look at the function that calls them, which would now be the helper.
-_FRAME_READERS = frozenset(
-    ("_getframe", "_getframemodulename", "currentframe", "eval", "exec")
-)
+_FRAME_READERS = frozenset(("_getframe", "_getframemodulename", "currentframe"))
+# So do these builtins. A method such as ``dialog.exec()`` only shares the name.
+_BUILTIN_FRAME_READERS = frozenset(("eval", "exec"))
 _FRAME_READERS_WITHOUT_ARGUMENTS = frozenset(("dir", "locals", "super", "vars"))
+# Releasing one of these deletes what it stands for, e.g. a folder on disk.
+_SELF_CLEANING = frozenset(
+    (
+        "NamedTemporaryFile",
+        "QTemporaryDir",
+        "QTemporaryFile",
+        "SpooledTemporaryFile",
+        "TemporaryDirectory",
+        "TemporaryFile",
+    )
+)
+# Calling one of these does the same at a moment that the code chooses.
+_CLEANERS = frozenset(("cleanup", "close"))
 # These finish with their ``key`` before they return.
 _KEY_READERS = frozenset(("max", "min", "sort", "sorted"))
 
@@ -90,6 +116,10 @@ class Refused(ValueError):
     """The lines cannot become a function, whatever goes in and comes out."""
 
 
+class _Unsupported(Refused):
+    """The advice may be right, but nothing here knows how to carry it out."""
+
+
 class Operation(typing.NamedTuple):
     """One suggestion. ``children`` are suggestions for lines inside of it."""
 
@@ -98,6 +128,8 @@ class Operation(typing.NamedTuple):
     inputs: tuple[str, ...]
     outputs: tuple[str, ...]
     children: tuple["Operation", ...] = ()
+    # The field of the report that asks for more than a plain call.
+    advice: str = ""
 
     @classmethod
     def parse(cls, report: cli_report.OperationReport) -> "Operation":
@@ -108,6 +140,7 @@ class Operation(typing.NamedTuple):
             tuple(report["inputs"]),
             tuple(report["outputs"]),
             tuple(map(cls.parse, report.get("children", ()))),
+            next((name for name in _ADVICE if report.get(name)), ""),
         )
 
     def flatten(self) -> tuple["Operation", ...]:
@@ -392,6 +425,66 @@ def _find_function(
     return found
 
 
+# Advice that asks for more than a plain call
+
+
+def _get_last_store(place: _Place) -> ast.Assign:
+    store = place.statements[-1]
+
+    if not isinstance(store, ast.Assign) or len(store.targets) != 1:
+        raise Refused("The range does not end with an assignment")
+
+    return store
+
+
+def _keep_store(place: _Place) -> None:
+    """Split ``a[b] = c`` in two, so that only ``c`` has to move."""
+    store = _get_last_store(place)
+    value = ast.Assign([ast.Name(_RESULT, ast.Store())], store.value)
+    target = ast.Assign(store.targets, ast.Name(_RESULT, ast.Load()))
+    # Without a line of its own, the store is never a part of the range.
+    target.lineno, target.col_offset = 1, 0
+    target.end_lineno, target.end_col_offset = 1, 0
+    place.block[place.stop - 1 : place.stop] = [
+        ast.copy_location(value, store),
+        ast.fix_missing_locations(target),
+    ]
+
+
+def _start_with_none(place: _Place, name: str) -> None:
+    """Give the helper the default that the caller has set before."""
+    default = ast.Assign([ast.Name(name, ast.Store())], ast.Constant(None), _ADDED)
+    place.block.insert(place.first, ast.copy_location(default, place.statements[0]))
+
+
+def _apply_advice(
+    original: _Function, operations: tuple[Operation, ...], lines: tuple[str, ...]
+) -> tuple[_Function, tuple[Operation, ...]]:
+    """Rewrite the function until a plain call is enough. It does the same as before."""
+    if not any(item.advice for outer in operations for item in outer.flatten()):
+        return original, operations
+
+    function = copy.deepcopy(original)
+
+    def apply(operation: Operation) -> Operation:
+        children = tuple(map(apply, operation.children))
+        operation = operation._replace(children=children)
+
+        if operation.advice == _ASSIGNMENT:
+            _keep_store(_find_place(function, operation, lines))
+
+            return operation._replace(outputs=(*operation.outputs, _RESULT))
+
+        if operation.advice == _FALLBACK:
+            _start_with_none(
+                _find_place(function, operation, lines), operation.outputs[0]
+            )
+
+        return operation
+
+    return function, tuple(map(apply, operations))
+
+
 # Reasons that rule out any interface
 
 
@@ -426,14 +519,20 @@ def _returns(statements: list[ast.stmt]) -> bool:
     )
 
 
-def _check_movable(function: _Function, statements: list[ast.stmt]) -> None:
+def _check_movable(
+    function: _Function, statements: list[ast.stmt], advice: str = ""
+) -> None:
     """Refuse code that means something else, or nothing, in another function."""
+    if advice in _UNSUPPORTED:
+        raise _Unsupported(f"Nothing here can carry out {advice}")
+
     if any(map(_leaves_loop, statements)):
         raise Refused("A break or continue leaves its loop behind")
 
     nodes = tuple(node for item in statements for node in _own_nodes(item))
+    suspensions = _WAITS if advice == _YIELD_FROM else _SUSPENSIONS
 
-    if any(isinstance(node, _SUSPENSIONS) for node in nodes):
+    if any(isinstance(node, suspensions) for node in nodes):
         raise Refused("A yield or await suspends the original function")
 
     declared = {
@@ -448,22 +547,28 @@ def _check_movable(function: _Function, statements: list[ast.stmt]) -> None:
 
         raise Refused(f"The range sets the global or nonlocal {names}")
 
+    split = _find_divided(function, statements) - declared
+
+    if split:
+        raise Refused(f"A nested function sets {_list(split)}, which both sides use")
+
+
+def _find_divided(function: _Function, statements: list[ast.stmt]) -> _Names:
+    """Find names that a nested function sets and that both sides of a range use."""
     borrowed = {
         name
         for node in ast.walk(function)
         if isinstance(node, ast.Nonlocal)
         for name in node.names
-    } - declared
+    }
     inside = {id(node) for item in statements for node in ast.walk(item)}
     sides = {
         (node.id, id(node) in inside)
         for node in ast.walk(function)
         if isinstance(node, ast.Name) and node.id in borrowed
     }
-    split = {name for name, is_inside in sides if (name, not is_inside) in sides}
 
-    if split:
-        raise Refused(f"A nested function sets {_list(split)}, which both sides use")
+    return frozenset(name for name, is_in in sides if (name, not is_in) in sides)
 
 
 def _find_bound(nodes: collections.abc.Iterable[ast.AST]) -> _Names:
@@ -483,24 +588,73 @@ def _find_bound(nodes: collections.abc.Iterable[ast.AST]) -> _Names:
     return frozenset(filter(None, bound))
 
 
+def _walk_live(
+    node: ast.AST, skipped: tuple[type[ast.AST], ...] = ()
+) -> collections.abc.Iterator[ast.AST]:
+    """Walk ``node`` without what follows a ``return`` or the like in its block.
+
+    The inside of a ``skipped`` node is left out as well.
+    """
+    yield node
+
+    if isinstance(node, skipped):
+        return
+
+    for _, value in ast.iter_fields(node):
+        for child in value if isinstance(value, list) else (value,):
+            if isinstance(child, ast.AST):
+                yield from _walk_live(child, skipped)
+
+            if isinstance(child, _ENDINGS):
+                break
+
+
 def _own_nodes_of_body(function: _Function) -> collections.abc.Iterator[ast.AST]:
     return itertools.chain.from_iterable(map(_own_nodes, function.body))
+
+
+def _is_builtin_call(node: ast.Call) -> bool:
+    """Tell ``exec(code)`` and ``builtins.exec(code)`` from a method, ``app.exec()``."""
+    function = node.func
+
+    return isinstance(function, ast.Name) or (
+        isinstance(function, ast.Attribute)
+        and isinstance(function.value, ast.Name)
+        and function.value.id == "builtins"
+    )
+
+
+def _walk_methods(
+    node: ast.AST, in_class: bool = False
+) -> collections.abc.Iterator[tuple[ast.AST, bool]]:
+    """Walk ``node`` and tell which parts sit in the body of a class inside of it."""
+    yield node, in_class
+    body = node.body if isinstance(node, ast.ClassDef) else ()
+
+    for child in ast.iter_child_nodes(node):
+        yield from _walk_methods(child, in_class or child in body)
 
 
 def _find_frame_readers(statements: list[ast.stmt]) -> _Names:
     """Find calls whose result depends on the function that they are made from."""
     found = set()
 
-    for node in itertools.chain.from_iterable(map(ast.walk, statements)):
+    for node, in_class in itertools.chain.from_iterable(map(_walk_methods, statements)):
         if not isinstance(node, ast.Call):
             continue
 
         name = _called_name(node)
         is_bare = not node.args and not node.keywords
+        reads_frame = name in _FRAME_READERS or (
+            _is_builtin_call(node)
+            and (
+                name in _BUILTIN_FRAME_READERS
+                or (is_bare and name in _FRAME_READERS_WITHOUT_ARGUMENTS)
+            )
+        )
 
-        if name in _FRAME_READERS or (
-            is_bare and name in _FRAME_READERS_WITHOUT_ARGUMENTS
-        ):
+        # A class takes its own ``super()`` along.
+        if reads_frame and not (name == "super" and in_class):
             found.add(name)
 
         found.update(item.arg for item in node.keywords if item.arg == "stacklevel")
@@ -513,6 +667,101 @@ def _find_frame_readers(statements: list[ast.stmt]) -> _Names:
 
 def _called_name(node: ast.Call) -> str:
     return getattr(node.func, "id", None) or getattr(node.func, "attr", "")
+
+
+# Objects that clean up after themselves
+
+
+def _list_results(value: ast.expr | None) -> collections.abc.Iterator[ast.expr]:
+    """Find every expression that could provide the value, e.g. both of ``a or b``."""
+    if isinstance(value, ast.IfExp):
+        yield from _list_results(value.body)
+
+        yield from _list_results(value.orelse)
+    elif isinstance(value, ast.BoolOp):
+        yield from itertools.chain.from_iterable(map(_list_results, value.values))
+    elif isinstance(value, ast.NamedExpr):
+        yield from _list_results(value.value)
+    elif value:
+        yield value
+
+
+def _list_assignments(
+    nodes: tuple[ast.AST, ...],
+) -> collections.abc.Iterator[tuple[str, ast.expr]]:
+    """Pair each variable with the expressions that are assigned to it."""
+    for node in nodes:
+        if not isinstance(node, (ast.Assign, ast.AnnAssign, ast.NamedExpr)):
+            continue
+
+        targets = node.targets if isinstance(node, ast.Assign) else [node.target]
+
+        for target, value in itertools.product(targets, _list_results(node.value)):
+            if isinstance(target, ast.Name):
+                yield target.id, value
+
+
+def _find_aliases(pairs: tuple[tuple[str, ast.expr], ...], name: str) -> _Names:
+    """Find every variable that may hold the same object as ``name``."""
+    aliases = {name}
+
+    for _ in pairs:
+        aliases |= {
+            other
+            for other, value in pairs
+            if isinstance(value, ast.Name) and value.id in aliases
+        }
+
+    return frozenset(aliases)
+
+
+def _is_plain_assignment(node: ast.AST | None) -> bool:
+    """Check for ``a = b``, which only gives an object another name."""
+    if isinstance(node, ast.Assign):
+        return all(isinstance(target, ast.Name) for target in node.targets)
+
+    return isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name)
+
+
+def _may_hand_on(node: ast.Name, parent: ast.AST | None) -> bool:
+    """Check whether the use of a variable can end its object or hand it on.
+
+    ``with folder:``, ``folder.cleanup()`` and ``del folder`` end it in both
+    versions. Any use except ``folder.name`` can hand it on, such as
+    ``add(folder)``. So can ``add(folder.cleanup)``, because a bound method holds
+    its object.
+    """
+    is_read = isinstance(parent, ast.Attribute) and parent.attr not in _CLEANERS
+
+    return not (
+        is_read or isinstance(node.ctx, ast.Store) or _is_plain_assignment(parent)
+    )
+
+
+def _find_kept(nodes: tuple[ast.AST, ...]) -> _Names:
+    """Find variables whose object ends in the range or may outlive the helper."""
+    parents = {child: node for node in nodes for child in ast.iter_child_nodes(node)}
+
+    return frozenset(
+        node.id
+        for node in nodes
+        if isinstance(node, ast.Name) and _may_hand_on(node, parents.get(node))
+    )
+
+
+def _find_released(statements: list[ast.stmt], outputs: _Names) -> _Names:
+    """Find objects that a helper would clean up before the caller is done."""
+    nodes = tuple(itertools.chain.from_iterable(map(_own_nodes, statements)))
+    pairs = tuple(_list_assignments(nodes))
+    alive = outputs | _find_kept(nodes)
+
+    return frozenset(
+        name
+        for name, value in pairs
+        if isinstance(value, ast.Call)
+        and _called_name(value) in _SELF_CLEANING
+        and not _find_aliases(pairs, name) & alive
+    )
 
 
 # Following every path
@@ -601,7 +850,14 @@ def _set_line(node: ast.AST, line: int) -> None:
 def _read_events(
     operation: str, argument: object, code: types.CodeType
 ) -> tuple[tuple[str, str], ...]:
-    """Split e.g. ``STORE_FAST_LOAD_FAST`` into a write and a read, in order."""
+    """Split e.g. ``STORE_FAST_LOAD_FAST`` into a write and a read, in order.
+
+    ``EXTENDED_ARG`` belongs to the instruction after it. Large functions need
+    one in front of a marker, where it would look like another way out.
+    """
+    if operation == "EXTENDED_ARG":
+        return ()
+
     if operation == "LOAD_GLOBAL" and argument in (_ENTER, _EXIT):
         return ((str(argument), ""),)
 
@@ -611,6 +867,14 @@ def _read_events(
     names = typing.cast(
         "tuple[str, ...]", argument if isinstance(argument, tuple) else (argument,)
     )
+
+    return _read_names(operation, names, code) or (("", ""),)
+
+
+def _read_names(
+    operation: str, names: tuple[str, ...], code: types.CodeType
+) -> tuple[tuple[str, str], ...]:
+    """Say what an instruction does to each of its local variables."""
     verbs = tuple(word for word in operation.split("_") if word in _EVENTS)
     events: list[tuple[str, str]] = []
 
@@ -624,7 +888,7 @@ def _read_events(
         is_capture = operation == "LOAD_FAST" and local in code.co_cellvars
         events.append(("capture" if is_capture else _EVENTS[verb], local))
 
-    return tuple(events) or (("", ""),)
+    return tuple(events)
 
 
 def _trace(code: types.CodeType) -> tuple[_Step, ...]:
@@ -651,7 +915,7 @@ def _trace(code: types.CodeType) -> tuple[_Step, ...]:
             following.append(starts[item.argval])
 
         is_quiet = item.opname.startswith(_NEVER_RAISES) and "CHECK" not in item.opname
-        is_quiet = is_quiet or group[0][0] in (_ENTER, _EXIT)
+        is_quiet = is_quiet or group[:1] in (((_ENTER, ""),), ((_EXIT, ""),))
         handlers = tuple(
             starts[entry.target]
             # The attribute exists since Python 3.11 but typeshed omits it.
@@ -907,7 +1171,7 @@ def _only_returns(steps: tuple[_Step, ...], code: types.CodeType, start: int) ->
 
         if item.opname.startswith("JUMP"):
             index = offsets[item.argval]
-        elif item.opname in ("POP_TOP", "NOP"):
+        elif item.opname in ("EXTENDED_ARG", "NOP", "POP_TOP"):
             index += 1
         else:
             return False
@@ -1016,8 +1280,9 @@ def _list(names: collections.abc.Iterable[str]) -> str:
 def _inspect(
     function: _Function, operation: Operation, lines: tuple[str, ...]
 ) -> tuple[_Problem, ...]:
+    function, (operation,) = _apply_advice(function, (operation,), lines)
     place = _find_place(function, operation, lines)
-    _check_movable(function, place.statements)
+    _check_movable(function, place.statements, operation.advice)
     problems = []
 
     def add(
@@ -1046,6 +1311,10 @@ def _inspect(
     add(_find_unset(paths, inputs, outputs), "{} may have no value to return")
     add(paths.lost, "sets {}, which is read after an error or an early return")
     add(paths.shared, "{} changes while a nested function shares it")
+
+    if not is_last and not paths.is_last:
+        released = _find_released(place.statements, outputs)
+        add(released, "{} cleans up as soon as the helper returns")
 
     if is_last:
         add(outputs, "returns from the function but also has the output {}")
@@ -1113,7 +1382,7 @@ def _find_strays(
     """Find locals of the original that a new function takes for a global.
 
     A helper does so if nobody passes the name in. The caller does so if the
-    helper kept the only assignment to itself.
+    helper kept the only assignment to itself. Code that never runs reads nothing.
     """
 
     def scan(function: _Function) -> symtable.SymbolTable:
@@ -1132,11 +1401,16 @@ def _find_strays(
     locals_ = {item.get_name() for item in table.get_symbols() if item.is_local()}
     known = find_globals(table)
 
+    def find_read(function: _Function) -> set[str]:
+        return {
+            node.id for node in _walk_live(function) if isinstance(node, ast.Name)
+        }
+
     return frozenset(
         name
         for result in results
         for child in scan(result).get_children()
-        for name in find_globals(child)
+        for name in find_globals(child) & find_read(result)
         if name in locals_ and name not in known
     )
 
@@ -1158,7 +1432,9 @@ def _write_call(
     call = ast.Call(ast.Name(_name_helper(operation), ast.Load()), arguments, [])
     statement: ast.stmt
 
-    if finishes:
+    if operation.advice == _YIELD_FROM:
+        statement = ast.Expr(ast.YieldFrom(call))
+    elif finishes:
         statement = ast.Return(call)
     elif operation.outputs:
         statement = ast.Assign([_pack(operation.outputs, ast.Store())], call)
@@ -1189,6 +1465,7 @@ def _split(
     Children go first. The call that replaces one keeps its line numbers, so the
     lines around it still match the range of the parent.
     """
+    original, operations = _apply_advice(original, operations, lines)
     caller = copy.deepcopy(original)
     helpers = []
 
@@ -1198,8 +1475,11 @@ def _split(
 
         # The original still has every line, so it decides how the range ends.
         whole = _find_place(original, operation, lines)
-        _check_movable(original, whole.statements)
+        _check_movable(original, whole.statements, operation.advice)
         finishes = _finishes(whole.statements, _study(original, operation, lines))
+
+        if finishes and operation.advice == _YIELD_FROM:
+            raise _Unsupported("A generator that also returns needs two statements")
 
         if finishes and operation.outputs:
             raise Refused(f"A range that returns also has {_list(operation.outputs)}")
@@ -1299,6 +1579,8 @@ def _check(suggestion: Suggestion) -> tuple[tuple[Operation, _Problem], ...]:
     for operation in operations:
         try:
             problems = _find_problems(source, suggestion.function, operation)
+        except _Unsupported as error:
+            problems = (_Problem(False, str(error)),)
         except (Refused, SyntaxError) as error:
             problems = (_Problem(True, str(error)),)
 

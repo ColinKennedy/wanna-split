@@ -93,8 +93,23 @@ _WRONG = types.MappingProxyType(
             Operation(2, 3, ("a",), ("b", "c")),
             "nothing reads the output b",
         ),
+        "folder that only the helper holds": (
+            (
+                "def f(a):\n    b = tempfile.TemporaryDirectory()\n"
+                "    c = a.join(b.name)\n    a.open(c)"
+            ),
+            Operation(2, 3, ("a",), ("c",)),
+            "b cleans up as soon as the helper returns",
+        ),
+        "builtin that reads the variables of its caller": (
+            "def f(a):\n    b = locals()\n    return b, a",
+            Operation(2, 2, (), ("b",)),
+            "locals depends on the calling function",
+        ),
     }
 )
+# More names than one byte can count, which changes the shape of an instruction.
+_MANY_NAMES = "\n".join(f"    a.b{number}()" for number in range(300))
 _RIGHT = types.MappingProxyType(
     {
         "comprehension with the name of a local": (
@@ -140,6 +155,39 @@ _RIGHT = types.MappingProxyType(
                 "    a.b = m.M(a)\n    return a"
             ),
             Operation(3, 4, ("a",), ()),
+        ),
+        "folder that the caller holds as well": (
+            (
+                "def f(a):\n    b = tempfile.TemporaryDirectory()\n"
+                "    c = a.join(b.name)\n    a.open(c)\n    return b"
+            ),
+            Operation(2, 3, ("a",), ("b", "c")),
+        ),
+        "folder that lasts as long as the function": (
+            (
+                "def f(a):\n    a.b()\n    c = tempfile.TemporaryDirectory()\n"
+                "    a.open(c.name)"
+            ),
+            Operation(3, 4, ("a",), ()),
+        ),
+        "super in a class that moves along": (
+            (
+                "def f(a):\n    class B(a.C):\n        def g(self):\n"
+                "            return super().g()\n    b = B()\n    return b"
+            ),
+            Operation(2, 5, ("a",), ("b",)),
+        ),
+        "method with the name of a builtin": (
+            "def f(a):\n    b = a.exec()\n    return b",
+            Operation(2, 2, ("a",), ("b",)),
+        ),
+        "name that only dead code reads": (
+            "def f(a):\n    b = a()\n    a(b)\n    return a\n    print(b)",
+            Operation(2, 3, ("a",), ()),
+        ),
+        "range in a function with many names": (
+            f"def f(a):\n{_MANY_NAMES}\n    c = a.d\n    a.e(c)\n    return c",
+            Operation(302, 303, ("a",), ("c",)),
         ),
     }
 )

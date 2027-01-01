@@ -16,14 +16,20 @@ class OperationReport(TypedDict, total=False):
     children: list["OperationReport"]
     code: str
     hidden: list[str]
+    mutates: list[str]
     appends_to: str
+    assignment: object
+    caller_append: str
     checks: bool
     converts: str
+    fallback_none: bool
     fills: str
     owned_closure: object
     resolved_from: str
     returns: str
     reuse: int
+    success_flag: str
+    yield_from: bool
 
 
 class Finding(TypedDict):
