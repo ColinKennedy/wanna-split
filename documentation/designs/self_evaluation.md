@@ -264,6 +264,73 @@ python -B experiments/check_extraction.py target/release/wanna-split.exe
 python -B experiments/extract.py target/release/wanna-split.exe runs/packages/tune
 ```
 
+### Suggestions have to keep the order
+
+[`replay.py`](../../experiments/replay.py) is the self-test for any code. It
+carries out every suggestion and asks three questions.
+
+- **place**: Is each range a run of whole statements from one block, with one
+  call in its place? The test puts the helper's body back where the call is and
+  compares the result with the original function. If they are equal, no
+  statement has changed its position.
+- **static**: Does `extract.py` find a value that gets lost on the way in or
+  out, or an object such as `TemporaryDirectory` that cleans up too early?
+- **replay**: Do both versions do the same things in the same order? Each
+  function runs alone. Its globals, builtins, imports and arguments are fakes
+  that write down every operation, so nothing touches a file or the network.
+
+The first answer is a proof for the suggestion at hand. The third comes from a
+sample of runs, so it can show that a range is wrong but not that it is right.
+A range only counts as `matched` if the runs started each of its statements and
+got past it. `partly run` and `never run` mean that nobody knows, and `not
+carried out` means that the advice needs an edit that `extract.py` cannot make.
+
+```powershell
+python -B experiments/replay.py target/release/wanna-split.exe
+python -B experiments/replay.py target/release/wanna-split.exe --fetch
+python -B experiments/replay.py target/release/wanna-split.exe path/to/code --sample 400
+```
+
+The first command checks the snippets in `cases` and `holdout` within seconds.
+CI does the same as a unit test. The second adds the 30 pinned projects of
+[`fresh_sample.py`](../../experiments/fresh_sample.py). Use `--known` instead
+once they are there. Folders on the command line get a total of their own,
+because wanna-split's rules were developed on the known code. The exit code is 1 if
+any suggestion is wrong or gets no answer in time.
+
+| Code | Plans | Ranges | In place | Matched | Unknown | Different |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Snippets and pinned projects | 3,222 | 4,094 | 4,092 | 3,934 | 160 | 0 |
+| Sample of nine other codebases | 2,674 | 3,650 | 3,650 | 3,525 | 125 | 0 |
+
+The two ranges that are missing under "In place" are those that nobody carried
+out. They are part of "Unknown".
+
+[`sabotage.py`](../../experiments/sabotage.py) shows what an answer is worth. It
+takes the same arguments, damages ranges that match and counts how often the
+replay notices. The rates below leave out swaps that obviously change nothing.
+
+| Damage | Pinned projects | Other codebases |
+| --- | ---: | ---: |
+| Two statements of the helper trade places | 97.8% | 97.2% |
+| The call moves past a neighbor | 98.6% | 98.5% |
+| An input is missing | 99.8% | 99.7% |
+| An output is missing | 99.8% | 99.5% |
+| The helper hides a temporary folder | 83.4% | 79.8% |
+
+What goes unnoticed is often harmless, such as a folder that disappears right
+before the function returns. Some of it is not, so `matched` is strong evidence
+and no proof.
+
+Neither check sees these differences.
+
+- Self-cleaning objects are only known by the names in `extract.SELF_CLEANING`.
+  Once other code gets hold of one, both checks assume that it stays alive.
+- An object can live longer, because the caller still holds what it passed in.
+- Code can look at the call stack or at the `__qualname__` of a nested function.
+- The checks carry out the move alone. An editor who rewrites the code on the
+  way can still change what it does.
+
 ## 3. Does guidance recover a readable caller after inlining?
 
 The [end-to-end command](../../experiments/self_evaluation.py) runs every

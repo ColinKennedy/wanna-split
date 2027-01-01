@@ -44,6 +44,29 @@ class FreshSampleTests(unittest.TestCase):
 
         return path
 
+    def test_known_projects_from_another_folder(self) -> None:
+        """Another script can share the pinned projects and choose where they are."""
+        project = fresh_sample._first_batch()[0]
+        sources = self.work / "elsewhere"
+        folder = sources / project.name / project.commit
+        path = folder / project.package / "reader.py"
+
+        def download(_: "fresh_sample._Project", target: pathlib.Path) -> None:
+            self.assertEqual(target, sources)
+            path.parent.mkdir(parents=True)
+            path.write_text("def read():\n    pass\n", encoding="utf-8")
+
+        with mock.patch.multiple(
+            fresh_sample,
+            _first_batch=lambda: (project,),
+            _second_batch=tuple,
+            _third_batch=tuple,
+            _fetch=download,
+        ):
+            found = tuple(fresh_sample.find_known(sources, fetch=True))
+
+        self.assertEqual(found, ((project.name, folder, (path,)),))
+
     def test_second_batch_is_disjoint_and_preserves_the_first_selection(self) -> None:
         """A rerun on eight new projects leaves the original review material alone."""
         self.assertTrue(
