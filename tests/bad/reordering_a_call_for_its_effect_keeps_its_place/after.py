@@ -1,27 +1,22 @@
-"""Control flow keeps a line in its place.
+"""A call for its effect keeps its place.
 
 Suggestions that need one line to move first, with `--allow-reordering`.
 
-Any work would be done too early, or not at all.
+Work never passes the call, because that could show. It goes down instead.
+
+A plain copy cannot make a difference to the call.
 
 ``Was`` compares with ``publish`` in
-good/reordering_a_second_name_for_a_parameter_moves_up.
+bad/reordering_a_second_name_for_a_parameter_moves_up.
 """
 
 
 # Was: original_host = host
-# Now: assert user, host
+# Now: log.debug(user)
 # Now: original_host = find_name(host)
-# Now: assert host
 def publish(host, message, settings):
-    options = {"client": "publisher"}
-    user = settings.get("user")
-    assert user, host
+    options = _lines_18_24(settings)
     original_host = find_name(host)
-    assert host
-    if user:
-        password = settings["password"]
-        options["login"] = (user, password)
     timeout = settings.get("timeout", 30)
     options["timeout"] = timeout
     host, port = split_host(host)
@@ -40,23 +35,22 @@ def publish(host, message, settings):
     return True
 
 
-# Was: def publish(host, message, settings):
-# Was: original_host = host
-# Now: async def publish(host, message, settings):
-# Now: original_host = yield host
-async def publish_2(host, message, settings):
+# WS201
+# Line 21 moves below line 24, needs review: calling `find_name(host)` can have effects or fail
+def _lines_18_24(settings):
     options = {"client": "publisher"}
     user = settings.get("user")
-    original_host = yield host
+    log.debug(user)
     if user:
         password = settings["password"]
         options["login"] = (user, password)
-    timeout = settings.get("timeout", 30)
-    options["timeout"] = timeout
-    host, port = split_host(host)
-    options["address"] = (host, port)
+    return options
 
-    connection = connect(options)
+
+# Now: log.debug(user)
+def publish_2(host, message, settings):
+    original_host = host
+    connection = _lines_45_57(host, settings)
     try:
         connection.send(message)
     except OSError as error:
@@ -69,14 +63,12 @@ async def publish_2(host, message, settings):
     return True
 
 
-# Was: def publish(host, message, settings):
-# Was: original_host = host
-# Now: async def publish(host, message, settings):
-# Now: original_host = await find_name(host)
-async def publish_3(host, message, settings):
+# WS201
+# Line 48 moves above line 45, proven safe: it only stores `host` in `original_host`, and nothing it passes changes those
+def _lines_45_57(host, settings):
     options = {"client": "publisher"}
     user = settings.get("user")
-    original_host = await find_name(host)
+    log.debug(user)
     if user:
         password = settings["password"]
         options["login"] = (user, password)
@@ -86,13 +78,4 @@ async def publish_3(host, message, settings):
     options["address"] = (host, port)
 
     connection = connect(options)
-    try:
-        connection.send(message)
-    except OSError as error:
-        report(original_host, error)
-        return False
-    finally:
-        connection.close()
-
-    report(original_host, None)
-    return True
+    return connection

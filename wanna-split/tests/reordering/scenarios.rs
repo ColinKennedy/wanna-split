@@ -1,5 +1,5 @@
 //! Functions with one line in the middle of a block that could move. They are in
-//! `tests/good`, in the topics that start with `reordering_`.
+//! `tests/bad`, in the topics that start with `reordering_`.
 //!
 //! The sources were written, or picked, before anyone ran wanna-split on them.
 //! Each `calls` is Python code that fills `CALLS` with functions to run. Every
@@ -8,7 +8,7 @@
 macro_rules! example {
     ($topic:literal, $file:literal) => {
         include_str!(concat!(
-            "../../../tests/good/reordering_",
+            "../../../tests/bad/reordering_",
             $topic,
             "/",
             $file,

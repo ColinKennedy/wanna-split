@@ -23,8 +23,9 @@ advice, and the result can look silly.
 
 wanna-split never sees the comment, because it gets a copy without it.
 
-Topics that start with `reordering_` use `--allow-reordering`, and are good if a line
-has to move out of the way first. Some have a `calls.py`, which a Rust test uses to run
+Topics that start with `reordering_` use `--allow-reordering`, so a line may move out of
+the way first. If the name ends in `_without_a_move`, the split is one that needs no move,
+because the line has to stay. Some have a `calls.py`, which a Rust test uses to run
 the code before and after. [`LICENSES.txt`](LICENSES.txt) covers the functions that
 come from other projects.
 

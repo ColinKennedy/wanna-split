@@ -3,7 +3,7 @@
 Suggestions that need one line to move first, with `--allow-reordering`.
 
 ``Was`` compares with ``publish`` in
-good/reordering_a_second_name_for_a_parameter_moves_up.
+bad/reordering_a_second_name_for_a_parameter_moves_up.
 """
 
 
