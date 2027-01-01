@@ -1,39 +1,37 @@
-"""A deleted name keeps its place.
+"""A shared variable needs review.
 
 Suggestions that need one line to move first, with `--allow-reordering`.
 
 ``Was`` compares with ``publish`` in
-good/reordering_a_second_name_for_a_parameter_moves_up.
+bad/reordering_a_second_name_for_a_parameter_moves_up.
 """
 
 
-# Was: if user:
-# Now: del user
-# Now: if settings:
-# Now: user = host
+# Was: connection.close()
+# Now: show = lambda: log(original_host)
+# Now: connection.close(show)
 def publish(host, message, settings):
+    show = lambda: log(original_host)
     original_host = host
-    connection = _lines_15_28(host, settings)
+    connection = _lines_15_26(host, settings)
     try:
         connection.send(message)
     except OSError as error:
         report(original_host, error)
         return False
     finally:
-        connection.close()
+        connection.close(show)
 
     report(original_host, None)
     return True
 
 
 # WS201
-# Line 17 moves above line 15, proven safe: it only stores `host` in `original_host`, and nothing it passes changes those
-def _lines_15_28(host, settings):
+# Line 17 moves above line 15, needs review: a nested function can read `original_host` at any time
+def _lines_15_26(host, settings):
     options = {"client": "publisher"}
     user = settings.get("user")
-    del user
-    if settings:
-        user = host
+    if user:
         password = settings["password"]
         options["login"] = (user, password)
     timeout = settings.get("timeout", 30)

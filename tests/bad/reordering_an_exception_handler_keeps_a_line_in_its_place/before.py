@@ -23,7 +23,7 @@ def publish(host, message, settings):
         connection.send(message)
         connection.close()
     except KeyError as error:
-        report(stage, error)
+        report(host, error)
         return False
     report(stage, None)
     return True

@@ -1,5 +1,5 @@
 The topics reordering_httpx_*, reordering_fonttools_*, reordering_pytest_* and
-reordering_poetry_* in good/ have one function from each of these projects. They are
+reordering_poetry_* in bad/ have one function from each of these projects. They are
 verbatim, apart from the class that surrounds a method.
 
 ========================================================================

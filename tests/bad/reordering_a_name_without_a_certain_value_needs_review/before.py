@@ -1,20 +1,22 @@
-"""A shared variable needs review.
+"""A name without a certain value needs review.
 
 Suggestions that need one line to move first, with `--allow-reordering`.
 
 ``Was`` compares with ``publish`` in
-good/reordering_a_second_name_for_a_parameter_moves_up.
+bad/reordering_a_second_name_for_a_parameter_moves_up.
 """
 
 
-# Was: connection.close()
-# Now: show = lambda: log(original_host)
-# Now: connection.close(show)
+# Was: original_host = host
+# Now: if host:
+# Now: alias = host
+# Now: original_host = alias
 def publish(host, message, settings):
-    show = lambda: log(original_host)
+    if host:
+        alias = host
     options = {"client": "publisher"}
     user = settings.get("user")
-    original_host = host
+    original_host = alias
     if user:
         password = settings["password"]
         options["login"] = (user, password)
@@ -30,7 +32,7 @@ def publish(host, message, settings):
         report(original_host, error)
         return False
     finally:
-        connection.close(show)
+        connection.close()
 
     report(original_host, None)
     return True

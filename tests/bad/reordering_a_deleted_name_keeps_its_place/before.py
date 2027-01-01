@@ -1,19 +1,23 @@
-"""A copy never passes a new value of the original.
+"""A deleted name keeps its place.
 
 Suggestions that need one line to move first, with `--allow-reordering`.
 
 ``Was`` compares with ``publish`` in
-good/reordering_a_second_name_for_a_parameter_moves_up.
+bad/reordering_a_second_name_for_a_parameter_moves_up.
 """
 
 
-# Now: host = host.strip()
+# Was: if user:
+# Now: del user
+# Now: if settings:
+# Now: user = host
 def publish(host, message, settings):
     options = {"client": "publisher"}
     user = settings.get("user")
-    host = host.strip()
     original_host = host
-    if user:
+    del user
+    if settings:
+        user = host
         password = settings["password"]
         options["login"] = (user, password)
     timeout = settings.get("timeout", 30)
