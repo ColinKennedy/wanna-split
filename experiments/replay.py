@@ -1,7 +1,7 @@
 """Carry out wanna-split's suggestions on real code and check that nothing moves.
 
 ``python -B replay.py wanna-split`` asks the wanna-split executable about the
-snippets in ``cases`` and ``holdout``. ``--known`` adds the pinned projects of
+snippets in ``cases``, ``holdout`` and ``tests``. ``--known`` adds the pinned projects of
 ``fresh_sample.py``, and ``--fetch`` downloads them first. Any folder on the
 command line is unfamiliar code. It gets a result of its own, since wanna-split's
 rules were developed on the known code.
@@ -407,9 +407,14 @@ def _find_modules(folder: pathlib.Path) -> Source:
 
 def _find_snippets() -> tuple[Source, ...]:
     """List the examples of this repository, which need no download."""
-    here = pathlib.Path(__file__).parent
+    here = pathlib.Path(__file__).resolve().parent
+    tests = here.parent / "tests"
+    examples = (*tests.glob("bad/*/before.py"), *tests.glob("good/*.py"))
 
-    return tuple(_find_modules(here / name) for name in _SNIPPETS)
+    return (
+        *(_find_modules(here / name) for name in _SNIPPETS),
+        Source(tests.name, tests, tuple(sorted(examples))),
+    )
 
 
 def _suggest(

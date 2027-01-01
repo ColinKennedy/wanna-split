@@ -291,7 +291,8 @@ python -B experiments/replay.py target/release/wanna-split.exe --fetch
 python -B experiments/replay.py target/release/wanna-split.exe path/to/code --sample 400
 ```
 
-The first command checks the snippets in `cases` and `holdout` within seconds.
+The first command checks the snippets in `cases`, `holdout` and
+[`tests`](../../tests/README.md) within seconds.
 CI does the same as a unit test. The second adds the 30 pinned projects of
 [`fresh_sample.py`](../../experiments/fresh_sample.py). Use `--known` instead
 once they are there. Folders on the command line get a total of their own,
@@ -300,7 +301,7 @@ any suggestion is wrong or gets no answer in time.
 
 | Code | Plans | Ranges | In place | Matched | Unknown | Different |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Snippets and pinned projects | 3,222 | 4,094 | 4,092 | 3,934 | 160 | 0 |
+| Snippets and pinned projects | 3,840 | 4,906 | 4,904 | 4,716 | 190 | 0 |
 | Sample of nine other codebases | 2,674 | 3,650 | 3,650 | 3,525 | 125 | 0 |
 
 The two ranges that are missing under "In place" are those that nobody carried

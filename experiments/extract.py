@@ -887,7 +887,8 @@ def _find_frame_readers(statements: list[ast.stmt]) -> _Names:
 
         found.update(item.arg for item in node.keywords if item.arg == "stacklevel")
 
-        if name == "warn" and len(node.args) > 2:
+        # Another function with this name can take anything.
+        if ast.unparse(node.func) == "warnings.warn" and len(node.args) > 2:
             found.add("stacklevel")
 
     return frozenset(found)
