@@ -13,7 +13,7 @@ tree with code of its own, so a mistake in one should not hide in the other.
 Some differences go unnoticed: an object that lives longer because the caller
 still holds it, and a ``with`` that hides errors although neither ``suppress``
 nor ``raises`` is part of its name. An object that cleans up after itself is only
-known by the name of its class, see ``_SELF_CLEANING``, and nobody follows it into
+known by the name of its class, see ``SELF_CLEANING``, and nobody follows it into
 another call, which may keep it alive. A nested function that shares a changing
 variable is always reported, even if nothing calls it after the change. This
 needs Python 3.12 or later.
@@ -53,9 +53,9 @@ _ASSIGNMENT, _FALLBACK, _YIELD_FROM = "assignment", "fallback_none", "yield_from
 _UNSUPPORTED = ("caller_append", "success_flag")
 _ADVICE = (_ASSIGNMENT, _FALLBACK, _YIELD_FROM, *_UNSUPPORTED)
 # The value that a helper returns for a store which stays in the caller.
-_RESULT = "_helper_result"
+RESULT = "_helper_result"
 # A statement with this comment is not in the original.
-_ADDED = "added"
+ADDED = "added"
 _FUNCTIONS = (ast.FunctionDef, ast.AsyncFunctionDef)
 _LOOPS = (ast.For, ast.AsyncFor, ast.While)
 _ENDINGS = (ast.Return, ast.Raise, ast.Break, ast.Continue)
@@ -76,7 +76,7 @@ _FRAME_READERS = frozenset(("_getframe", "_getframemodulename", "currentframe"))
 _BUILTIN_FRAME_READERS = frozenset(("eval", "exec"))
 _FRAME_READERS_WITHOUT_ARGUMENTS = frozenset(("dir", "locals", "super", "vars"))
 # Releasing one of these deletes what it stands for, e.g. a folder on disk.
-_SELF_CLEANING = frozenset(
+SELF_CLEANING = frozenset(
     (
         "NamedTemporaryFile",
         "QTemporaryDir",
@@ -87,7 +87,7 @@ _SELF_CLEANING = frozenset(
     )
 )
 # Calling one of these does the same at a moment that the code chooses.
-_CLEANERS = frozenset(("cleanup", "close"))
+CLEANERS = frozenset(("cleanup", "close"))
 # These finish with their ``key`` before they return.
 _KEY_READERS = frozenset(("max", "min", "sort", "sorted"))
 
@@ -116,7 +116,7 @@ class Refused(ValueError):
     """The lines cannot become a function, whatever goes in and comes out."""
 
 
-class _Unsupported(Refused):
+class Unsupported(Refused):
     """The advice may be right, but nothing here knows how to carry it out."""
 
 
@@ -154,7 +154,7 @@ class Operation(typing.NamedTuple):
         return f"{self.start}-{self.end} ({', '.join(self.inputs)}) -> {outputs}"
 
 
-class _Problem(typing.NamedTuple):
+class Problem(typing.NamedTuple):
     """Something wrong with an interface. A harmless one is only untidy."""
 
     harmful: bool
@@ -167,6 +167,18 @@ class Interface(typing.NamedTuple):
     inputs: tuple[str, ...]
     outputs: tuple[str, ...]
     finishes: bool
+
+
+class Rewrite(typing.NamedTuple):
+    """A function before and after its ranges moved, without its surroundings."""
+
+    original: _Function
+    caller: _Function
+    helpers: tuple[_Function, ...]
+    # What the original runs in the ranges, apart from any nested function.
+    moved: tuple[ast.stmt, ...]
+    # The last statement of each range that lets the function carry on.
+    ends: tuple[ast.stmt, ...]
 
 
 class _Place(typing.NamedTuple):
@@ -440,8 +452,8 @@ def _get_last_store(place: _Place) -> ast.Assign:
 def _keep_store(place: _Place) -> None:
     """Split ``a[b] = c`` in two, so that only ``c`` has to move."""
     store = _get_last_store(place)
-    value = ast.Assign([ast.Name(_RESULT, ast.Store())], store.value)
-    target = ast.Assign(store.targets, ast.Name(_RESULT, ast.Load()))
+    value = ast.Assign([ast.Name(RESULT, ast.Store())], store.value)
+    target = ast.Assign(store.targets, ast.Name(RESULT, ast.Load()))
     # Without a line of its own, the store is never a part of the range.
     target.lineno, target.col_offset = 1, 0
     target.end_lineno, target.end_col_offset = 1, 0
@@ -453,7 +465,7 @@ def _keep_store(place: _Place) -> None:
 
 def _start_with_none(place: _Place, name: str) -> None:
     """Give the helper the default that the caller has set before."""
-    default = ast.Assign([ast.Name(name, ast.Store())], ast.Constant(None), _ADDED)
+    default = ast.Assign([ast.Name(name, ast.Store())], ast.Constant(None), ADDED)
     place.block.insert(place.first, ast.copy_location(default, place.statements[0]))
 
 
@@ -473,7 +485,7 @@ def _apply_advice(
         if operation.advice == _ASSIGNMENT:
             _keep_store(_find_place(function, operation, lines))
 
-            return operation._replace(outputs=(*operation.outputs, _RESULT))
+            return operation._replace(outputs=(*operation.outputs, RESULT))
 
         if operation.advice == _FALLBACK:
             _start_with_none(
@@ -524,7 +536,7 @@ def _check_movable(
 ) -> None:
     """Refuse code that means something else, or nothing, in another function."""
     if advice in _UNSUPPORTED:
-        raise _Unsupported(f"Nothing here can carry out {advice}")
+        raise Unsupported(f"Nothing here can carry out {advice}")
 
     if any(map(_leaves_loop, statements)):
         raise Refused("A break or continue leaves its loop behind")
@@ -731,7 +743,7 @@ def _may_hand_on(node: ast.Name, parent: ast.AST | None) -> bool:
     ``add(folder)``. So can ``add(folder.cleanup)``, because a bound method holds
     its object.
     """
-    is_read = isinstance(parent, ast.Attribute) and parent.attr not in _CLEANERS
+    is_read = isinstance(parent, ast.Attribute) and parent.attr not in CLEANERS
 
     return not (
         is_read or isinstance(node.ctx, ast.Store) or _is_plain_assignment(parent)
@@ -759,7 +771,7 @@ def _find_released(statements: list[ast.stmt], outputs: _Names) -> _Names:
         name
         for name, value in pairs
         if isinstance(value, ast.Call)
-        and _called_name(value) in _SELF_CLEANING
+        and _called_name(value) in SELF_CLEANING
         and not _find_aliases(pairs, name) & alive
     )
 
@@ -1279,7 +1291,7 @@ def _list(names: collections.abc.Iterable[str]) -> str:
 
 def _inspect(
     function: _Function, operation: Operation, lines: tuple[str, ...]
-) -> tuple[_Problem, ...]:
+) -> tuple[Problem, ...]:
     function, (operation,) = _apply_advice(function, (operation,), lines)
     place = _find_place(function, operation, lines)
     _check_movable(function, place.statements, operation.advice)
@@ -1289,7 +1301,7 @@ def _inspect(
         names: collections.abc.Iterable[str], text: str, harmful: bool = True
     ) -> None:
         problems.extend(
-            [_Problem(harmful, text.format(_list(names)))] if names else []
+            [Problem(harmful, text.format(_list(names)))] if names else []
         )
 
     add(_find_frame_readers(place.statements), "{} depends on the calling function")
@@ -1327,7 +1339,7 @@ def _inspect(
     return tuple(problems)
 
 
-def _find_problems(source: str, name: str, operation: Operation) -> tuple[_Problem, ...]:
+def _find_problems(source: str, name: str, operation: Operation) -> tuple[Problem, ...]:
     """Explain what an extraction would break. An empty result means nothing.
 
     ``name`` is the dotted name that wanna-split reports. Lines that can never move,
@@ -1345,7 +1357,7 @@ def _find_problems(source: str, name: str, operation: Operation) -> tuple[_Probl
     strays = _find_strays(function, (caller, *helpers))
     texts = (f"{item} would be looked up as a global" for item in sorted(strays))
 
-    return (*problems, *(_Problem(True, text) for text in texts))
+    return (*problems, *(Problem(True, text) for text in texts))
 
 
 def find_interface(source: str, name: str, start: int, end: int) -> Interface:
@@ -1479,7 +1491,7 @@ def _split(
         finishes = _finishes(whole.statements, _study(original, operation, lines))
 
         if finishes and operation.advice == _YIELD_FROM:
-            raise _Unsupported("A generator that also returns needs two statements")
+            raise Unsupported("A generator that also returns needs two statements")
 
         if finishes and operation.outputs:
             raise Refused(f"A range that returns also has {_list(operation.outputs)}")
@@ -1506,6 +1518,31 @@ def _split(
         cut(operation)
 
     return caller, tuple(helpers)
+
+
+def rewrite(source: str, name: str, operations: tuple[Operation, ...]) -> Rewrite:
+    """Move ranges like ``extract``, but keep the trees and drop the surroundings.
+
+    Decorators, defaults and annotations are gone, and a variable of a function
+    around this one reads like a global. ``Refused`` says why lines cannot move.
+    """
+    function, _ = _find_function(ast.parse(source), name, operations[0].start)
+    function = _isolate(function)
+    lines = tuple(source.split("\n"))
+    caller, helpers = _split(function, operations, lines)
+    ranges = tuple(
+        _find_place(function, operation, lines).statements for operation in operations
+    )
+    moved = tuple(
+        node
+        for statement in itertools.chain.from_iterable(ranges)
+        for node in _walk_live(statement, (*_FUNCTIONS, ast.Lambda))
+        if isinstance(node, ast.stmt)
+    )
+    # A range with a ``return`` is the last thing that the function does.
+    ends = tuple(item[-1] for item in ranges if not _returns(item))
+
+    return Rewrite(function, caller, helpers, moved, ends)
 
 
 def extract(source: str, name: str, operations: tuple[Operation, ...]) -> str:
@@ -1568,10 +1605,10 @@ def suggest(
     )
 
 
-def _check(suggestion: Suggestion) -> tuple[tuple[Operation, _Problem], ...]:
+def check(suggestion: Suggestion) -> tuple[tuple[Operation, Problem], ...]:
     """Check each range of a plan by itself, and then all of them together."""
     source = suggestion.path.read_text(encoding="utf8")
-    found: list[tuple[Operation, _Problem]] = []
+    found: list[tuple[Operation, Problem]] = []
     operations = tuple(
         item for outer in suggestion.operations for item in outer.flatten()
     )
@@ -1579,10 +1616,10 @@ def _check(suggestion: Suggestion) -> tuple[tuple[Operation, _Problem], ...]:
     for operation in operations:
         try:
             problems = _find_problems(source, suggestion.function, operation)
-        except _Unsupported as error:
-            problems = (_Problem(False, str(error)),)
+        except Unsupported as error:
+            problems = (Problem(False, str(error)),)
         except (Refused, SyntaxError) as error:
-            problems = (_Problem(True, str(error)),)
+            problems = (Problem(True, str(error)),)
 
         found.extend((operation, problem) for problem in problems)
 
@@ -1593,7 +1630,7 @@ def _check(suggestion: Suggestion) -> tuple[tuple[Operation, _Problem], ...]:
         code = extract(source, suggestion.function, suggestion.operations)
         compile(code, "<plan>", "exec")
     except (Refused, SyntaxError) as error:
-        return ((operations[0], _Problem(True, f"The whole plan fails: {error}")),)
+        return ((operations[0], Problem(True, f"The whole plan fails: {error}")),)
 
     return ()
 
@@ -1620,7 +1657,7 @@ def _ask_for_suggestions() -> tuple[tuple[pathlib.Path, ...], tuple[Suggestion, 
 def _report_problems(suggestions: tuple[Suggestion, ...]) -> collections.Counter[str]:
     """Check every suggestion, print each problem and count them by kind."""
     with concurrent.futures.ProcessPoolExecutor(8) as pool:
-        results = tuple(pool.map(_check, suggestions, chunksize=8))
+        results = tuple(pool.map(check, suggestions, chunksize=8))
 
     counts: collections.Counter[str] = collections.Counter()
 

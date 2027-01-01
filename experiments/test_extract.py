@@ -352,7 +352,7 @@ class CaseTests(unittest.TestCase):
 
         for suggestion in extract.suggest(_CLI, paths):
             with self.subTest(path=suggestion.path):
-                self.assertEqual(extract._check(suggestion), ())
+                self.assertEqual(extract.check(suggestion), ())
 
 
 def _sabotage(
