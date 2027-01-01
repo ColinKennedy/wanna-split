@@ -46,6 +46,48 @@ file, including entries such as `{"file":"example.py","findings":[]}`.
 If projects use different formats, choose `--output-format text` or
 `--output-format json` for the run.
 
+## Allow one line to move
+
+By default, every suggestion keeps all lines in order. Sometimes a single line
+sits in the middle of a block and belongs to the caller. With
+`--allow-reordering`, wanna-split also suggests such a block and says where
+the line has to go first.
+
+```text
+WS201 Lines 3-14 except 5: (host, settings) -> connection
+  First move line 5 above line 3. Proven safe: it only stores `host` in `original_host`, and nothing it passes changes those.
+```
+
+Each of these suggestions has one of two labels.
+
+- **Proven safe** means that the move changes nothing that the function does.
+- **Needs review** comes with a reason, such as ``calling `find_name(host)` can
+  have effects or fail``. Check that the line may run earlier or later than it
+  does now.
+
+Move the line, then extract the rest of the range. A suggestion like this only
+appears if it leaves fewer local names in the caller than the plan without the
+flag. Everything else stays the same. In JSON, such an operation has a
+`reorder` object:
+
+```json
+{
+  "start": 5,
+  "end": 5,
+  "to": "before",
+  "passes": {"start": 3, "end": 4},
+  "safety": "proven safe",
+  "reason": "it only stores `host` in `original_host`, and nothing it passes changes those"
+}
+```
+
+`start` and `end` are the line that moves. `to` is the edge of the block that it
+moves to, and `passes` has the lines that it trades places with. The range and
+the code of the operation describe the block, and `start` to `end` includes
+the line that leaves it. See [the rules for a move](splits.md#moving-one-line-first).
+
+These are findings too, so the flag can turn exit code `0` into `1`.
+
 ## Exit codes
 
 Run `wanna-split .` directly in CI. The status applies to the whole run,
@@ -123,6 +165,7 @@ extend-include = ["scripts/*.wsgi"]
 extend-exclude = ["generated", "src/vendor"]
 respect-gitignore = true
 force-exclude = false
+allow-reordering = false
 
 [tool.wanna-split.lint]
 select = ["ALL"]
@@ -141,6 +184,9 @@ Child settings override inherited values, then command-line options take
 precedence. `include`, `exclude`, `select` and `ignore` replace the corresponding
 base lists. Their `extend-*` counterparts add entries across all levels.
 For example, `--extend-exclude "archive"` keeps existing exclusions.
+
+`allow-reordering = true` has the same effect as [the flag](#allow-one-line-to-move).
+`--isolated` skips it with the other settings.
 
 ### Choose files
 
