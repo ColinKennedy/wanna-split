@@ -301,7 +301,7 @@ any suggestion is wrong or gets no answer in time.
 
 | Code | Plans | Ranges | In place | Matched | Unknown | Different |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Snippets and pinned projects | 3,840 | 4,906 | 4,904 | 4,716 | 190 | 0 |
+| Snippets and pinned projects | 3,936 | 5,006 | 5,004 | 4,815 | 191 | 0 |
 | Sample of nine other codebases | 2,674 | 3,650 | 3,650 | 3,525 | 125 | 0 |
 
 The two ranges that are missing under "In place" are those that nobody carried
@@ -322,7 +322,7 @@ python -B experiments/replay.py target/release/wanna-split.exe --known --allow-r
 
 | Code | Proven safe | Matched | Needs review | Matched | Different | Never run |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Snippets and pinned projects | 14 | 14 | 42 | 11 | 30 | 1 |
+| Snippets and pinned projects | 26 | 26 | 51 | 13 | 37 | 1 |
 | Rez, pydantic-ai, OpenUSD and the standard library | 35 | 35 | 120 | 33 | 87 | 0 |
 
 The fakes write down every call and lookup, so most moves that need review
