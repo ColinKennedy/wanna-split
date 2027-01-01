@@ -25,23 +25,3 @@ def _lines_11_15(settings):
     slug = title.lower()
     folder = root + '/' + slug
     return folder
-
-
-def export_2(rows, publish, settings):
-    holder = tempfile.TemporaryDirectory()
-    folder = _lines_26_29(holder, settings)
-
-    os.mkdir(folder)
-    publish(folder)
-    for row in rows:
-        publish(row)
-    return folder
-
-
-# WS201
-def _lines_26_29(holder, settings):
-    root = holder.name
-    title = settings['title'].strip()
-    slug = title.lower()
-    folder = root + '/' + slug
-    return folder

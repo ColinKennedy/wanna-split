@@ -20,15 +20,3 @@ def export(rows, settings, publish):
     os.mkdir(folder)
     publish(folder, rows)
     return len(rows)
-
-
-# Was: holder = tempfile.TemporaryDirectory()
-# Now: holder = tempfile.TemporaryDirectory(delete=False)
-def export_2(rows, settings, publish):
-    holder = tempfile.TemporaryDirectory(delete=False)  # split
-    root = holder.name
-    slug = settings['title'].strip()
-    folder = os.path.join(root, slug)  # split
-    os.mkdir(folder)
-    publish(folder, rows)
-    return len(rows)

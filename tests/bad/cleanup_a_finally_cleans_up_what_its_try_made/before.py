@@ -17,15 +17,3 @@ def export(rows, publish):
         holder.cleanup()  # split
     report(count)
     return count
-
-
-def export_2(rows, publish):
-    count = 0  # split
-    try:
-        holder = make()
-        root = holder.name
-        count = publish(root, rows)
-    finally:
-        report(rows)  # split
-    report(count)
-    return count

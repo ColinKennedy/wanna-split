@@ -24,18 +24,3 @@ def _lines_15_18(settings):
     slug = settings['title'].strip()
     folder = os.path.join(root, slug)  # split
     return folder
-
-
-def export_2(rows, settings, publish):
-    holder = tempfile.TemporaryDirectory()
-    folder = _lines_26_28(holder, settings)
-    os.mkdir(folder)
-    publish(folder, rows)
-    return len(rows)
-
-
-def _lines_26_28(holder, settings):
-    root = holder.name  # split
-    slug = settings['title'].strip()
-    folder = os.path.join(root, slug)  # split
-    return folder

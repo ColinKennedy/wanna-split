@@ -19,17 +19,3 @@ def export(rows, publish, settings):
     for row in rows:
         publish(row)
     return folder
-
-
-def export_2(rows, publish, settings):
-    holder = tempfile.TemporaryDirectory()
-    root = holder.name
-    title = settings['title'].strip()
-    slug = title.lower()
-    folder = root + '/' + slug
-
-    os.mkdir(folder)
-    publish(folder)
-    for row in rows:
-        publish(row)
-    return folder
