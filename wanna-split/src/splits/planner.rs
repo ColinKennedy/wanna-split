@@ -25,6 +25,7 @@ mod printing;
 mod products;
 mod projection;
 mod related;
+mod reordering;
 mod repeated;
 mod resolution;
 mod reuse;
@@ -44,11 +45,13 @@ use crate::{dataflow, functions::find_functions};
 use clap::ValueEnum;
 pub use early_results::EarlyResult;
 pub use preview::SourcePreview;
+pub use reordering::{Lines, Reorder, Safety, Side};
 use ruff_python_ast::{
+    token::Tokens,
     visitor::{self, Visitor},
-    BoolOp, Expr, ExprCall, Stmt, StmtFunctionDef,
+    BoolOp, Expr, ExprCall, ModModule, Stmt, StmtFunctionDef,
 };
-use ruff_python_parser::parse_module;
+use ruff_python_parser::{parse_module, Parsed};
 use ruff_text_size::Ranged;
 use serde::Serialize;
 use std::collections::{HashMap, HashSet};
@@ -630,6 +633,10 @@ pub struct Operation {
     /// them, unlike `mutates`.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub changed: Vec<String>,
+    /// One statement inside these lines that stays in the caller. It has to
+    /// move out of the way first.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reorder: Option<Reorder>,
     pub children: Vec<Operation>,
 }
 
@@ -1603,38 +1610,75 @@ pub fn analyze_with_rules(
     enabled: impl Fn(Code) -> bool,
     respect_inline_ignores: bool,
 ) -> Result<Vec<Finding>, AnalysisError> {
-    let parsed = parse_module(source)?;
-    let newlines: Vec<_> = source.match_indices('\n').map(|(i, _)| i).collect();
-    let ignores = if respect_inline_ignores {
-        ignores::Ignores::new(source, &parsed, &newlines)
-    } else {
-        ignores::Ignores::default()
-    };
-    for (line, selector) in ignores.selectors() {
-        Code::validate_selector(selector)
-            .map_err(|message| AnalysisError::Directive { line, message })?;
+    analyze_module(source, maximum, enabled, respect_inline_ignores, false)
+}
+
+/// Also suggest blocks that could move if one statement left them first.
+///
+/// Such an operation says so in [`Operation::reorder`]. It is only there if it
+/// leaves fewer names in the function than the plan of [`analyze_with_rules`].
+pub fn analyze_with_reordering(
+    source: &str,
+    maximum: usize,
+    enabled: impl Fn(Code) -> bool,
+    respect_inline_ignores: bool,
+) -> Result<Vec<Finding>, AnalysisError> {
+    analyze_module(source, maximum, enabled, respect_inline_ignores, true)
+}
+
+/// A parsed file, as all of its functions see it.
+struct Module<'a> {
+    source: &'a str,
+    body: &'a [Stmt],
+    tokens: &'a Tokens,
+    newlines: Vec<usize>,
+    scopes: scope::Scopes<'a>,
+}
+
+impl<'a> Module<'a> {
+    fn new(source: &'a str, parsed: &'a Parsed<ModModule>) -> Self {
+        let body = &parsed.syntax().body;
+        Self {
+            source,
+            body,
+            tokens: parsed.tokens(),
+            newlines: source.match_indices('\n').map(|(i, _)| i).collect(),
+            scopes: scope::Scopes::new(body),
+        }
     }
-    if maximum == 0 {
-        return Ok(vec![]);
+
+    fn line(&self, offset: TextSize) -> usize {
+        self.newlines
+            .partition_point(|&pos| pos < offset.to_usize())
+            + 1
     }
-    let mut findings = vec![];
-    let scopes = scope::Scopes::new(&parsed.syntax().body);
-    let mut around = evidence::Scopes::default();
-    for function in find_functions(&parsed.syntax().body) {
-        let node = function.node;
-        let flow = dataflow::trace(node);
+
+    /// Get the lines of a statement that shares them with no other code.
+    fn lines(&self, stmt: &Stmt) -> Option<Lines> {
+        let (start, end) = whole_lines(self.source, stmt.range(), &self.newlines)?;
+        Some(Lines { start, end })
+    }
+
+    /// Get the best plans for one function, before any rule is ignored.
+    fn plan(
+        &self,
+        node: &StmtFunctionDef,
+        flow: &Dataflow,
+        enclosing: &HashSet<String>,
+        maximum: usize,
+    ) -> Vec<Vec<Operation>> {
+        let (source, newlines) = (self.source, &self.newlines);
         let cautious = dataflow::trace_for_planning(node);
-        let enclosing = around.enter(node, &flow);
-        let recognized = recognize(node, &cautious, &scopes, source, &newlines).unwrap_or_default();
+        let recognized =
+            recognize(node, &cautious, &self.scopes, source, newlines).unwrap_or_default();
         // Short or already recognized functions never consult the evidence pass.
-        let weighed =
-            || evidence::choices(source, parsed.tokens(), &newlines, node, &flow, &enclosing);
+        let weighed = || evidence::choices(source, self.tokens, newlines, node, flow, enclosing);
         let Recognized {
             group,
             updates,
             mut pool,
             ..
-        } = recognized.combine(node, &flow, source, weighed);
+        } = recognized.combine(node, flow, source, weighed);
         // Rank independent operations around groups that belong together.
         if let Some(sites) = &updates {
             pool.retain(|c| {
@@ -1655,10 +1699,45 @@ pub fn analyze_with_rules(
                 }
                 plan
             });
+        group.into_iter().chain(ranked).take(maximum).collect()
+    }
+}
+
+fn analyze_module(
+    source: &str,
+    maximum: usize,
+    enabled: impl Fn(Code) -> bool,
+    respect_inline_ignores: bool,
+    allow_reordering: bool,
+) -> Result<Vec<Finding>, AnalysisError> {
+    let parsed = parse_module(source)?;
+    let module = Module::new(source, &parsed);
+    let ignores = if respect_inline_ignores {
+        ignores::Ignores::new(source, &parsed, &module.newlines)
+    } else {
+        ignores::Ignores::default()
+    };
+    for (line, selector) in ignores.selectors() {
+        Code::validate_selector(selector)
+            .map_err(|message| AnalysisError::Directive { line, message })?;
+    }
+    if maximum == 0 {
+        return Ok(vec![]);
+    }
+    let mut findings = vec![];
+    let mut around = evidence::Scopes::default();
+    for function in find_functions(module.body) {
+        let node = function.node;
+        let flow = dataflow::trace(node);
+        let enclosing = around.enter(node, &flow);
+        let mut found = module.plan(node, &flow, &enclosing, maximum);
+        if allow_reordering {
+            reordering::extend(&mut found, node, &module);
+        }
         // Filtering before ranking would simply move a suppressed boundary
         // by a statement or replace it with a lower-ranked alternative.
         let mut plans = Vec::new();
-        for mut plan in group.into_iter().chain(ranked).take(maximum) {
+        for mut plan in found {
             rules::filter(&mut plan, node, &ignores, &enabled);
             if !plan.is_empty() && !plans.contains(&plan) {
                 plans.push(plan);
@@ -1752,16 +1831,23 @@ fn describe(
         op.outputs.join(", ")
     };
     let message = format!(
-        "{} Lines {}-{}: ({}) -> {result}",
+        "{} Lines {}-{}{}: ({}) -> {result}",
         op.code.name(),
         op.start,
         op.end,
+        op.reorder
+            .as_ref()
+            .map(Reorder::exception)
+            .unwrap_or_default(),
         op.inputs.join(", ")
     );
     if let Some(source) = source {
         source.write_block(text, op, &message);
     } else {
         writeln!(text, "{indent}{message}").unwrap();
+    }
+    if let Some(reorder) = &op.reorder {
+        writeln!(text, "{indent}  {}", reorder.instruction(op.start, op.end)).unwrap();
     }
     if let (Some(target), [record]) = (&op.caller_append, op.outputs.as_slice()) {
         writeln!(

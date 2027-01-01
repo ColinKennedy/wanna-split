@@ -42,6 +42,7 @@ pub struct Overrides {
 pub struct Settings {
     pub path: Option<PathBuf>,
     pub maximum_plans: NonZeroUsize,
+    pub allow_reordering: bool,
     pub style: Style,
     pub json: bool,
     pub respect_gitignore: bool,
@@ -62,6 +63,7 @@ impl Settings {
             path: None,
             cwd: cwd.to_owned(),
             maximum_plans: NonZeroUsize::MIN,
+            allow_reordering: false,
             style: Style::Review,
             json: false,
             respect_gitignore: true,
@@ -333,6 +335,7 @@ enum Format {
 struct Options {
     extend: Option<PathBuf>,
     maximum_plans: Option<NonZeroUsize>,
+    allow_reordering: Option<bool>,
     style: Option<String>,
     json: Option<bool>,
     output_format: Option<Format>,
@@ -390,6 +393,7 @@ impl Options {
         }
         settings.path = Some(file.to_owned());
         settings.maximum_plans = self.maximum_plans.unwrap_or(settings.maximum_plans);
+        settings.allow_reordering = self.allow_reordering.unwrap_or(settings.allow_reordering);
         settings.respect_gitignore = self.respect_gitignore.unwrap_or(settings.respect_gitignore);
         settings.force_exclude = self.force_exclude.unwrap_or(settings.force_exclude);
         if let Some(name) = self.style {
