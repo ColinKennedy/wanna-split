@@ -25,7 +25,10 @@ impl Operation {
             || self.fills.is_some()
         {
             Code::ReturnsAlways
-        } else if self.owned_closure.is_some() || self.callback.is_some() {
+        } else if self.owned_closure.is_some()
+            || self.callback.is_some()
+            || !self.local_functions.is_empty()
+        {
             Code::Closure
         } else if !self.mutates.is_empty() || !self.changed.is_empty() || self.appends_to.is_some()
         {

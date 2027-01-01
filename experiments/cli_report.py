@@ -33,6 +33,7 @@ class OperationReport(TypedDict, total=False):
     fallback_none: bool
     fills: str
     owned_closure: object
+    local_functions: list[str]
     resolved_from: str
     returns: str
     reuse: int

@@ -14,6 +14,7 @@ mod emission;
 pub mod evidence;
 mod fields;
 mod ignores;
+mod local_functions;
 mod mapping_sections;
 mod mutation;
 mod passes;
@@ -31,6 +32,7 @@ mod rules;
 mod scans;
 mod scope;
 mod sections;
+mod shared_target;
 mod strategies;
 mod terminal;
 mod traversal;
@@ -586,6 +588,9 @@ pub struct Operation {
     /// Choose between an existing callable and an adapter with stable captures.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub callback: Option<OwnedClosure>,
+    /// The functions that a range defines, if it also has the code that needs them.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub local_functions: Vec<String>,
     /// Ranges with the same first line refer to a single shared helper.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub reuse: Option<usize>,
@@ -945,6 +950,56 @@ fn candidate(
         .or_else(|| syntax.mapping_sections.target(&split, &hidden, flow, &uses))
         .or_else(|| selected.map(str::to_owned));
     let callback = closure::adapter(body, flow, &split);
+    let (start, end) = whole_lines(source, range, newlines)?;
+    let (first_line, last_line) = whole_lines(source, local_functions::cover(body)?, newlines)?;
+    let lines = end + 1 - start;
+    // Moving nearly the whole function only gives it a second name.
+    let is_section = lines >= 8 && 4 * lines <= 3 * (last_line + 1 - first_line);
+    if is_section && owned_closure.is_none() && callback.is_none() {
+        if let Some(local_functions) = local_functions::owned(body, flow, &split) {
+            if barriers.excludes_except(&split, scope::Ownership::LocalFunctions) {
+                return None;
+            }
+            return Some(Candidate {
+                range,
+                is_known: true,
+                substantive: Some(range),
+                size,
+                value: 4 * hidden.len() + 5 - split.inputs.len(),
+                op: Operation {
+                    start,
+                    end,
+                    inputs: split.inputs,
+                    outputs: split.outputs,
+                    hidden,
+                    local_functions,
+                    ..Operation::default()
+                },
+            });
+        }
+    }
+    if is_section && mutation.is_none() {
+        let target = shared_target::find(body, &split, &hidden);
+        let is_free = !barriers.excludes_except(&split, scope::Ownership::SharedTarget);
+        if let Some(target) = target.filter(|_| is_free) {
+            return Some(Candidate {
+                range,
+                // A range that reaches further and has its own evidence is better.
+                is_known: false,
+                substantive: Some(range),
+                size,
+                value: 4 * hidden.len() - split.inputs.len(),
+                op: Operation {
+                    start,
+                    end,
+                    inputs: split.inputs,
+                    mutates: vec![target],
+                    hidden,
+                    ..Operation::default()
+                },
+            });
+        }
+    }
     let product = if size == 2 && split.raises && split.outputs.is_empty() {
         validated_record::operation(body, &split, &hidden, syntax, source)
     } else {
@@ -1489,6 +1544,13 @@ impl Recognized<'_> {
                     .as_ref()
                     .is_some_and(|b| b.pins(c.range, &c.op.outputs))
             })
+            .filter(|c| {
+                // Part of a branch is a worse helper than the whole `if`, if
+                // all of its branches change the same object.
+                !self.pool.iter().any(|whole| {
+                    !whole.op.mutates.is_empty() && whole.range.contains_range(c.range)
+                })
+            })
             .collect();
         self.pool.retain(|c| {
             !pool
@@ -1729,6 +1791,14 @@ fn describe(
             text,
             "{indent}  Pass {} directly. Keep in-place changes on the original object in their current order.",
             op.mutates.join(", ")
+        )
+        .unwrap();
+    }
+    if !op.local_functions.is_empty() {
+        let names = op.local_functions.join(", ");
+        writeln!(
+            text,
+            "{indent}  Keep local functions in the helper: {names}."
         )
         .unwrap();
     }

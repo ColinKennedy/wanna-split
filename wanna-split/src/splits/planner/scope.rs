@@ -230,6 +230,10 @@ pub(super) enum Ownership {
     Resources,
     Partition,
     SelectedCallable,
+    /// Every local function moves, with what builds or calls it.
+    LocalFunctions,
+    /// One object that every branch changes. Local functions stay behind.
+    SharedTarget,
     /// The one eagerly consumed generator call or local sort key.
     Printed(TextRange),
 }
@@ -270,9 +274,15 @@ impl<'a> ScopeBarriers<'a> {
     /// Say if a helper would hide something that the caller has to show, such as
     /// a type test that picks a local function or what a `lambda` reads later.
     pub(super) fn pins(&self, range: TextRange, outputs: &[String]) -> bool {
-        self.type_test.is_some()
+        self.tests_type_in(range)
             || self.captures.iter().any(|at| range.contains_range(*at))
             || outputs.iter().any(|name| self.lambdas.captures(name))
+    }
+
+    /// A type test often picks a local function. Keep the two together.
+    fn tests_type_in(&self, range: TextRange) -> bool {
+        self.type_test
+            .is_some_and(|(at, _)| range.contains_range(at))
     }
 
     pub(super) fn excludes(&self, split: &Split) -> bool {
@@ -292,7 +302,7 @@ impl<'a> ScopeBarriers<'a> {
                 .any(|at| split.range.contains_range(*at) && ownership != Ownership::Printed(*at))
                 && ownership != Ownership::Record
                 && (split.inputs.len() != 1 || split.outputs.len() != 2))
-            || self.type_test.is_some() && ownership != Ownership::SelectedCallable
+            || self.tests_type_in(split.range) && ownership != Ownership::LocalFunctions
             || self
                 .custom_generator
                 .is_some_and(|at| ownership != Ownership::Record || !split.range.contains_range(at))
@@ -318,6 +328,28 @@ impl<'a> ScopeBarriers<'a> {
             // definition or an enclosing function may share those bindings.
             return self.enclosed
                 || !matches!(self.definitions.as_slice(), [only] if split.range.contains_range(*only));
+        }
+        if ownership == Ownership::LocalFunctions {
+            return self.enclosed
+                || self
+                    .definitions
+                    .iter()
+                    .any(|at| !split.range.contains_range(*at));
+        }
+        if ownership == Ownership::SharedTarget {
+            // The range gives no variable a new value that a local function
+            // could miss. It only changes objects that both sides share.
+            // Without local functions, the evidence can judge the range.
+            return self.enclosed
+                || self.definitions.is_empty()
+                || self
+                    .definitions
+                    .iter()
+                    .any(|at| at.end() > split.range.start())
+                || split
+                    .moved
+                    .iter()
+                    .any(|name| self.protected.contains(name.as_str()));
         }
         if ownership == Ownership::SelectedCallable {
             // Both definitions and the type test remain in the caller.
@@ -456,7 +488,7 @@ impl<'a> ScopeBarriers<'a> {
                     return false;
                 }
                 // A type test can select one of two local functions. Both
-                // the test and the closures must stay outside the helper.
+                // the test and the closures must stay on the same side.
                 if self.tests_item_type(generator, clause) {
                     return self
                         .type_test

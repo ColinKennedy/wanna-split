@@ -10,6 +10,12 @@ bad/callback_the_adapter_is_selected_before_the_loop_and_styling_is_optional_aft
 # Was: send(item)
 # Now: wrap(item)
 def collect(self, rows, mode):
+    results = _lines_13_23(mode, rows)
+    return _lines_24_27(results, self)
+
+
+# WS212
+def _lines_13_23(mode, rows):
     results = []
     emit = results.append
     send = emit
@@ -21,7 +27,7 @@ def collect(self, rows, mode):
         wrap(item)
     for row in rows:
         save(row)
-    return _lines_24_27(results, self)
+    return results
 
 
 # WS205
