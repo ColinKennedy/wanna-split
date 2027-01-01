@@ -13,10 +13,9 @@ that it changes in place. `# Was` and `# Now` show how an example differs from a
 similar one.
 
 `# split` after a line asks another question: can the lines from the first mark to
-the last one become a helper at all? `after.py` moves the fewest lines around them that
-can. In `good`, there are none. A name that ends in `_with_more_lines` means that the
-marked lines cannot move alone, only together with others. Without this comment, the
-files show what wanna-split suggests by itself.
+the last one become a helper at all? In `bad` they can, and `after.py` moves exactly
+those. In `good` they cannot. wanna-split never sees the comment, because it gets a copy
+without it. Examples without the comment show what wanna-split suggests by itself.
 
 ## Add or change an example
 

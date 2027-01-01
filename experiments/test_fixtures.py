@@ -6,6 +6,9 @@ import sys
 import tempfile
 import textwrap
 import unittest
+import unittest.mock
+
+import fixtures
 
 _TOOL = pathlib.Path(__file__).with_name("fixtures.py")
 
@@ -41,7 +44,7 @@ class FixtureTests(unittest.TestCase):
 
 
 class ToolTests(unittest.TestCase):
-    """The smallest range around a mark moves, and wrong files are reported."""
+    """Exactly the marked lines move, and wrong files are reported."""
 
     def _write(self, kind: str, source: str) -> pathlib.Path:
         """Make a folder with one example that has no ``after.py`` yet."""
@@ -75,12 +78,42 @@ class ToolTests(unittest.TestCase):
         self.assertEqual((topic / "after.py").read_text(encoding="utf-8"), expected)
 
     def test_marked_line_that_needs_others(self) -> None:
-        """Lines that cannot move alone show what has to come along."""
-        topic = self._write("bad", _SHARED)
-        self.assertEqual(_run(str(topic.parents[1]), "--update").returncode, 0)
-        after = (topic / "after.py").read_text(encoding="utf-8")
-        self.assertIn("read = lambda: label  # split\n    label = item.name", after)
-        self.assertIn("def _lines_3_4(", after)
+        """Lines that cannot move alone are good, even if a larger range can move."""
+        topic = self._write("good", _SHARED)
+        (topic / "before.py").rename(topic.with_suffix(".py"))
+        result = _run(str(topic.parents[1]))
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    def test_marks_stay_private(self) -> None:
+        """No program ever gets a file that still has a mark."""
+        folder = self._write("bad", _SAFE).parents[1].resolve()
+        run = subprocess.check_output
+        seen: list[str] = []
+
+        def spy(
+            command: tuple[str | pathlib.Path, ...],
+            *,
+            cwd: pathlib.Path | None = None,
+            encoding: str | None = None,
+        ) -> bytes | str:
+            files = [
+                pathlib.Path(item) for item in command if str(item).endswith(".py")
+            ]
+            seen.extend(item.read_text(encoding="utf-8") for item in files)
+
+            return run(command, cwd=cwd, encoding=encoding)
+
+        with unittest.mock.patch.object(subprocess, "check_output", spy):
+            fixtures._load(folder)
+
+        # One question is about suggestions and the other about the marked line.
+        self.assertEqual(seen, [_SAFE.replace("  # split", "")] * 2)
+
+    def test_badly_written_mark(self) -> None:
+        """A mark that would reach wanna-split is an error."""
+        topic = self._write("bad", _SAFE.replace("  # split", " # split"))
+        result = _run(str(topic.parents[1]))
+        self.assertIn("needs two spaces", result.stderr)
 
     def test_wrong_folder(self) -> None:
         """A split in ``good`` and a missing one in ``bad`` are both mistakes."""

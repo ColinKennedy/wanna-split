@@ -5,8 +5,9 @@
 functions that are fine as they are, in one file for each topic.
 
 Two comments with ``# split``, or one for a single line, ask another question: can
-these lines move at all, whether or not it is worth it? ``after.py`` then moves the
-fewest lines around them that can. If there are none, the topic is a good one.
+these lines move at all, whether or not it is worth it? If they can, ``after.py`` moves
+exactly those. If they cannot, the topic is a good one.
+wanna-split never sees these comments. It gets a copy of each file without them.
 
 ``python -B experiments/fixtures.py`` lists the files that are out of date, and
 ``--update`` writes them again. Read the diff afterwards.
@@ -21,6 +22,7 @@ import json
 import pathlib
 import re
 import subprocess
+import tempfile
 import textwrap
 import typing
 
@@ -36,7 +38,8 @@ _RANGES = (*_CARGO, "--example", "ranges", "--")
 # Windows limits the length of a command.
 _BATCH = 100
 
-_MARK = re.compile(r"  # split$")
+_MARK = re.compile(r"  # split$", re.MULTILINE)
+_MARK_TEXT = "# split"
 _HELPER = re.compile(r"_lines_\d+_\d+")
 
 
@@ -223,27 +226,22 @@ def _find_marks(source: str) -> tuple[tuple[int, int], ...]:
     return tuple((group[0], group[-1]) for group in groups if group)
 
 
-def _choose_range(
+def _find_range(
     movable: collections.abc.Iterable[_Movable], mark: tuple[int, int]
 ) -> _Split | None:
-    """Find the fewest lines that can move along with the marked ones."""
-    around = (
-        item for item in movable if item["start"] <= mark[0] and mark[1] <= item["end"]
-    )
-    best = min(
-        around,
-        key=lambda item: (item["end"] - item["start"], item["start"]),
-        default=None,
+    """Move exactly the marked lines, if they can."""
+    found = next(
+        (item for item in movable if (item["start"], item["end"]) == mark), None
     )
 
-    if best is None:
+    if found is None:
         return None
 
     operation = extract.Operation(
-        best["start"], best["end"], tuple(best["inputs"]), tuple(best["outputs"])
+        *mark, tuple(found["inputs"]), tuple(found["outputs"])
     )
 
-    return _Split(best["function"], (operation,), {})
+    return _Split(found["function"], (operation,), {})
 
 
 def _ask_for_plans(paths: tuple[pathlib.Path, ...]) -> list[tuple[_Split, ...]]:
@@ -330,7 +328,7 @@ def _write_expected(
     """Carry out the best plans, or the ranges that the source asks about."""
     marks = _find_marks(source)
     asked = tuple(
-        split for mark in marks if (split := _choose_range(movable, mark)) is not None
+        split for mark in marks if (split := _find_range(movable, mark)) is not None
     )
     spans = tuple(
         (_find_start(node), _find_end(node))
@@ -346,17 +344,46 @@ def _write_expected(
     return _write(source, (*asked, *others))
 
 
-def _load(folder: pathlib.Path) -> tuple[_Fixture, ...]:
-    """Ask wanna-split about every example."""
-    paths = tuple(sorted((*folder.glob("bad/*/before.py"), *folder.glob("good/*.py"))))
-    sources = tuple(map(_read, paths))
+def _remove_marks(path: pathlib.Path) -> str:
+    source = _MARK.sub("", _read(path))
+
+    if _MARK_TEXT in source:
+        raise ValueError(f"{path} needs two spaces before each {_MARK_TEXT!r}")
+
+    return source
+
+
+def _copy_without_marks(path: pathlib.Path, target: pathlib.Path) -> pathlib.Path:
+    """Write the file that wanna-split gets to see, with the same line numbers."""
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(_remove_marks(path), encoding="utf-8", newline="\n")
+
+    return target
+
+
+def _ask(
+    paths: tuple[pathlib.Path, ...], sources: tuple[str, ...]
+) -> tuple[tuple[tuple[_Split, ...], ...], tuple[list[_Movable], ...]]:
+    """Get the plans for each file, and the ranges that can move if it has marks."""
     marked = tuple(
         path for path, source in zip(paths, sources, strict=True) if _find_marks(source)
     )
     movable = dict(zip(marked, _ask_for_ranges(marked), strict=True))
 
-    plans = _ask_for_plans(paths)
-    ranges = tuple(movable.get(path, []) for path in paths)
+    return tuple(_ask_for_plans(paths)), tuple(movable.get(path, []) for path in paths)
+
+
+def _load(folder: pathlib.Path) -> tuple[_Fixture, ...]:
+    """Ask wanna-split about every example."""
+    paths = tuple(sorted((*folder.glob("bad/*/before.py"), *folder.glob("good/*.py"))))
+    sources = tuple(map(_read, paths))
+
+    with tempfile.TemporaryDirectory() as temporary:
+        copies = tuple(
+            _copy_without_marks(path, pathlib.Path(temporary, path.relative_to(folder)))
+            for path in paths
+        )
+        plans, ranges = _ask(copies, sources)
 
     with concurrent.futures.ProcessPoolExecutor(8) as pool:
         results = tuple(pool.map(_write_expected, sources, plans, ranges, chunksize=8))
