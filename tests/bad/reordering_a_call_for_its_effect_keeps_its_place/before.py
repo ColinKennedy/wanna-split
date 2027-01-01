@@ -38,30 +38,3 @@ def publish(host, message, settings):
 
     report(original_host, None)
     return True
-
-
-# Now: log.debug(user)
-def publish_2(host, message, settings):
-    options = {"client": "publisher"}
-    user = settings.get("user")
-    log.debug(user)
-    original_host = host
-    if user:
-        password = settings["password"]
-        options["login"] = (user, password)
-    timeout = settings.get("timeout", 30)
-    options["timeout"] = timeout
-    host, port = split_host(host)
-    options["address"] = (host, port)
-
-    connection = connect(options)
-    try:
-        connection.send(message)
-    except OSError as error:
-        report(original_host, error)
-        return False
-    finally:
-        connection.close()
-
-    report(original_host, None)
-    return True
