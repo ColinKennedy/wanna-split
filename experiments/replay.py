@@ -16,6 +16,13 @@ Every suggested range has to pass three checks.
 3. ``replay``: the function does the same things in the same order before and
    after, with fakes for everything outside of it. See ``recorder.py``.
 
+With ``--allow-reordering``, a suggestion may move one statement out of the way
+first. That step gets checks of its own, from the original function to the one
+with the statement at its new place. Everything else has to stay in order. If
+wanna-split calls the move proven safe, no run may tell the two apart. If it asks
+for a review, a difference is only counted. The split is then compared with the
+reordered function, and has to pass all three checks either way.
+
 A range only passes the third check if the runs started each of its statements
 and one of them got past the range to whatever follows. Otherwise it counts as
 partly run or never run. Both mean that nobody knows. This samples the runs, so
@@ -95,6 +102,16 @@ class Options(typing.NamedTuple):
     sample: int
 
 
+class _Move(typing.NamedTuple):
+    """What the checks say about one statement that leaves its range first."""
+
+    place: str
+    is_proven: bool
+    # Whether everything else is still in order.
+    is_alone: bool
+    verdict: Verdict
+
+
 class _Report(typing.NamedTuple):
     """What the three checks say about one plan."""
 
@@ -104,11 +121,30 @@ class _Report(typing.NamedTuple):
     # One for each range by itself. ``whole`` is for all of them together.
     verdicts: tuple[tuple[str, Verdict], ...] = ()
     whole: tuple[tuple[str, Verdict], ...] = ()
+    moves: tuple[_Move, ...] = ()
     # Why the checks gave no answer at all.
     error: str = ""
 
 
 # Comparing two functions
+
+
+class _DropFlag(ast.NodeTransformer):
+    """Take out the ``True`` that says to return a value."""
+
+    def visit_Return(self, node: ast.Return) -> ast.Return:
+        """Keep only the value, if the original had one."""
+        if isinstance(node.value, ast.Tuple):
+            value = node.value.elts[1]
+            is_added = isinstance(value, ast.Constant) and value.kind == extract.ADDED
+            node.value = None if is_added else value
+
+        return node
+
+    def _skip(self, node: ast.stmt) -> ast.stmt:
+        return node
+
+    visit_FunctionDef = visit_AsyncFunctionDef = visit_ClassDef = _skip
 
 
 class _PutBack(ast.NodeTransformer):
@@ -118,6 +154,7 @@ class _PutBack(ast.NodeTransformer):
         self._helpers = {
             item.name: item for item in helpers if isinstance(item, ast.FunctionDef)
         }
+        self._test = ""
 
     def _find(self, node: ast.AST | None) -> list[ast.stmt] | None:
         """Get the body of the helper that an expression calls."""
@@ -137,10 +174,30 @@ class _PutBack(ast.NodeTransformer):
         """Drop the ``return`` that hands the outputs over, or other additions."""
         body = self._find(node.value)
 
-        if body is not None:
+        if body is None:
+            return None if node.type_comment == extract.ADDED else node
+
+        target, last = node.targets[0], body[-1]
+
+        given = last.value if isinstance(last, ast.Return) else None
+
+        if given and ast.unparse(given) == ast.unparse(target):
             return body[:-1]
 
-        return None if node.type_comment == extract.ADDED else node
+        names = [item.id for item in ast.walk(target) if isinstance(item, ast.Name)]
+        flag = names[0] if len(names) > 1 else None
+        self._test = ast.dump(extract.Early(names[-1], flag).write_test())
+
+        return [_DropFlag().visit(item) for item in body[:-1]] if flag else body
+
+    def visit_If(self, node: ast.If) -> ast.AST | None:
+        """Drop the test that returns early with the result of a helper."""
+        if ast.dump(node) == self._test:
+            self._test = ""
+
+            return None
+
+        return self.generic_visit(node)
 
     def visit_Expr(self, node: ast.Expr) -> ast.AST | list[ast.stmt]:
         """This helper gives nothing back, or it is a generator."""
@@ -173,6 +230,31 @@ class _JoinStore(ast.NodeTransformer):
             node.value = self._values.pop()
 
         return node
+
+
+class _Drop(ast.NodeTransformer):
+    """Leave out the statement at one place."""
+
+    def __init__(self, place: routes.Place) -> None:
+        self._place = place
+
+    def visit(self, node: ast.AST) -> ast.AST | None:
+        """Look at every statement and go on inside of the others."""
+        if isinstance(node, ast.stmt) and routes.find_place(node) == self._place:
+            return None
+
+        return self.generic_visit(node)
+
+
+def _moves_alone(rewrite: extract.Rewrite) -> bool:
+    """Check that one statement has moved and the others are still in order."""
+    drop = _Drop(routes.find_place(rewrite.moved[0]))
+    before, after = (
+        ast.dump(typing.cast("ast.FunctionDef", drop.visit(copy.deepcopy(function))))
+        for function in (rewrite.original, rewrite.caller)
+    )
+
+    return before == after and ast.dump(rewrite.original) != ast.dump(rewrite.caller)
 
 
 def _is_in_place(rewrite: extract.Rewrite) -> bool:
@@ -284,6 +366,29 @@ def _try_rewrite(
     return _is_in_place(rewrite), compare(rewrite)
 
 
+def _try_move(
+    suggestion: extract.Suggestion, operation: extract.Operation
+) -> _Move | None:
+    """Check the statement that leaves a range, before anything else happens."""
+    if operation.reorder is None:
+        return None
+
+    source = suggestion.path.read_text(encoding="utf8")
+
+    try:
+        rewrite = extract.reorder(source, suggestion.function, operation)
+    except extract.Refused:
+        # ``extract.check`` reports the reason.
+        return None
+
+    return _Move(
+        f"{suggestion.path}:{operation} {suggestion.function}",
+        operation.reorder.is_proven,
+        _moves_alone(rewrite),
+        compare(rewrite),
+    )
+
+
 def _check(suggestion: extract.Suggestion) -> _Report:
     """Check each range of a plan by itself, and then all of them together."""
     prepare_process()
@@ -313,6 +418,7 @@ def _check(suggestion: extract.Suggestion) -> _Report:
         problems,
         verdicts,
         ((place.format("whole plan"), whole[1]),) if whole else (),
+        tuple(filter(None, (_try_move(suggestion, item) for item in operations))),
     )
 
 
@@ -404,6 +510,11 @@ def _make_parser(description: str, sample: int) -> argparse.ArgumentParser:
         help="Unfamiliar code. Only tracked files count in a repository.",
     )
     parser.add_argument(
+        "--allow-reordering",
+        action="store_true",
+        help="Ask for suggestions that move a statement out of the way, too.",
+    )
+    parser.add_argument(
         "--known", action="store_true", help="Add the projects of fresh_sample.py."
     )
     parser.add_argument(
@@ -439,8 +550,9 @@ def parse_options(description: str, sample: int) -> Options:
     groups = (("Known code", _find_known(options)), ("Unfamiliar code", others))
 
     command = (extract.find_program(options.executable),)
+    flags = ("--allow-reordering",) if options.allow_reordering else ()
 
-    return Options(command, groups, options.sample)
+    return Options((*command, *flags), groups, options.sample)
 
 
 def prepare_process() -> None:
@@ -496,6 +608,19 @@ def _show(
         f"  replay: {_count(item for report in reports for item in report.verdicts)}\n"
         f"  plans:  {_count(item for report in reports for item in report.whole)}"
     )
+    _show_moves(reports)
+
+
+def _show_moves(reports: tuple[_Report, ...]) -> None:
+    """Print what happens to the statements that leave their range first."""
+    moves = tuple(itertools.chain.from_iterable(report.moves for report in reports))
+
+    for title, is_proven in (("proven safe", True), ("needs review", False)):
+        group = tuple(move for move in moves if move.is_proven == is_proven)
+
+        if group:
+            verdicts = _count((move.place, move.verdict) for move in group)
+            print(f"  moves:  {len(group)} {title}: {verdicts}")
 
 
 def _list_failures(reports: tuple[_Report, ...]) -> tuple[str, ...]:
@@ -509,6 +634,13 @@ def _list_failures(reports: tuple[_Report, ...]) -> tuple[str, ...]:
                 for report in reports
                 for place, verdict in (*report.verdicts, *report.whole)
                 if verdict.kind == DIFFERENT
+            ),
+            (
+                f"move: {move.place}: {move.verdict.detail or 'others moved too'}"
+                for report in reports
+                for move in report.moves
+                if not move.is_alone
+                or (move.is_proven and move.verdict.kind == DIFFERENT)
             ),
         )
     )
