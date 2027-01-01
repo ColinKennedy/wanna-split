@@ -301,8 +301,8 @@ any suggestion is wrong or gets no answer in time.
 
 | Code | Plans | Ranges | In place | Matched | Unknown | Different |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Snippets and pinned projects | 3,869 | 4,951 | 4,949 | 4,759 | 192 | 0 |
-| Sample of nine other codebases, before the rule for early results | 2,674 | 3,650 | 3,650 | 3,525 | 125 | 0 |
+| Snippets and pinned projects | 3,904 | 5,004 | 5,002 | 4,809 | 193 | 0 |
+| Sample of nine other codebases, before the rules for early results and local functions | 2,674 | 3,650 | 3,650 | 3,525 | 125 | 0 |
 
 The two ranges that are missing under "In place" are those that nobody carried
 out. They are part of "Unknown".
