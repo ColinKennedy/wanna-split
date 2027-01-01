@@ -1,0 +1,22 @@
+"""Every way to bind the object counts.
+
+Keep an object that cleans up after itself where its variable lives as long.  A
+`TemporaryDirectory` deletes its folder when nothing refers to it anymore.
+Hidden in a helper, that happens as soon as the helper returns. Each test pairs
+such a range with one that differs only in what makes it safe.
+
+``Was`` compares with ``export`` in
+movable/cleanup_a_helper_cannot_hide_a_temporary_folder_that_the_caller_still_uses.
+"""
+
+
+# Was: holder = tempfile.TemporaryDirectory()
+# Now: holder = settings['folder'] or TemporaryDirectory()
+def export(rows, settings, publish):
+    holder = settings['folder'] or TemporaryDirectory()  # split
+    root = holder.name
+    slug = settings['title'].strip()
+    folder = os.path.join(root, slug)  # split
+    os.mkdir(folder)
+    publish(folder, rows)
+    return len(rows)

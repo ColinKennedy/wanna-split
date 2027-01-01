@@ -8,7 +8,7 @@ such a range with one that differs only in what makes it safe.
 These only look like the functions of `socket`.
 
 ``Was`` compares with ``export`` in
-bad/cleanup_a_helper_cannot_hide_a_temporary_folder_that_the_caller_still_uses.
+movable/cleanup_a_helper_cannot_hide_a_temporary_folder_that_the_caller_still_uses.
 """
 
 
