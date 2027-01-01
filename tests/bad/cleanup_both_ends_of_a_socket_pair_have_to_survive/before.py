@@ -6,7 +6,7 @@ Hidden in a helper, that happens as soon as the helper returns. Each test pairs
 such a range with one that differs only in what makes it safe.
 
 ``Was`` compares with ``connect`` in
-bad/cleanup_both_ends_of_a_socket_pair_have_to_survive_with_more_lines.
+good/cleanup_both_ends_of_a_socket_pair_have_to_survive.py.
 """
 
 
