@@ -4,6 +4,7 @@ mod discovery;
 
 use clap::{Parser, ValueEnum};
 use config::{Loader, Settings};
+use std::collections::HashSet;
 use std::io::{self, IsTerminal, Write};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -11,7 +12,7 @@ use std::thread;
 use std::{fs, num::NonZeroUsize, process::ExitCode};
 use wanna_split::codes::Code;
 use wanna_split::splits::planner::{
-    analyze_with_reordering, analyze_with_rules, render, Finding, SourcePreview, Style,
+    analyze_with_reordering, analyze_with_rules, render_next, Finding, SourcePreview, Style,
 };
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error + Send + Sync>>;
@@ -306,6 +307,7 @@ fn worker_count(files: usize) -> usize {
 fn lint(args: &Args, files: &[Input], json: bool, mut out: impl Write) -> Result<ExitCode> {
     let mut preview = args.show_source.then(|| SourcePreview::new(report_width()));
     let mut reports = vec![];
+    let mut shown = HashSet::new();
     let mut status = ExitCode::SUCCESS;
     let workers = worker_count(files.len());
     // Only source previews need to keep a file's text after analysis.
@@ -331,7 +333,8 @@ fn lint(args: &Args, files: &[Input], json: bool, mut out: impl Write) -> Result
             } else if let (Some(preview), Some(source)) = (&mut preview, source) {
                 writeln!(out, "{}", preview.render(file, &source, &findings, style))?;
             } else if !findings.is_empty() {
-                writeln!(out, "{}\n{}", file.display(), render(&findings, style))?;
+                let report = render_next(&findings, style, &mut shown);
+                writeln!(out, "{}\n{report}", file.display())?;
             }
         }
     }

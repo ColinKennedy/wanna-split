@@ -40,6 +40,10 @@ wanna-split --json src
 Use `caller` to see which names disappear and `deep` to see optional splits
 inside a proposed helper.
 
+The advice on how to use the findings is printed once per run, before the
+first finding that it applies to. An agent pays for every line that it reads,
+and the advice was most of the text in runs with findings in many files.
+
 Text output stays silent when there are no findings. `--json` is shorthand
 for `--output-format json`. It prints an array with one object per checked
 file, including entries such as `{"file":"example.py","findings":[]}`.
