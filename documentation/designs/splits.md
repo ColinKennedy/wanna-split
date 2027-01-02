@@ -78,7 +78,8 @@ that a helper may change in place are not results. JSON lists them in
 Some ranges could move, but the caller would be harder to follow without
 them. Evidence never suggests these.
 
-- A recursive call, or a range that gives back a nested function.
+- A recursive call, or a range that gives back a nested function. There is one
+  exception, for [a branch that builds it](#local-functions-that-move-with-their-use).
 - Fewer than six lines inside or around a `with`. They lose the reason for it.
 - The one branch that does all the work of a function.
 - A range that starts with a value that nothing reads. A plain default may
@@ -90,9 +91,8 @@ them. Evidence never suggests these.
 - A result that a `lambda` reads.
 - A test that calls a function for each item, such as
   `any(is_valid(item) for item in items)`.
-- Anything in a function with a test like
-  `any(isinstance(item, Kind) for item in items)`. Such a test can pick
-  between two local functions.
+- A test like `any(isinstance(item, Kind) for item in items)`. It can pick
+  between two local functions, so it only moves together with them.
 
 ### Complete operations
 
@@ -359,6 +359,37 @@ calculation of its extent. The [foreign key example](../../experiments/results/c
 has no hidden local. The proposed boundary hides two dependent stages
 in one expression. Fusing the stages would change evaluation order.
 
+### Local functions that move with their use
+
+A local function is hard to move alone, because it uses the variables around
+it. The [rule](../../wanna-split/src/splits/planner/local_functions.rs) moves it
+together with the code that needs it. There are two forms:
+
+- **A loop calls it.** The assignments and functions before the loop come along,
+  and later code needs none of the functions. The helper takes the inputs and
+  returns at most one value.
+- **A branch builds it.** Every path of an `if` with an `else` ends by defining
+  the same function, and only that function comes out. The caller must not need
+  the same decision again.
+
+The range has to hold at least eight lines, every local function and at most
+three quarters of the function. A function that only builds and returns another
+one is already that helper. As everywhere, nothing that the local functions use
+may get a new value after the range. A call that counts its callers, such as
+`warn(..., stacklevel=2)`, also stays. The JSON field `local_functions` lists
+their names, and the code is WS212.
+
+### Branches that change the same object
+
+In a function that defines local functions first, a complete `if` with an
+`else` can move if every branch stores into the same
+input or calls a method on it, and later code needs no variable from it. The
+[rule](../../wanna-split/src/splits/planner/shared_target.rs) asks for at least
+eight lines, two variables that stay inside, at most three inputs and at most
+three quarters of the function. The caller passes the original object, so it
+sees every change. The code is WS209. It wins against a range inside of it that the
+evidence speaks for, but not against one that reaches further.
+
 ### Returning a branch result or a final conversion
 
 The JSON flag `returns_branch` tells the editor to return the helper result
@@ -388,8 +419,20 @@ recognizer can admit this mixed exit.
 
 An entire branch that streams results can use `yield_from`. The caller
 keeps the version tests in [the platform tag generator](../../experiments/results/colin-kennedy/index.html?set=fresh#091177/caller).
-Each delegated loop remains lazy. wanna-split excludes a yield used as an
-expression and does not turn a stream into a list.
+Each delegated loop remains lazy. wanna-split does not turn a stream into a
+list. [Each branch is judged by itself](../../wanna-split/src/splits/planner/branch_bodies/generators.rs),
+so one that has to stay says nothing about the others. A branch moves if:
+
+- It yields inside a loop, and the function is not `async`. Any kind of
+  `yield` can move, as `yield from` passes on what the consumer sends.
+- It never returns, gives no variable a value that the caller needs, and does
+  not call the function itself.
+- It has up to three inputs and at least eight lines with two names of its
+  own, or five lines with four names.
+- It has at most three quarters of the function's lines.
+
+An `if a is None or b is None:` that fills in exactly these arguments can move
+out of the same function. It returns all of them.
 
 In [the identifier collector](../../experiments/results/colin-kennedy/index.html#d23de9/caller)
 the dispatcher chooses a node type. The selected branch initializes a
@@ -876,6 +919,26 @@ easy to get wrong. A run that returns early never moves if later code also needs
 a variable from it.
 
 `raise` needs nothing from the caller, not even a bare one in a handler.
+
+### Branches with an outcome
+
+wanna-split suggests a run that only sometimes returns if it is one whole branch of
+an `if`. The [rule](../../wanna-split/src/splits/planner/early_results.rs) asks for
+at least eight lines, two local variables that later code does not need and two exits
+with a value. The condition stays in the caller. What follows decides the form:
+
+| After the branch | In the caller | JSON |
+|---|---|---|
+| The function gives back `None` | `return helper(...)` | `returns_or_none` |
+| More code, and the branch never returns `None` | `result = helper(...)`, then `if result is not None: return result` | `early_result` with `result` |
+| More code, and the branch can return `None` | `is_done, result = helper(...)`, then `if is_done: return result` | `early_result` with `result` and `flag` |
+
+With a flag, the helper returns `True` with each value and ends with
+`return False, None`. Both names avoid everything that the function already uses.
+
+An input that may have no value yet keeps the branch where it is. To pass it would
+raise an error even if the branch never reads it. A range that the evidence speaks
+for wins against a branch that it overlaps.
 
 ## What can move
 

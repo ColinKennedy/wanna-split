@@ -10,6 +10,12 @@ impl Operation {
             Code::YieldFrom
         } else if self.success_flag.is_some() {
             Code::ReturnsEarlyWithSignal
+        } else if let Some(early) = &self.early_result {
+            if early.flag.is_some() {
+                Code::ReturnsEarlyWithSignal
+            } else {
+                Code::ReturnsEarly
+            }
         } else if self.checks {
             Code::OnlyChecks
         } else if self.returns_or_none
@@ -19,7 +25,10 @@ impl Operation {
             || self.fills.is_some()
         {
             Code::ReturnsAlways
-        } else if self.owned_closure.is_some() || self.callback.is_some() {
+        } else if self.owned_closure.is_some()
+            || self.callback.is_some()
+            || !self.local_functions.is_empty()
+        {
             Code::Closure
         } else if !self.mutates.is_empty() || !self.changed.is_empty() || self.appends_to.is_some()
         {

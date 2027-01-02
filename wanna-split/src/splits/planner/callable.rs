@@ -29,15 +29,35 @@ fn closure<'a>(body: &'a [Stmt], source: &str) -> Option<&'a str> {
     .then_some(f.name.as_str())
 }
 
+/// Check for `if flag: return Wrapper(owner)`.
+fn wraps(wrap: &StmtIf, flag: &str, owner: &str) -> bool {
+    let is_name = |expr: &Expr, name: &str| matches!(expr, Expr::Name(it) if it.id == name);
+    let [Stmt::Return(exit)] = wrap.body.as_slice() else {
+        return false;
+    };
+    let Some(Expr::Call(call)) = exit.value.as_deref() else {
+        return false;
+    };
+    is_name(&wrap.test, flag)
+        && wrap.elif_else_clauses.is_empty()
+        && matches!(call.arguments.args.as_ref(), [only] if is_name(only, owner))
+}
+
 pub(super) fn configuration<'a>(
     body: &'a [Stmt],
     split: &Split,
     hidden: &[String],
     barriers: &ScopeBarriers,
 ) -> Option<&'a str> {
-    let [.., selector, Stmt::If(choice), Stmt::If(fields), Stmt::If(wrap), Stmt::Return(ret)] =
-        body
-    else {
+    let (Stmt::Return(ret), work) = body.split_last()? else {
+        return None;
+    };
+    // The caller may wrap the result before it returns it.
+    let (work, wrap) = match work {
+        [before @ .., Stmt::If(wrap)] if wrap.range() != split.range => (before, Some(wrap)),
+        _ => (work, None),
+    };
+    let [.., selector, Stmt::If(choice), Stmt::If(fields)] = work else {
         return None;
     };
     if fields.range() != split.range
@@ -52,13 +72,9 @@ pub(super) fn configuration<'a>(
     let (flag, test) = assignment(selector)?;
     let source = barriers.selected_source(test)?;
     let owner = closure(&choice.body, source)?;
-    let [Stmt::Return(wrapped)] = wrap.body.as_slice() else {
+    if wrap.is_some_and(|wrap| !wraps(wrap, flag, owner)) {
         return None;
-    };
-    let call = wrapped.value.as_deref()?.as_call_expr()?;
-    let [Expr::Name(argument)] = call.arguments.args.as_ref() else {
-        return None;
-    };
+    }
     let Expr::UnaryOp(empty) = fields.test.as_ref() else {
         return None;
     };
@@ -66,10 +82,7 @@ pub(super) fn configuration<'a>(
         || source == flag
         || source == owner
         || choice.test.as_name_expr()?.id != flag
-        || wrap.test.as_name_expr()?.id != flag
-        || !wrap.elif_else_clauses.is_empty()
         || closure(fallback(choice)?, source)? != owner
-        || argument.id != owner
         || ret.value.as_deref()?.as_name_expr()?.id != owner
         || empty.op != UnaryOp::Not
         || empty.operand.as_name_expr()?.id != source

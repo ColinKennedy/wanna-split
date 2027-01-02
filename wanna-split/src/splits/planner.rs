@@ -9,10 +9,12 @@ mod comprehensions;
 mod configuration;
 mod conversion;
 mod dispatch;
+mod early_results;
 mod emission;
 pub mod evidence;
 mod fields;
 mod ignores;
+mod local_functions;
 mod mapping_sections;
 mod mutation;
 mod passes;
@@ -30,6 +32,7 @@ mod rules;
 mod scans;
 mod scope;
 mod sections;
+mod shared_target;
 mod strategies;
 mod terminal;
 mod traversal;
@@ -39,6 +42,7 @@ mod writeback;
 use super::*;
 use crate::{dataflow, functions::find_functions};
 use clap::ValueEnum;
+pub use early_results::EarlyResult;
 pub use preview::SourcePreview;
 use ruff_python_ast::{
     visitor::{self, Visitor},
@@ -53,9 +57,10 @@ use std::fmt::Write;
 #[derive(Default)]
 struct Syntax<'a> {
     sensitive: bool,
-    // Only standalone yields can be delegated. The ordinary planner and
+    // Only a whole branch can delegate its yields. The ordinary planner and
     // enclosing helpers must still reject every generator.
     yields: HashSet<TextSize>,
+    waits: bool,
     nested_scope: bool,
     function_name: Option<&'a str>,
     recursive: Vec<TextRange>,
@@ -420,11 +425,6 @@ impl<'a> Visitor<'a> for Syntax<'a> {
                 }
             }
             Stmt::Expr(statement) => {
-                if !self.nested_scope && statement.value.is_yield_expr() {
-                    self.yields.insert(statement.value.start());
-                    visitor::walk_expr(self, &statement.value);
-                    return;
-                }
                 if let Expr::Call(call) = statement.value.as_ref() {
                     self.discarded_calls.push(call);
                 }
@@ -490,7 +490,17 @@ impl<'a> Visitor<'a> for Syntax<'a> {
                     self.visit_parameters(parameters);
                 }
             }
-            Expr::Yield(_) | Expr::YieldFrom(_) | Expr::Await(_) => self.sensitive = true,
+            Expr::Yield(_) | Expr::YieldFrom(_) if !self.nested_scope => {
+                self.yields.insert(expr.start());
+                visitor::walk_expr(self, expr);
+            }
+            Expr::Yield(_) | Expr::YieldFrom(_) => self.sensitive = true,
+            // Only the candidates for generators get past this. They refuse
+            // a range that waits.
+            Expr::Await(_) => {
+                self.waits = true;
+                visitor::walk_expr(self, expr);
+            }
             Expr::Name(name)
                 if matches!(
                     name.id.as_str(),
@@ -563,6 +573,9 @@ pub struct Operation {
     /// result could itself be None.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub success_flag: Option<String>,
+    /// Some paths return from the caller, and the others carry on after the call.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub early_result: Option<EarlyResult>,
     /// Every path returns from the caller. Preserve any exception fallback.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub returns_branch: bool,
@@ -581,6 +594,9 @@ pub struct Operation {
     /// Choose between an existing callable and an adapter with stable captures.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub callback: Option<OwnedClosure>,
+    /// The functions that a range defines, if it also has the code that needs them.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub local_functions: Vec<String>,
     /// Ranges with the same first line refer to a single shared helper.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub reuse: Option<usize>,
@@ -883,12 +899,16 @@ fn candidate(
                     inputs: split.inputs,
                     outputs: split.outputs,
                     hidden: split.moved,
-                    success_flag: Some(barriers.success_flag(syntax, flow)),
+                    success_flag: Some(barriers.find_unused("ok", syntax, flow)),
                     ..Operation::default()
                 },
             });
         }
-        Returns::IfNotNone | Returns::WithSignal => return None,
+        Returns::IfNotNone | Returns::WithSignal => {
+            return early_results::candidate(
+                body, syntax, barriers, subject, &split, &hidden, newlines,
+            )
+        }
     };
     let checks = split.code == Code::OnlyChecks;
     let statements: Vec<_> = block
@@ -936,6 +956,56 @@ fn candidate(
         .or_else(|| syntax.mapping_sections.target(&split, &hidden, flow, &uses))
         .or_else(|| selected.map(str::to_owned));
     let callback = closure::adapter(body, flow, &split);
+    let (start, end) = whole_lines(source, range, newlines)?;
+    let (first_line, last_line) = whole_lines(source, local_functions::cover(body)?, newlines)?;
+    let lines = end + 1 - start;
+    // Moving nearly the whole function only gives it a second name.
+    let is_section = lines >= 8 && 4 * lines <= 3 * (last_line + 1 - first_line);
+    if is_section && owned_closure.is_none() && callback.is_none() {
+        if let Some(local_functions) = local_functions::owned(body, flow, &split) {
+            if barriers.excludes_except(&split, scope::Ownership::LocalFunctions) {
+                return None;
+            }
+            return Some(Candidate {
+                range,
+                is_known: true,
+                substantive: Some(range),
+                size,
+                value: 4 * hidden.len() + 5 - split.inputs.len(),
+                op: Operation {
+                    start,
+                    end,
+                    inputs: split.inputs,
+                    outputs: split.outputs,
+                    hidden,
+                    local_functions,
+                    ..Operation::default()
+                },
+            });
+        }
+    }
+    if is_section && mutation.is_none() {
+        let target = shared_target::find(body, &split, &hidden);
+        let is_free = !barriers.excludes_except(&split, scope::Ownership::SharedTarget);
+        if let Some(target) = target.filter(|_| is_free) {
+            return Some(Candidate {
+                range,
+                // A range that reaches further and has its own evidence is better.
+                is_known: false,
+                substantive: Some(range),
+                size,
+                value: 4 * hidden.len() - split.inputs.len(),
+                op: Operation {
+                    start,
+                    end,
+                    inputs: split.inputs,
+                    mutates: vec![target],
+                    hidden,
+                    ..Operation::default()
+                },
+            });
+        }
+    }
     let product = if size == 2 && split.raises && split.outputs.is_empty() {
         validated_record::operation(body, &split, &hidden, syntax, source)
     } else {
@@ -1382,13 +1452,25 @@ fn recognize<'a>(
         ..Syntax::default()
     };
     syntax.visit_body(&node.body);
-    if syntax.sensitive {
+    if syntax.sensitive || syntax.waits && syntax.yields.is_empty() {
         return None;
     }
     if !syntax.yields.is_empty() {
-        let plan = branch_bodies::generators::plan(node, &syntax, scopes, source, newlines)?;
+        let found = branch_bodies::generators::find(node, &syntax, scopes, source, newlines);
+        let is_known = found.iter().any(|c| c.is_known);
+        let mut pool: Vec<_> = found.into_iter().map(Choice::from).collect();
+        if is_known {
+            // Leaving out one of these branches is not another way to split.
+            pool.sort_by_key(|c| c.range.end());
+            let all: Vec<_> = (0..pool.len()).collect();
+            let plan = choose(&pool, &all, 1).swap_remove(0);
+            return Some(Recognized {
+                group: Some(plan.items.iter().map(|&i| pool[i].op.clone()).collect()),
+                ..Recognized::default()
+            });
+        }
         return Some(Recognized {
-            group: Some(plan),
+            pool,
             ..Recognized::default()
         });
     }
@@ -1479,6 +1561,13 @@ impl Recognized<'_> {
                     .barriers
                     .as_ref()
                     .is_some_and(|b| b.pins(c.range, &c.op.outputs))
+            })
+            .filter(|c| {
+                // Part of a branch is a worse helper than the whole `if`, if
+                // all of its branches change the same object.
+                !self.pool.iter().any(|whole| {
+                    !whole.op.mutates.is_empty() && whole.range.contains_range(c.range)
+                })
             })
             .collect();
         self.pool.retain(|c| {
@@ -1602,6 +1691,16 @@ fn describe(
         format!(
             "{flag}, {output} = helper(...) in the caller, then return immediately if not {flag}"
         )
+    } else if let Some(early) = &op.early_result {
+        let result = &early.result;
+        match &early.flag {
+            Some(flag) => format!(
+                "{flag}, {result} = helper(...) in the caller, then return {result} if {flag}"
+            ),
+            None => format!(
+                "{result} = helper(...) in the caller, then return {result} if it is not None"
+            ),
+        }
     } else if op.yield_from {
         format!("yield from helper({})", op.inputs.join(", "))
     } else if op.returns_or_none {
@@ -1674,6 +1773,13 @@ fn describe(
     if let (Some(flag), [output]) = (&op.success_flag, op.outputs.as_slice()) {
         writeln!(text, "{indent}  In the helper, change each bare return to return False, None. End with return True, {output}. Test only {flag} in the caller, since the value itself may be None.").unwrap();
     }
+    if op
+        .early_result
+        .as_ref()
+        .is_some_and(|early| early.flag.is_some())
+    {
+        writeln!(text, "{indent}  In the helper, change each return value to return True, value. End with return False, None. A result of None is not enough to tell, because the original can return None here too.").unwrap();
+    }
     if let Some(call) = &op.repeated_call {
         writeln!(
             text,
@@ -1703,6 +1809,14 @@ fn describe(
             text,
             "{indent}  Pass {} directly. Keep in-place changes on the original object in their current order.",
             op.mutates.join(", ")
+        )
+        .unwrap();
+    }
+    if !op.local_functions.is_empty() {
+        let names = op.local_functions.join(", ");
+        writeln!(
+            text,
+            "{indent}  Keep local functions in the helper: {names}."
         )
         .unwrap();
     }
@@ -1916,7 +2030,7 @@ fn render_report(
                 text.push_str("Leave separators in the caller. In each print helper, keep option reads, formatting and sorting in their original branch and order.\n");
             }
             if plan.iter().any(|op| op.yield_from) {
-                text.push_str("Keep each if test in the caller. Move each listed body, including leading comments, to one helper. Resolve both defaults only inside the first condition. Use yield from for generator bodies so stopping early preserves the timing of calls, yields and errors.\n");
+                text.push_str("Keep each if test in the caller. Move each listed body, including leading comments, to one helper. Use yield from for generator bodies so stopping early preserves the timing of calls, yields and errors.\n");
             }
             if plan.iter().any(|op| op.returns_or_none) {
                 text.push_str("Keep the if and else in the caller. Return the first helper's result directly. After the updates, keep the final return None in the caller.\n");

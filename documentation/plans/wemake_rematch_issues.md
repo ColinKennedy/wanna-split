@@ -38,7 +38,7 @@ a rewrite with no tool.
   `summary` for two distinct consumers. The helper needs only `result`.
 - wemake's rewrite made this `_make_summary`, and the user judged that rewrite
   better.
-- The [regression tests](../../wanna-split/tests/choice.rs) also cover reassignment,
+- The `choice` [examples](../../tests/README.md) also cover reassignment,
   a non-text calculation and a call between dependent statements.
 
 ### 2. Preserve the interleaved call

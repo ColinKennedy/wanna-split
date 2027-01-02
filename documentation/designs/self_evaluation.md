@@ -209,17 +209,16 @@ Both files can be generated again, and that would accept a loss. So
 boundaries found, the wrong suggestions, the disturbed callers and the clear
 boundaries that are missed. Tighten them after an improvement.
 
-The rules behind these results have small tests of their own.
-[`complete.rs`](../../wanna-split/tests/complete.rs) checks what makes a range a whole
-step, [`steps.rs`](../../wanna-split/tests/steps.rs) covers copies, neighbors and last
-steps, and [`constructs.rs`](../../wanna-split/tests/constructs.rs) covers what is safe
-to move. [`combine.rs`](../../wanna-split/tests/combine.rs) checks
+The rules behind these results have small examples of their own in
+[`tests/`](../../tests/README.md), as Python files that show the code before and
+after the split. The start of a topic's name says what it covers. `complete` is
+about what makes a range a whole step. `steps` has copies, neighbors and last
+steps, and `constructs` has what is safe to move. `combine` shows
 [which suggestion wins](splits.md#how-the-planner-chooses-operations), a
-recognized operation, evidence or a plausible shape.
-[`caller_rules.rs`](../../wanna-split/tests/caller_rules.rs) checks what stays because the
-caller needs it. Most tests pair an example
-with one that differs in a single detail. After adding a rule, take it out again
-and check that a test fails.
+recognized operation, evidence or a plausible shape. `caller_rules` has what stays
+because the caller needs it. Most topics pair an example with one that differs in a
+single detail. After adding a rule, take it out again and check that an example
+changes.
 
 ### Add a case
 

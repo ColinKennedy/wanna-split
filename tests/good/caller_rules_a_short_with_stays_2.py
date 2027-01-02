@@ -1,0 +1,34 @@
+"""A short with stays.
+
+Lines that a caller should show, although a helper could hold them.  Each test
+changes one detail of a range that is suggested, so only one rule can be the
+reason for the silence about the other one.
+
+The same code on one more line.
+"""
+
+
+def load(path, options):
+    prepare()
+    prepare()
+    prepare()
+    prepare()
+    prepare()
+    prepare()
+    prepare()
+    prepare()
+    prepare()
+    prepare()
+    prepare()
+    prepare()
+    prepare()
+    prepare()
+    prepare()
+    prepare()
+    with open(path) as source:
+        header = source.readline()
+        names = header.split(',')
+        rows = [row.split(',') for row in source]
+        check(names, rows, options)
+    options.close()
+    return options

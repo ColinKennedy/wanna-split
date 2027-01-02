@@ -126,49 +126,6 @@ fn some_blocks_can_carry_on_despite_their_returns() {
 }
 
 #[test]
-fn needs_no_old_value_when_the_other_paths_leave() {
-    let source = "\
-def f(package, count):
-    count = 0
-    try:
-        count = package.read().strip().lower()
-    except KeyError:
-        raise LookupError('Missing number', package.name)
-    save(count)
-";
-    let split = candidate(source, 3, 6).unwrap();
-    assert_eq!(split.inputs, ["package"]);
-    assert_eq!(split.outputs, ["count"]);
-
-    // A handler that continues still needs the old count unless the default moves too.
-    let source = source.replace("raise LookupError", "show");
-    assert_eq!(
-        candidate(&source, 3, 6).unwrap().inputs,
-        ["count", "package"]
-    );
-    assert_eq!(candidate(&source, 2, 6).unwrap().inputs, ["package"]);
-}
-
-#[test]
-fn never_loses_a_value_that_an_error_handler_reads() {
-    let source = "\
-def f(package):
-    stage = 'start'
-    try:
-        stage = package.next_stage()
-        text = package.read()
-        package.save(text)
-    except KeyError:
-        show('It failed during', stage, 'of', package.name)
-";
-    assert!(candidate(source, 4, 6).is_none());
-    let source = source
-        .replace("except KeyError", "finally")
-        .replace("package.save(", "return package.save(");
-    assert!(candidate(&source, 4, 6).is_none());
-}
-
-#[test]
 fn finds_checks_that_only_raise() {
     let split = before_publishing(
         "    if not package.is_valid:
@@ -202,66 +159,6 @@ def f(package, kind):
 }
 
 #[test]
-fn keeps_a_nested_function_with_the_variables_it_shares() {
-    let source = "\
-def f(sizes, limit):
-    def fits(size):
-        return size <= limit
-
-    show('These fit at first', [size for size in sizes if fits(size)])
-    limit = limit * 2 + len(sizes) + sizes[0] + sizes[1] + sizes[2]
-    show('Raised the limit because', len(sizes), 'did not fit yet')
-
-    show('These fit now', [size for size in sizes if fits(size)])
-";
-
-    // Alone, a new limit would never reach `fits`.
-    for split in candidates(source) {
-        let text = &source[split.range];
-
-        assert!(!text.contains("limit = limit") || text.contains("def fits"));
-    }
-
-    let source = "\
-def f(lines, start):
-    count = start
-
-    def advance():
-        nonlocal count
-        count += 1
-        return count
-
-    for line in lines:
-        show(advance(), line.strip().lower(), 'is', 'the', 'next', 'line')
-
-    show('The final count is', count, 'after starting from', start)
-";
-    for split in candidates(source) {
-        let text = &source[split.range];
-        let has_function = text.contains("nonlocal");
-        assert_eq!(has_function, text.contains("count = start"));
-        assert_eq!(has_function, text.contains("final count"));
-    }
-}
-
-#[test]
-fn never_moves_a_new_value_away_from_its_global() {
-    let source = "\
-def f(events):
-    global CURRENT
-    show('Moving on from', CURRENT, 'with', len(events), 'events')
-
-    for event in events:
-        CURRENT = event.name.strip().lower().replace('old', 'new')
-        show('Now at', event.name, 'which takes', event.duration, 'seconds')
-";
-
-    assert!(candidates(source)
-        .iter()
-        .all(|split| !source[split.range].contains("CURRENT = ")));
-}
-
-#[test]
 fn distinguishes_async_work_from_ordinary_statements() {
     let source = "\
 async def f(items, path):
@@ -277,31 +174,6 @@ async def f(items, path):
 
     assert!(candidate(source, 2, 5).unwrap().awaits);
     assert!(!candidate(source, 7, 9).unwrap().awaits);
-}
-
-#[test]
-fn ordinary_candidates_cannot_cross_a_yield() {
-    for statement in ["yield entry", "yield from entry"] {
-        let source = format!("def stream(data):\n    entry = parse(data)\n    {statement}\n");
-        assert!(candidate(&source, 2, 2).is_some());
-        assert!(candidate(&source, 2, 3).is_none());
-        assert!(candidate(&source, 3, 3).is_none());
-    }
-}
-
-#[test]
-fn knows_that_suppress_lets_other_errors_through() {
-    let split = before_publishing(
-        "    try:
-        with suppress(KeyError):
-            raise ValueError('Something', 'went', 'wrong', 'in', package)
-    except ValueError:
-        label = package.name.strip().lower().title()
-        show('It failed for', label, 'after', package.count, 'tries', suffix)",
-    );
-
-    // Only the handler reads `suffix`, and only an error that got out runs it.
-    assert_eq!(split.inputs, ["package", "suffix"]);
 }
 
 const BUMP: &str = "\
@@ -340,15 +212,6 @@ fn moves_starting_values_along_with_the_code_that_replaces_them() {
     assert!(split.confidence >= CLEAN_CONFIDENCE);
 }
 
-#[test]
-fn the_planner_never_leaves_only_a_wrapper_behind() {
-    for finding in super::planner::analyze(BUMP, 3).unwrap() {
-        for op in finding.plans.iter().flatten() {
-            assert!(op.start > 2, "{op:?}");
-        }
-    }
-}
-
 fn scan(body: &str, result: &str) -> String {
     format!("def scan(text, pos, words, error):\n{body}\n    return {result}\n")
 }
@@ -367,76 +230,4 @@ fn an_object_is_shared_but_a_new_value_comes_back() {
     assert_eq!(split.inputs, ["pos", "text", "words"]);
     assert_eq!(split.outputs, ["pos"]);
     assert_eq!(split.updated, ["pos", "words"]);
-}
-
-#[test]
-fn a_new_value_cannot_get_lost_in_an_error() {
-    let source = scan(
-        "    try:
-        start = text.index('start of the word', pos)
-        stop = text.index('end of the word', start)
-        pos += stop - start + len(text[start:stop].strip().lower())
-        check_the_spelling_of_this_word(text[start:stop].strip().lower())
-    except ValueError:
-        report_the_position(pos)
-        raise",
-        "words, pos",
-    );
-    // A helper that raises cannot give the handler the new position.
-    for first in 3..=5 {
-        assert!(candidate(&source, first, 6).is_none());
-    }
-
-    // When the handler leaves without reading it, the same block can move.
-    let source = source.replace(
-        "report_the_position(pos)\n        raise",
-        "return SpellingError(text)",
-    );
-    assert_eq!(candidate(&source, 3, 6).unwrap().outputs, ["pos"]);
-}
-
-#[test]
-fn a_name_that_loses_its_value_stays_where_it_is() {
-    let source = |name: &str| {
-        scan(
-            &format!(
-                "    try:
-        words.extend(split_into_words(text, pos))
-        words.remove(find_the_longest_word(words))
-    except ValueError as {name}:
-        report_that_there_are_no_words({name}, text, pos)"
-            ),
-            "words, error",
-        )
-    };
-    // The handler deletes 'error'. A helper would hide that from the caller.
-    assert!(candidate(&source("error"), 2, 6).is_none());
-    assert!(candidate(&source("problem"), 2, 6).is_some());
-}
-
-#[test]
-fn leaving_early_does_not_hide_that_a_name_lost_its_value() {
-    let source = scan(
-        "    for word in split_into_words(text, pos):
-        try:
-            words.append(check_the_spelling_of_this_word(word))
-        except ValueError as error:
-            report_that_there_is_a_mistake(error, word, text)
-            continue",
-        "words, error",
-    );
-    assert!(candidate(&source, 2, 7).is_none());
-    assert!(candidate(&source, 3, 7).is_none());
-
-    let source = scan(
-        "    try:
-        first_word = find_the_first_word(text, pos)
-        del pos
-        check_the_spelling_of_this_word(first_word, text)
-    except ValueError:
-        report_the_position(pos)",
-        "words",
-    );
-    assert!(candidate(&source, 3, 5).is_none());
-    assert!(candidate(&source, 4, 5).is_none());
 }

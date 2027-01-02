@@ -1,0 +1,32 @@
+"""Plain statements with only effects are not a step.
+
+Check which ranges are complete enough to compete on their evidence.  Each test
+changes one line of a complete step, so only one rule can be the reason that it
+no longer counts. Both versions can move safely.
+"""
+
+
+def show(item):
+    prepare()
+    prepare()
+    prepare()
+    prepare()
+    prepare()
+    prepare()
+    prepare()
+    prepare()
+    prepare()
+    prepare()
+    prepare()
+    prepare()
+    prepare()
+    prepare()
+    prepare()
+    prepare()
+    prepare()
+    prepare()
+    raw = item.code
+    clean = raw.strip()
+    item.name = clean.upper()
+    item.size = len(clean)
+    return check(item)

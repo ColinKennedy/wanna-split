@@ -1,0 +1,37 @@
+"""A type test that picks a function keeps only itself.
+
+Lines that a caller should show, although a helper could hold them.  Each test
+changes one detail of a range that is suggested, so only one rule can
+be the reason for a different result.
+
+``Was`` compares with ``chain`` in
+bad/caller_rules_a_type_test_that_picks_a_function_keeps_only_itself.
+"""
+
+
+# Was: wrapped = any(part.is_wrapper for part in parts)
+# Now: wrapped = any(isinstance(part, Wrapper) for part in parts)
+def chain(*parts):
+    prepare()
+    prepare()
+    prepare()
+    prepare()
+    prepare()
+    prepare()
+    prepare()
+    prepare()
+    wrapped = any(isinstance(part, Wrapper) for part in parts)
+    if wrapped:
+        def invoke(value, context):
+            return apply(parts, value, context)
+    else:
+        def invoke(value):
+            return apply(parts, value)
+    names = []
+    for part in parts:
+        label = part.label.strip()
+        title = label.title()
+        if title:
+            names.append(title)
+    register(invoke, names)
+    return invoke

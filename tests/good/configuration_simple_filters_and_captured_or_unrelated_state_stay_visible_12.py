@@ -1,0 +1,22 @@
+"""Simple filters and captured or unrelated state stay visible.
+
+Distinguish self-contained configuration policy from ordinary assignments.
+
+``Was`` compares with ``build`` in
+bad/configuration_isolate_an_external_policy_without_exporting_a_comprehension_binding.
+"""
+
+
+# Was: compiler.options.packages = [
+# Now: get_compiler().options.packages = [
+def build(request):
+    get_compiler().options.packages = [
+        pkg.title for pkg in catalog.entries
+        if pkg.title is not None and pkg.title.startswith('ui-')
+        and pkg.flags['enabled']
+    ]
+
+    if request is None:
+        request = default_request()
+    destination = locate(request)
+    return compile_to(request, destination)

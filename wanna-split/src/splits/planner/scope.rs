@@ -230,6 +230,12 @@ pub(super) enum Ownership {
     Resources,
     Partition,
     SelectedCallable,
+    /// Every local function moves, with what builds or calls it.
+    LocalFunctions,
+    /// One object that every branch changes. Local functions stay behind.
+    SharedTarget,
+    /// A whole branch, including every comprehension in it.
+    Branch,
     /// The one eagerly consumed generator call or local sort key.
     Printed(TextRange),
 }
@@ -247,14 +253,16 @@ pub(super) struct ScopeBarriers<'a> {
     captures: Vec<TextRange>,
     protected: HashSet<&'a str>,
     shadowed: HashSet<&'a str>,
+    /// Whether a comprehension stores its items in an outside object.
+    stores_items: bool,
     blocked: bool,
 }
 
 impl<'a> ScopeBarriers<'a> {
     /// Introducing a binding can shadow an existing use even in a nested
     /// function, a global read or an argument the caller never reads.
-    pub(super) fn success_flag(&self, syntax: &Syntax, flow: &Dataflow) -> String {
-        let mut name = "ok".to_owned();
+    pub(super) fn find_unused(&self, base: &str, syntax: &Syntax, flow: &Dataflow) -> String {
+        let mut name = base.to_owned();
         let mut suffix = 1;
         while self.protected.contains(name.as_str())
             || self.lambdas.captures(name.as_str())
@@ -262,7 +270,7 @@ impl<'a> ScopeBarriers<'a> {
             || flow.names.contains(&name)
         {
             suffix += 1;
-            name = format!("ok_{suffix}");
+            name = format!("{base}_{suffix}");
         }
         name
     }
@@ -270,9 +278,15 @@ impl<'a> ScopeBarriers<'a> {
     /// Say if a helper would hide something that the caller has to show, such as
     /// a type test that picks a local function or what a `lambda` reads later.
     pub(super) fn pins(&self, range: TextRange, outputs: &[String]) -> bool {
-        self.type_test.is_some()
+        self.tests_type_in(range)
             || self.captures.iter().any(|at| range.contains_range(*at))
             || outputs.iter().any(|name| self.lambdas.captures(name))
+    }
+
+    /// A type test often picks a local function. Keep the two together.
+    fn tests_type_in(&self, range: TextRange) -> bool {
+        self.type_test
+            .is_some_and(|(at, _)| range.contains_range(at))
     }
 
     pub(super) fn excludes(&self, split: &Split) -> bool {
@@ -285,6 +299,7 @@ impl<'a> ScopeBarriers<'a> {
 
     pub(super) fn excludes_except(&self, split: &Split, ownership: Ownership) -> bool {
         if self.blocked
+            || self.stores_items && ownership != Ownership::Branch
             || self.lambdas.excludes(split, ownership)
             || (self
                 .collected
@@ -292,7 +307,7 @@ impl<'a> ScopeBarriers<'a> {
                 .any(|at| split.range.contains_range(*at) && ownership != Ownership::Printed(*at))
                 && ownership != Ownership::Record
                 && (split.inputs.len() != 1 || split.outputs.len() != 2))
-            || self.type_test.is_some() && ownership != Ownership::SelectedCallable
+            || self.tests_type_in(split.range) && ownership != Ownership::LocalFunctions
             || self
                 .custom_generator
                 .is_some_and(|at| ownership != Ownership::Record || !split.range.contains_range(at))
@@ -318,6 +333,28 @@ impl<'a> ScopeBarriers<'a> {
             // definition or an enclosing function may share those bindings.
             return self.enclosed
                 || !matches!(self.definitions.as_slice(), [only] if split.range.contains_range(*only));
+        }
+        if ownership == Ownership::LocalFunctions {
+            return self.enclosed
+                || self
+                    .definitions
+                    .iter()
+                    .any(|at| !split.range.contains_range(*at));
+        }
+        if ownership == Ownership::SharedTarget {
+            // The range gives no variable a new value that a local function
+            // could miss. It only changes objects that both sides share.
+            // Without local functions, the evidence can judge the range.
+            return self.enclosed
+                || self.definitions.is_empty()
+                || self
+                    .definitions
+                    .iter()
+                    .any(|at| at.end() > split.range.start())
+                || split
+                    .moved
+                    .iter()
+                    .any(|name| self.protected.contains(name.as_str()));
         }
         if ownership == Ownership::SelectedCallable {
             // Both definitions and the type test remain in the caller.
@@ -456,7 +493,7 @@ impl<'a> ScopeBarriers<'a> {
                     return false;
                 }
                 // A type test can select one of two local functions. Both
-                // the test and the closures must stay outside the helper.
+                // the test and the closures must stay on the same side.
                 if self.tests_item_type(generator, clause) {
                     return self
                         .type_test
@@ -560,9 +597,9 @@ impl<'a> ScopeBarriers<'a> {
 
 impl<'a> Visitor<'a> for ScopeBarriers<'a> {
     fn visit_comprehension(&mut self, clause: &'a Comprehension) {
-        // The trace hides the names in a comprehension target. An indexed
-        // or attribute store instead reads and mutates an outside object.
-        self.blocked |= !local_target(&clause.target);
+        // An indexed or attribute store reads and mutates an outside object.
+        // The rules for smaller ranges take every comprehension to be pure.
+        self.stores_items |= !local_target(&clause.target);
         visitor::walk_comprehension(self, clause);
     }
 

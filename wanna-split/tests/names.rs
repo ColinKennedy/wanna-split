@@ -1,7 +1,5 @@
 //! Tell values that stay inside a range from names that the caller still needs.
-mod common;
 
-use wanna_split::splits::planner::analyze;
 use wanna_split::splits::planner::evidence::names::{survey, Evidence, Range};
 
 fn range(source: &str, start: usize, end: usize) -> Range {
@@ -90,20 +88,6 @@ fn a_replaced_parameter_is_reused_and_never_forgotten() {
     assert!(found.forgotten.is_empty());
 }
 
-#[test]
-fn an_error_name_that_removes_an_earlier_value_is_not_private() {
-    let source = "def read(path, error):
-    try:
-        text = load(path)
-    except OSError as error:
-        text = describe(error)
-    return text, error
-";
-    // The caller would still have the old value, so the range cannot move.
-    let found = survey(source).unwrap();
-    assert!(!found.iter().any(|r| (r.start, r.end) == (2, 5)));
-}
-
 const LABEL: &str = "def label(size, bold):
     limit = size * 2
     if limit > 9:
@@ -163,35 +147,4 @@ fn computed_inputs_and_unfinished_outputs_are_reported() {
     let start = evidence(source, 2, 2);
     assert!(!start.resumes_output);
     assert_eq!(start.local_inputs, 0);
-}
-
-const DESCRIBE: &str = "def describe(item, width):
-    raw = item.name
-    clean = raw.strip()
-    if clean:
-        text = clean
-    elif raw:
-        text = repr(raw)
-    else:
-        text = 'unnamed'
-    line = text.ljust(width)
-    return line + item.suffix
-";
-
-#[test]
-fn a_helper_ends_where_its_result_is_chosen() {
-    let findings = common::analyze_longer(DESCRIBE, 1);
-    let plan = &findings[0].plans[0];
-    assert_eq!(plan.len(), 1);
-    assert_eq!((plan[0].start, plan[0].end), (2, 9));
-    assert_eq!(plan[0].outputs, ["text"]);
-}
-
-#[test]
-fn a_bare_decision_stays_in_the_caller() {
-    // Without the limit, there is nothing to hide but the decision itself.
-    let plain = LABEL
-        .replace("    limit = size * 2\n", "")
-        .replace("limit", "size");
-    assert!(analyze(&plain, 1).unwrap().is_empty());
 }

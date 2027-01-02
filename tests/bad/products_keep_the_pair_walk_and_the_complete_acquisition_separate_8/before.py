@@ -1,0 +1,32 @@
+"""Keep the pair walk and the complete acquisition separate.
+
+Related products earn a shared boundary through their data dependencies.
+
+``Was`` compares with ``route`` in
+bad/products_keep_the_pair_walk_and_the_complete_acquisition_separate.
+"""
+
+
+# Was: send(handle, store.read(parts))
+# Now: send(handle, store.pop(parts))
+def route(token):
+    if ready(token):
+        return token
+    parent, parts = peel(token)
+    while unknown(parent):
+        parent, part = peel(parent)
+        if not part:
+            break
+        parts = combine(part, parts)
+    if not allowed(parent):
+        return token
+    store = connect(parent)
+    if not store.contains(parts):
+        return token
+    opts = prepare(parts)
+    handle, receipt = reserve(options=opts)
+    try:
+        send(handle, store.pop(parts))
+    finally:
+        release(handle)
+    return receipt
