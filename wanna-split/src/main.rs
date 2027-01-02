@@ -10,7 +10,9 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::{fs, num::NonZeroUsize, process::ExitCode};
 use wanna_split::codes::Code;
-use wanna_split::splits::planner::{analyze_with_rules, render, Finding, SourcePreview, Style};
+use wanna_split::splits::planner::{
+    analyze_with_reordering, analyze_with_rules, render, Finding, SourcePreview, Style,
+};
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error + Send + Sync>>;
 
@@ -45,6 +47,9 @@ struct Args {
     /// Maximum alternative plans per function [default: 1].
     #[arg(long)]
     maximum_plans: Option<NonZeroUsize>,
+    /// Also suggest blocks that can move once one line leaves them [default: never reorder].
+    #[arg(long)]
+    allow_reordering: bool,
     /// Choose the level of detail in text reports [default: review].
     #[arg(long, value_enum)]
     style: Option<Style>,
@@ -199,12 +204,14 @@ fn analyze_file(args: &Args, input: &Input) -> Result<Analysis> {
         project,
     } = input;
     let source = fs::read_to_string(file).map_err(|err| format!("{}: {err}", file.display()))?;
-    let findings = analyze_with_rules(
-        &source,
-        args.maximum_plans.unwrap_or(project.maximum_plans).get(),
-        args.selection.for_file(project, file),
-        !args.selection.no_inline_ignores,
-    )
+    let maximum = args.maximum_plans.unwrap_or(project.maximum_plans).get();
+    let enabled = args.selection.for_file(project, file);
+    let respect_inline_ignores = !args.selection.no_inline_ignores;
+    let findings = if args.allow_reordering || project.allow_reordering {
+        analyze_with_reordering(&source, maximum, enabled, respect_inline_ignores)
+    } else {
+        analyze_with_rules(&source, maximum, enabled, respect_inline_ignores)
+    }
     .map_err(|err| format!("{}: {err}", file.display()))?;
     Ok(Analysis {
         preview: (args.show_source && !findings.is_empty()).then_some(source),

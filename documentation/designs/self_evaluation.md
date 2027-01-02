@@ -301,11 +301,36 @@ any suggestion is wrong or gets no answer in time.
 
 | Code | Plans | Ranges | In place | Matched | Unknown | Different |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Snippets and pinned projects | 3,947 | 5,083 | 5,081 | 4,888 | 195 | 0 |
+| Snippets and pinned projects | 4,043 | 5,183 | 5,181 | 4,987 | 196 | 0 |
 | Sample of nine other codebases, before the rules for early results, local functions and generators | 2,674 | 3,650 | 3,650 | 3,525 | 125 | 0 |
 
 The two ranges that are missing under "In place" are those that nobody carried
 out. They are part of "Unknown".
+
+With `--allow-reordering`, a suggestion can
+[move one line first](splits.md#moving-one-line-first). The test takes that step
+by itself and compares it with the original function, then compares the split
+with the reordered function. Everything except the moved statement has to keep
+its order. `extract.py` also decides on its own if the two sides share a name and
+if a proven statement can run other code. A move that is called proven safe
+fails the test if any run can tell. One that needs review may differ, and the
+test only counts how often.
+
+```powershell
+python -B experiments/replay.py target/release/wanna-split.exe --known --allow-reordering
+```
+
+| Code | Proven safe | Matched | Needs review | Matched | Different | Never run |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Snippets and pinned projects | 26 | 26 | 51 | 13 | 37 | 1 |
+| Rez, pydantic-ai, OpenUSD and the standard library | 35 | 35 | 120 | 33 | 87 | 0 |
+
+The fakes write down every call and lookup, so most moves that need review
+differ. That shows that the order changed, not that anybody would mind. After the
+move, no split in the first row differs from the reordered function. In the
+second row, two tests of the standard library do, in `test_dis.py` and
+`test_generators.py`. They look at their own bytecode or at garbage collection. A
+third, in `string_tests.py`, gets no answer in time.
 
 [`sabotage.py`](../../experiments/sabotage.py) shows what an answer is worth. It
 takes the same arguments, damages ranges that match and counts how often the

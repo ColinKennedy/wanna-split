@@ -51,7 +51,18 @@ impl Source<'_> {
             writeln!(text, "\n{header}").unwrap();
             return;
         };
-        let rows: Vec<_> = lines.iter().map(|line| expand_tabs(line)).collect();
+        // Show what moves to the helper, without a line that leaves it first.
+        let stays = |index: usize| {
+            op.reorder
+                .as_ref()
+                .is_some_and(|reorder| reorder.lines.contains(op.start + index))
+        };
+        let rows: Vec<_> = lines
+            .iter()
+            .enumerate()
+            .filter(|(index, _)| !stays(*index))
+            .map(|(_, line)| expand_tabs(line))
+            .collect();
         let indent = rows
             .iter()
             .filter(|line| !line.trim_matches(' ').is_empty())

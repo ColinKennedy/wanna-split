@@ -322,6 +322,15 @@ class SnippetTests(unittest.TestCase):
         )
         self.assertGreater(kinds[replay.MATCHED] / ranges, 0.9)
 
+    def test_reordering(self) -> None:
+        """No run tells a move apart that wanna-split calls proven safe."""
+        command = (*_CLI, "--allow-reordering")
+        samples = tuple(
+            replay.draw(command, source, 0) for source in replay._find_snippets()
+        )
+        reports = tuple(itertools.chain.from_iterable(replay._check_all(samples)))
+        self.assertEqual(replay._list_failures(reports), ())
+
     def test_sabotage(self) -> None:
         """The same check notices almost all damage to the same suggestions."""
         suggestions = itertools.chain.from_iterable(
