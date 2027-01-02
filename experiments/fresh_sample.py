@@ -171,10 +171,10 @@ def _eligible(path: pathlib.PurePosixPath, project: _Project) -> bool:
     )
 
 
-def _fetch(project: _Project) -> None:
+def _fetch(project: _Project, sources: pathlib.Path | None = None) -> None:
     """Copy only Python sources and distribution notices into the local cache."""
     url = f"https://codeload.github.com/{project.name}/zip/{project.commit}"
-    folder = (_SOURCES / project.name / project.commit).resolve()
+    folder = ((sources or _SOURCES) / project.name / project.commit).resolve()
 
     with urllib.request.urlopen(url, timeout=60) as response:
         archive = response.read(60_000_000)
@@ -223,9 +223,11 @@ def _definitions(
         yield from _definitions(node, scope, survey=survey)
 
 
-def _files(project: _Project) -> tuple[pathlib.Path, ...]:
+def _files(
+    project: _Project, sources: pathlib.Path | None = None
+) -> tuple[pathlib.Path, ...]:
     """Use the same package boundaries for cached and newly downloaded snapshots."""
-    folder = _SOURCES / project.name / project.commit
+    folder = (sources or _SOURCES) / project.name / project.commit
     paths = tuple(
         sorted(
             path
@@ -238,6 +240,26 @@ def _files(project: _Project) -> tuple[pathlib.Path, ...]:
         raise ValueError(f"Missing snapshot for {project.name}. Run with --fetch.")
 
     return paths
+
+
+def find_known(
+    sources: pathlib.Path | None = None, *, fetch: bool = False
+) -> Iterator[tuple[str, pathlib.Path, tuple[pathlib.Path, ...]]]:
+    """List the name, folder and modules of each project in the three batches.
+
+    ``sources`` is where the snapshots are, ``runs/fresh-python/sources`` unless
+    it is given. With ``fetch`` they are downloaded first.
+    """
+    projects = _first_batch() + _second_batch() + _third_batch()
+
+    if fetch:
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            tuple(pool.map(_fetch, projects, itertools.repeat(sources)))
+
+    for project in projects:
+        folder = (sources or _SOURCES) / project.name / project.commit
+
+        yield project.name, folder, _files(project, sources)
 
 
 def _examples(project: _Project) -> Iterator[_Example]:

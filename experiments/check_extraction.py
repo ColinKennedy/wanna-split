@@ -193,7 +193,7 @@ def _check_boundaries() -> _Outcome:
 def _main() -> None:
     """Report on the suggestions of one wanna-split executable and on the authors' ranges."""
     results = (
-        ("suggested", _check_suggestions((sys.argv[1],))),
+        ("suggested", _check_suggestions((extract.find_program(sys.argv[1]),))),
         ("author", _check_boundaries()),
     )
 

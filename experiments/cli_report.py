@@ -13,6 +13,15 @@ class EarlyReport(TypedDict, total=False):
     flag: str
 
 
+class ReorderReport(TypedDict):
+    """The lines that leave a range first, with ``--allow-reordering``."""
+
+    start: int
+    end: int
+    to: str
+    safety: str
+
+
 class OperationReport(TypedDict, total=False):
     """One range of lines in ``--json`` output, with the fields that are read here."""
 
@@ -34,6 +43,7 @@ class OperationReport(TypedDict, total=False):
     fills: str
     owned_closure: object
     local_functions: list[str]
+    reorder: ReorderReport
     resolved_from: str
     returns: str
     reuse: int
