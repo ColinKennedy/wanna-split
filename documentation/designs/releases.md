@@ -36,7 +36,9 @@ explains first-time registration.
 ## After merging
 
 The [release workflow](../../.github/workflows/release.yml) checks that the
-commit pushed to `master` is the merge result of a PR into `master`. A direct
+commit pushed to `master` is the merge result of a PR into `master`. The top of
+a stack counts too, if [every PR below it](../../.github/scripts/find_release.py)
+merged in the same push. Only its version is published. A direct
 push runs the quality checks and skips publication. For a merge, CI checks
 the version against the previous tip of `master` and tests the merged tree.
 
