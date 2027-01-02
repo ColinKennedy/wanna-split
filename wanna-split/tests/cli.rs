@@ -202,8 +202,15 @@ fn each_file_keeps_its_project_settings_and_its_argument_position() {
         "[tool.wanna-split]\nignore = ['WS208']",
     );
     let args = ["last/alerts.py", "empty.py", "first/alerts.py"];
-    let expected: String = args.iter().map(|name| run(root, &[name])).collect();
-    assert_eq!(run(root, &args), expected);
+    let [last, empty, first] = args.map(|name| run(root, &[name]));
+    // Each report alone begins with its path and the advice. Together they
+    // share the advice of the first one.
+    let (_, findings) = first.split_once("send_alerts\n").unwrap();
+    assert_eq!(empty, "");
+    assert_eq!(
+        run(root, &args),
+        format!("{last}first/alerts.py\nsend_alerts\n{findings}")
+    );
     let report = json(root, &["--json", args[0], args[1], args[2]]);
     assert_eq!(paths(&report), args.map(PathBuf::from));
     assert_eq!(starts(&report, 0), [2, 9]);
@@ -422,5 +429,22 @@ fn invalid_selectors_and_malformed_directives_are_actionable_errors() {
             error.contains("bad.py: line 2") && error.contains("ignore"),
             "{error}"
         );
+    }
+}
+
+#[test]
+fn advice_is_printed_once_however_many_files_have_findings() {
+    let dir = tempdir().unwrap();
+    for name in ["a.py", "b.py", "c.py"] {
+        write(dir.path(), name, ALERTS);
+    }
+    for (style, advice) in [
+        ("ranges", "Consider these private helpers"),
+        ("review", "These ranges are evidence of related work"),
+        ("outline", "Try outlining each range below"),
+    ] {
+        let text = run(dir.path(), &["--style", style]);
+        assert_eq!(text.matches(advice).count(), 1, "{style}");
+        assert_eq!(text.matches("Plan 1").count(), 3, "{style}");
     }
 }

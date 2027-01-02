@@ -2028,7 +2028,17 @@ fn describe_children(
 }
 
 pub fn render(findings: &[Finding], style: Style) -> String {
-    render_report(findings, style, None, &mut HashSet::new())
+    render_next(findings, style, &mut HashSet::new())
+}
+
+/// Render one file of a longer report. `shown` holds the advice that earlier
+/// files already printed, so that a reader gets each piece of it only once.
+pub fn render_next(
+    findings: &[Finding],
+    style: Style,
+    shown: &mut HashSet<&'static str>,
+) -> String {
+    render_report(findings, style, None, shown)
 }
 
 fn render_report(
