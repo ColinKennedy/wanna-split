@@ -774,6 +774,7 @@ impl Tracer {
                     }
 
                     tracer.await_if(generator.is_async);
+                    tracer.visit_outside_targets(&generator.target);
 
                     for condition in &generator.ifs {
                         tracer.visit_expr(condition);
@@ -789,6 +790,23 @@ impl Tracer {
         match range {
             Some(range) => self.visit_delayed(range, visit),
             None => self.visit_maybe(visit),
+        }
+    }
+
+    /// Trace the objects that a comprehension stores its items in.
+    fn visit_outside_targets(&mut self, target: &Expr) {
+        match target {
+            Expr::Name(_) => {}
+            Expr::Tuple(node) => node
+                .elts
+                .iter()
+                .for_each(|it| self.visit_outside_targets(it)),
+            Expr::List(node) => node
+                .elts
+                .iter()
+                .for_each(|it| self.visit_outside_targets(it)),
+            Expr::Starred(node) => self.visit_outside_targets(&node.value),
+            _ => self.visit_expr(target),
         }
     }
 
@@ -1122,12 +1140,23 @@ impl<'a> Visitor<'a> for Tracer {
     }
 }
 
+/// List the names that only exist inside of a comprehension.
 fn target_names(generators: &[Comprehension]) -> Vec<String> {
-    let mut targets = Tracer::default();
-
-    for generator in generators {
-        targets.visit_expr(&generator.target);
+    fn add(names: &mut Vec<String>, target: &Expr) {
+        match target {
+            Expr::Name(name) => names.push(name.id.to_string()),
+            Expr::Tuple(node) => node.elts.iter().for_each(|it| add(names, it)),
+            Expr::List(node) => node.elts.iter().for_each(|it| add(names, it)),
+            Expr::Starred(node) => add(names, &node.value),
+            _ => {}
+        }
     }
 
-    targets.flow.names
+    let mut names = Vec::new();
+
+    for generator in generators {
+        add(&mut names, &generator.target);
+    }
+
+    names
 }

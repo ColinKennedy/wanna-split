@@ -1,0 +1,42 @@
+"""Branches move before a different fallback or further work.
+
+The caller retains every decision. Each branch is judged by itself.
+
+``Was`` compares with ``review`` in
+bad/branch_bodies_return_the_result_in_one_branch_and_update_the_original_object_in_the_other.
+"""
+
+
+# Now: log(shipment)
+def review(shipment, policy):
+    if shipment.pending:
+        return None
+    compact = policy.hide_details()
+    if shipment.is_partial:
+        is_done, result = _lines_16_26(compact, shipment)
+        if is_done:
+            return result
+    else:
+        overdue = policy.days[shipment.tracking]
+        if shipment.in_transit and overdue > 0:
+            shipment.priority = "follow-up"
+            unit = "day" if overdue == 1 else "days"
+            shipment.message = f"{overdue} {unit}"
+    log(shipment)
+    return None
+
+
+# WS207
+def _lines_16_26(compact, shipment):
+    route = shipment.route
+    label = shipment.serial()
+    if shipment.fragile:
+        if compact:
+            return True, ()
+        else:
+            return True, None
+    if shipment.urgent:
+        return True, (route, label)
+    elif compact:
+        return True, (route, "")
+    return False, None

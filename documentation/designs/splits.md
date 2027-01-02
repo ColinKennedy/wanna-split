@@ -419,8 +419,20 @@ recognizer can admit this mixed exit.
 
 An entire branch that streams results can use `yield_from`. The caller
 keeps the version tests in [the platform tag generator](../../experiments/results/colin-kennedy/index.html?set=fresh#091177/caller).
-Each delegated loop remains lazy. wanna-split excludes a yield used as an
-expression and does not turn a stream into a list.
+Each delegated loop remains lazy. wanna-split does not turn a stream into a
+list. [Each branch is judged by itself](../../wanna-split/src/splits/planner/branch_bodies/generators.rs),
+so one that has to stay says nothing about the others. A branch moves if:
+
+- It yields inside a loop, and the function is not `async`. Any kind of
+  `yield` can move, as `yield from` passes on what the consumer sends.
+- It never returns, gives no variable a value that the caller needs, and does
+  not call the function itself.
+- It has up to three inputs and at least eight lines with two names of its
+  own, or five lines with four names.
+- It has at most three quarters of the function's lines.
+
+An `if a is None or b is None:` that fills in exactly these arguments can move
+out of the same function. It returns all of them.
 
 In [the identifier collector](../../experiments/results/colin-kennedy/index.html#d23de9/caller)
 the dispatcher chooses a node type. The selected branch initializes a

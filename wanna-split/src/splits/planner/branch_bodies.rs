@@ -3,15 +3,23 @@ pub(super) mod generators;
 
 use super::{
     assignment, inputs, mutation::changes_container, scope::ScopeBarriers, terminal_split,
-    whole_lines, Operation, Returns, Subject, Syntax,
+    whole_lines, Candidate, Operation, Returns, Subject, Syntax,
 };
 use crate::dataflow::has_assignment;
-use ruff_python_ast::{helpers::any_over_body, Expr, Stmt, StmtIf};
+use ruff_python_ast::{helpers::any_over_body, CmpOp, Expr, Stmt, StmtIf};
 use ruff_text_size::Ranged;
 use std::collections::HashSet;
 
 fn reads(expr: &Expr, name: &str) -> bool {
     !has_assignment(expr) && inputs(expr).any(|n| n == name)
+}
+
+/// The name in `name is None`.
+fn missing_argument(test: &Expr) -> Option<&str> {
+    let comparison = test.as_compare_expr()?;
+    (comparison.ops.as_ref() == [CmpOp::Is]
+        && matches!(comparison.comparators.as_ref(), [Expr::NoneLiteral(_)]))
+    .then_some(comparison.left.as_name_expr()?.id.as_str())
 }
 
 /// Checks inside either helper must leave the surrounding bindings intact.

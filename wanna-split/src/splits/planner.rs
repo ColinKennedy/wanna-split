@@ -57,9 +57,10 @@ use std::fmt::Write;
 #[derive(Default)]
 struct Syntax<'a> {
     sensitive: bool,
-    // Only standalone yields can be delegated. The ordinary planner and
+    // Only a whole branch can delegate its yields. The ordinary planner and
     // enclosing helpers must still reject every generator.
     yields: HashSet<TextSize>,
+    waits: bool,
     nested_scope: bool,
     function_name: Option<&'a str>,
     recursive: Vec<TextRange>,
@@ -424,11 +425,6 @@ impl<'a> Visitor<'a> for Syntax<'a> {
                 }
             }
             Stmt::Expr(statement) => {
-                if !self.nested_scope && statement.value.is_yield_expr() {
-                    self.yields.insert(statement.value.start());
-                    visitor::walk_expr(self, &statement.value);
-                    return;
-                }
                 if let Expr::Call(call) = statement.value.as_ref() {
                     self.discarded_calls.push(call);
                 }
@@ -494,7 +490,17 @@ impl<'a> Visitor<'a> for Syntax<'a> {
                     self.visit_parameters(parameters);
                 }
             }
-            Expr::Yield(_) | Expr::YieldFrom(_) | Expr::Await(_) => self.sensitive = true,
+            Expr::Yield(_) | Expr::YieldFrom(_) if !self.nested_scope => {
+                self.yields.insert(expr.start());
+                visitor::walk_expr(self, expr);
+            }
+            Expr::Yield(_) | Expr::YieldFrom(_) => self.sensitive = true,
+            // Only the candidates for generators get past this. They refuse
+            // a range that waits.
+            Expr::Await(_) => {
+                self.waits = true;
+                visitor::walk_expr(self, expr);
+            }
             Expr::Name(name)
                 if matches!(
                     name.id.as_str(),
@@ -1446,13 +1452,25 @@ fn recognize<'a>(
         ..Syntax::default()
     };
     syntax.visit_body(&node.body);
-    if syntax.sensitive {
+    if syntax.sensitive || syntax.waits && syntax.yields.is_empty() {
         return None;
     }
     if !syntax.yields.is_empty() {
-        let plan = branch_bodies::generators::plan(node, &syntax, scopes, source, newlines)?;
+        let found = branch_bodies::generators::find(node, &syntax, scopes, source, newlines);
+        let is_known = found.iter().any(|c| c.is_known);
+        let mut pool: Vec<_> = found.into_iter().map(Choice::from).collect();
+        if is_known {
+            // Leaving out one of these branches is not another way to split.
+            pool.sort_by_key(|c| c.range.end());
+            let all: Vec<_> = (0..pool.len()).collect();
+            let plan = choose(&pool, &all, 1).swap_remove(0);
+            return Some(Recognized {
+                group: Some(plan.items.iter().map(|&i| pool[i].op.clone()).collect()),
+                ..Recognized::default()
+            });
+        }
         return Some(Recognized {
-            group: Some(plan),
+            pool,
             ..Recognized::default()
         });
     }
@@ -2012,7 +2030,7 @@ fn render_report(
                 text.push_str("Leave separators in the caller. In each print helper, keep option reads, formatting and sorting in their original branch and order.\n");
             }
             if plan.iter().any(|op| op.yield_from) {
-                text.push_str("Keep each if test in the caller. Move each listed body, including leading comments, to one helper. Resolve both defaults only inside the first condition. Use yield from for generator bodies so stopping early preserves the timing of calls, yields and errors.\n");
+                text.push_str("Keep each if test in the caller. Move each listed body, including leading comments, to one helper. Use yield from for generator bodies so stopping early preserves the timing of calls, yields and errors.\n");
             }
             if plan.iter().any(|op| op.returns_or_none) {
                 text.push_str("Keep the if and else in the caller. Return the first helper's result directly. After the updates, keep the final return None in the caller.\n");

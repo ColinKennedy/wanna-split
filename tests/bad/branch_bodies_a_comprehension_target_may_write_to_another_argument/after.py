@@ -1,6 +1,6 @@
 """A comprehension target may write to another argument.
 
-The caller retains every decision. A plan covers all corresponding bodies.
+The caller retains every decision. Each branch is judged by itself.
 """
 
 

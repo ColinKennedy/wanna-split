@@ -234,6 +234,8 @@ pub(super) enum Ownership {
     LocalFunctions,
     /// One object that every branch changes. Local functions stay behind.
     SharedTarget,
+    /// A whole branch, including every comprehension in it.
+    Branch,
     /// The one eagerly consumed generator call or local sort key.
     Printed(TextRange),
 }
@@ -251,6 +253,8 @@ pub(super) struct ScopeBarriers<'a> {
     captures: Vec<TextRange>,
     protected: HashSet<&'a str>,
     shadowed: HashSet<&'a str>,
+    /// Whether a comprehension stores its items in an outside object.
+    stores_items: bool,
     blocked: bool,
 }
 
@@ -295,6 +299,7 @@ impl<'a> ScopeBarriers<'a> {
 
     pub(super) fn excludes_except(&self, split: &Split, ownership: Ownership) -> bool {
         if self.blocked
+            || self.stores_items && ownership != Ownership::Branch
             || self.lambdas.excludes(split, ownership)
             || (self
                 .collected
@@ -592,9 +597,9 @@ impl<'a> ScopeBarriers<'a> {
 
 impl<'a> Visitor<'a> for ScopeBarriers<'a> {
     fn visit_comprehension(&mut self, clause: &'a Comprehension) {
-        // The trace hides the names in a comprehension target. An indexed
-        // or attribute store instead reads and mutates an outside object.
-        self.blocked |= !local_target(&clause.target);
+        // An indexed or attribute store reads and mutates an outside object.
+        // The rules for smaller ranges take every comprehension to be pure.
+        self.stores_items |= !local_target(&clause.target);
         visitor::walk_comprehension(self, clause);
     }
 

@@ -1,6 +1,6 @@
 """A helper cannot read a type parameter as a global.
 
-The caller retains every decision. A plan covers all corresponding bodies.
+The caller retains every decision. Each branch is judged by itself.
 
 ``Was`` compares with ``pages`` in
 bad/branch_bodies_delegate_entire_loop_bodies_including_the_last_alternatives.
