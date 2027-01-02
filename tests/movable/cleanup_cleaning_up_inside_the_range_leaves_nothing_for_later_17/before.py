@@ -1,0 +1,25 @@
+"""Cleaning up inside the range leaves nothing for later.
+
+Keep an object that cleans up after itself where its variable lives as long.  A
+`TemporaryDirectory` deletes its folder when nothing refers to it anymore.
+Hidden in a helper, that happens as soon as the helper returns. Each test pairs
+such a range with one that differs only in what makes it safe.
+
+A caller that still cleans up has to get the object back.
+
+``Was`` compares with ``export`` in
+movable/cleanup_a_helper_cannot_hide_a_temporary_folder_that_the_caller_still_uses.
+"""
+
+
+def export(rows, settings, publish):
+    holder = tempfile.TemporaryDirectory()  # split
+    root = holder.name
+    slug = settings['title'].strip()
+    folder = os.path.join(root, slug)  # split
+    try:
+        check(folder)
+    finally:
+        holder.cleanup()
+    publish(folder, rows)
+    return len(rows)
